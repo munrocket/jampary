@@ -1,7 +1,6 @@
 import {BigFloat} from 'https://unpkg.com/@yaffle/bigdecimal';
 /* initialization */
 
-let WASM;
 let DECIMAL_PLACES = 63;
 
 window.onload = function() {
@@ -15,78 +14,42 @@ window.onload = function() {
   Decimal.set({ precision: DECIMAL_PLACES });
   BigNumber.set({ DECIMAL_PLACES });
 
-  // load wasm helper
-  function loadWasm(url, catchFn, thenFn) {
-    let imports = { env: { abort() { console.error("abort called");}}};
-    fetch(url).then(response =>
-      response.arrayBuffer()
-    ).then(bytes => WebAssembly.instantiate(bytes, imports)).then(results => {
-      thenFn(results.instance.exports);
-    }).catch(() => {
-      catchFn();
+  document.getElementById('title').innerHTML = 'Benchmarking...';
+  setTimeout(() => {
+
+    // benchmark
+    let popups = document.getElementsByClassName('bench-popup');
+    popups[0].style.display = 'block';
+    let now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
+    let calculators = [
+      withJampary, withBigNumberJs, withDecimalJs, withBigJs, withBigFloat32, withYaffleBigDecimal
+    ]
+    calculators.forEach(calculator => {
+      let start = now();
+      let end = start;
+      let counter = 0;
+      while (end < start + 1000) {
+        counter++;
+        draw(calculator, maxIter, target);
+        end = now();
+      };
+      calculator.benchmark = (end - start) / counter;
     });
-  }
 
-  // test wasm
-  loadWasm('../test/test.wasm', () => {}, w => console.log('wasm test =', w.test()));
+    // draw charts
+    drawCharts(calculators);
+    document.getElementById('title').innerHTML = 'Drawing split test...';
 
-  // load wasm
-  loadWasm('../dist/jampary.wasm',
-    () => { WASM = { mandelbrot: () => 1 }; console.log('wasm not supported!'); },
-    (wasm) => {
-      WASM = wasm;
-      document.getElementById('title').innerHTML = 'Benchmarking...';
-      setTimeout(() => {
+    // draw split test
+    setTimeout(() => {
+      drawSplitTest(withJampary, withNumber, maxIter, target);
+      document.getElementById('title').innerHTML = 'Split test and benchmark';
+    }, 10);
 
-        // benchmark
-        let popups = document.getElementsByClassName('bench-popup');
-        popups[0].style.display = 'block';
-        let now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
-        let calculators = [ withJampary_Wasm,
-          withJampary, withBigNumberJs, withDecimalJs, withBigJs, withBigFloat32, withYaffleBigDecimal
-        ]
-        calculators.forEach(calculator => {
-          let start = now();
-          let end = start;
-          let counter = 0;
-          while (end < start + 1000) {
-            counter++;
-            draw(calculator, maxIter, target);
-            end = now();
-          };
-          calculator.benchmark = (end - start) / counter;
-        });
-
-        // draw charts
-        drawCharts(calculators);
-        document.getElementById('title').innerHTML = 'Drawing split test...';
-
-        // draw split test
-        setTimeout(() => {
-          drawSplitTest(withJampary, withNumber, maxIter, target);
-          document.getElementById('title').innerHTML = 'Split test and benchmark';
-        }, 10);
-
-      }, 10);
-    });
+  }, 10);
 }
 
 /* different calculators */
-
-function withJampary_Wasm(maxIter, target, buffer, pixel) {
-  let iter = WASM.mandelbrot(
-    maxIter,
-    buffer.width,
-    buffer.height,
-    pixel.i,
-    pixel.j,
-    target.x,
-    target.y,
-    target.dx,
-    target.dy
-  );
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
 
 function withJampary(maxIter, target, buffer, pixel) {
   let J = Jampary

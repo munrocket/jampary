@@ -1,57 +1,55 @@
 type float = number;
 type int = number;
 let max = Math.max;
+let abs = Math.abs;
 let sqrt = Math.sqrt;
 
-// type float = f64;
-// type int = i32;
-
 export type Vec = Array<float>;
-const splitter = 134217729.; // = 2^27+1 for 64-bit float
-let EE: float; // global variable for storing temp error
 
-/* === Basic EFT bricks === */
+// Veltkamp splitter: 2^27 + 1 for binary64 (Dekker product)
+const splitter: float = 134217729.;
+let EE: float; // rounding error from the last EFT
 
-// Algorithm 3.2
-//@inline
+/* === Error-free transforms (round-to-nearest) === */
+
+// Fast2Sum: fl(a+b) and err(a+b). Requires |a| >= |b|.
 function quickSum(a: float, b: float): float {
   let s = a + b;
   EE = b - (s - a);
   return s;
 }
 
-// Algorithm 3.1
-//@inline
+// 2Sum: fl(a+b) and err(a+b). No ordering assumption.
 function twoSum(a: float, b: float): float {
   let s = a + b;
-  let t  = s - b;
+  let t = s - b;
   EE = (a - t) + (b - (s - t));
   return s;
 }
 
-// Algorithm 3.3 with inlined 3.2
-//@inline
+// Dekker product / 2Mult: fl(a*b) and err(a*b).
+// Association matches CAMPARY's fma_d_rn_cpu / classic Dekker.
 function twoProd(a: float, b: float): float {
+  let p = a * b;
   let t = splitter * a;
   let ah = t + (a - t), al = a - ah;
   t = splitter * b;
   let bh = t + (b - t), bl = b - bh;
-  t = a * b;
-  EE = al * bl - (((t - ah * bh) - ah * bl) - al * bh);
-  return t;
+  // ((ah*bh - p) + ah*bl + al*bh) + al*bl  — order matters for exact recovery
+  EE = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+  return p;
 }
 
-/* === Vectorized helpers === */
+/* === Distillation / renormalization (paper Algorithms 3, 6–8) === */
 
-// Merge two descending sorted arrs of floats into one sorted arr
-//@inline
+// Merge two magnitude-descending expansions (Algorithm 4 helper).
 function vecMerge(A: Vec, Al: int, Ar: int, B: Vec, Bl: int, Br: int): Vec {
   let len = Ar - Al + Br - Bl;
   let R = new Array<float>(len);
   let i = Al, j = Bl, k = 0;
   while (k < len) {
     if (i < Ar && j < Br) {
-      R[k++] = (Math.abs(A[i]) > Math.abs(B[j])) ? A[i++] : B[j++];
+      R[k++] = (abs(A[i]) > abs(B[j])) ? A[i++] : B[j++];
     } else {
       R[k++] = (i < Ar) ? A[i++] : B[j++];
     }
@@ -59,15 +57,13 @@ function vecMerge(A: Vec, Al: int, Ar: int, B: Vec, Bl: int, Br: int): Vec {
   return R;
 }
 
-// Merge and negate
-//@inline
 function vecMergeNeg(A: Vec, Al: int, Ar: int, B: Vec, Bl: int, Br: int): Vec {
   let len = Ar - Al + Br - Bl;
   let R = new Array<float>(len);
   let i = Al, j = Bl, k = 0;
   while (k < len) {
     if (i < Ar && j < Br) {
-      R[k++] = (Math.abs(A[i]) > Math.abs(B[j])) ? A[i++] : -B[j++];
+      R[k++] = (abs(A[i]) > abs(B[j])) ? A[i++] : -B[j++];
     } else {
       R[k++] = (i < Ar) ? A[i++] : -B[j++];
     }
@@ -75,26 +71,33 @@ function vecMergeNeg(A: Vec, Al: int, Ar: int, B: Vec, Bl: int, Br: int): Vec {
   return R;
 }
 
-// Algorithm 3
-//@inline
+// Concatenate without reordering (Algorithm 5 feeds VecSum this way).
+function vecConcat(A: Vec, Al: int, Ar: int, B: Vec, Bl: int, Br: int): Vec {
+  let R = new Array<float>(Ar - Al + Br - Bl);
+  let k = 0;
+  for (let i = Al; i < Ar; ++i) R[k++] = A[i];
+  for (let i = Bl; i < Br; ++i) R[k++] = B[i];
+  return R;
+}
+
+// Algorithm 3 — VecSum (chained 2Sum; do not use Fast2Sum here).
 function vecSum(A: Vec): Vec {
-  let E = new Array<float>(A.length);
-  let s = A[A.length - 1];
-  for (let i = A.length - 2; i >= 0; --i) {
-    s = quickSum(A[i], s);
+  let n = A.length;
+  let E = new Array<float>(n);
+  let s = A[n - 1];
+  for (let i = n - 2; i >= 0; --i) {
+    s = twoSum(A[i], s);
     E[i + 1] = EE;
   }
   E[0] = s;
   return E;
 }
 
-// Algorithm 6
-function renormalize(A: Vec, outSize: int): Vec {
-  let E = vecSum(A);
-  let F = (outSize == E.length) ? E : new Array<float>(outSize);
-
-  //Algorithm 7
-  let e = E[0], j = 0;
+// Algorithm 7 — VecSumErrBranch. Fast2Sum is valid on S-nonoverlapping input.
+function vecSumErrBranch(E: Vec, outSize: int): Vec {
+  let F = new Array<float>(outSize);
+  let e = E[0];
+  let j = 0;
   for (let i = 1; i < E.length && j < outSize; ++i) {
     F[j] = quickSum(e, E[i]);
     e = EE;
@@ -104,22 +107,52 @@ function renormalize(A: Vec, outSize: int): Vec {
       e = F[j];
     }
   }
-  if (e != 0. && j < outSize) F[j] = e;
-  for (let i = j + 1; i < outSize; ++i) F[i] = 0.;//js-only
-
-  for (let i = 0; i < outSize - 1; ++i) {
-    //Algorithm 8
-    e = F[i];
-    for (let j = i; j < outSize - 1; ++j) {
-      F[j] = quickSum(e, F[j + 1]);
-      e = EE;
-    }
-    F[outSize - 1] = e;
+  if (e != 0. && j < outSize) {
+    F[j++] = e;
   }
+  for (let i = j; i < outSize; ++i) F[i] = 0.;
   return F;
 }
 
-/* === Arbitrary-precision operations === */
+// Algorithm 8 — VecSumErr on F[begin .. end] inclusive (end is last index).
+function vecSumErr(F: Vec, begin: int, end: int): void {
+  let e = F[begin];
+  for (let i = begin; i < end; ++i) {
+    F[i] = quickSum(e, F[i + 1]);
+    e = EE;
+  }
+  F[end] = e;
+}
+
+// Algorithm 6 — Renormalize to `outSize` terms.
+// Keeps an extra guard component (m+1) so the last kept term rounds correctly.
+function renormalize(A: Vec, outSize: int): Vec {
+  let m = outSize;
+  let E = vecSum(A);
+  // Request m+1 terms; trailing zero if the input is too short.
+  let F = vecSumErrBranch(E, m + 1);
+
+  // m-1 passes of VecSumErr over F[i .. m]
+  for (let i = 0; i < m - 1; ++i) {
+    vecSumErr(F, i, m);
+  }
+
+  // Drop the guard term.
+  let R = new Array<float>(m);
+  for (let i = 0; i < m; ++i) R[i] = F[i];
+  return R;
+}
+
+/* === Expansion arithmetic (paper Algorithms 4, 5, 9) === */
+
+function padTo(A: Vec, d: int): Vec {
+  if (A.length >= d) return A;
+  let R = new Array<float>(d);
+  let n = A.length;
+  for (let i = 0; i < n; ++i) R[i] = A[i];
+  for (let i = n; i < d; ++i) R[i] = 0.;
+  return R;
+}
 
 // Algorithm 4 (rounded)
 export function add(A: Vec, B: Vec): Vec {
@@ -133,59 +166,50 @@ export function sub(A: Vec, B: Vec): Vec {
   return renormalize(vecMergeNeg(A, 0, A.length, B, 0, B.length), n);
 }
 
-// Algorithm 5 (rounded)
-// 2do: revisit memory consumtion
+// Algorithm 5 (rounded): k most significant components of A·B
 export function mul(A: Vec, B: Vec): Vec {
   let n = A.length, m = B.length, d = max(n, m);
+  A = padTo(A, d);
+  B = padTo(B, d);
+
   let R = new Array<float>(d + 1);
-  let P = new Array<float>(d);
-  let E = new Array<float>(d * d);
-  let E2 = new Array<float>(d);
-  let S: Array<float>;
-  if (n < d) {
-    let T = A;
-    A = new Array<float>(d);
-    for (let i = 0; i < n; ++i) A[i] = T[i];
-    for (let i = n; i < d; ++i) A[i] = 0.;//js-only
-  }
-  if (m < d) {
-    let T = B;
-    B = new Array<float>(d);
-    for (let i = 0; i < m; ++i) B[i] = T[i];
-    for (let i = m; i < d; ++i) B[i] = 0.;//js-only
-  }
+  let P = new Array<float>(d + 1);
+  let E2 = new Array<float>(d + 1);
+  let E: Vec;
+  let S: Vec;
+
   R[0] = twoProd(A[0], B[0]);
-  E[0] = EE;
+  E = [EE];
   R[d] = 0.;
-  for (let n = 1; n < d; ++n) {
-    for (let i = 0; i <= n; ++i) {
-      P[i] = twoProd(A[i], B[n - i]);
+
+  for (let k = 1; k < d; ++k) {
+    for (let i = 0; i <= k; ++i) {
+      P[i] = twoProd(A[i], B[k - i]);
       E2[i] = EE;
     }
-    S = vecSum(vecMerge(P, 0, n + 1, E, 0, n * n));
-    R[n] = S[0];
-    E = vecMerge(S, 1, n * n + n + 1, E2, 0, n + 1);
+    // VecSum(p[0:k], e[0:k²-1]) — concatenate, then distill with 2Sum
+    S = vecSum(vecConcat(P, 0, k + 1, E, 0, E.length));
+    R[k] = S[0];
+    // e ← remaining VecSum terms ‖ product errors
+    E = vecConcat(S, 1, S.length, E2, 0, k + 1);
   }
+
+  // Cheap O(ε^d) correction (no EFT; errors are not reused)
   for (let i = 1; i < d; ++i) R[d] += A[i] * B[d - i];
-  for (let i = 0; i < d * d; ++i) R[d] += E[i];
+  for (let i = 0; i < E.length; ++i) R[d] += E[i];
+
   return renormalize(R, d);
 }
 
-// Algorithm 9 (rounded)
+// Algorithm 9 (rounded) — Priest long division
 export function div(A: Vec, B: Vec): Vec {
   let n = A.length, m = B.length, d = max(n, m);
-  let T: Array<float>;
-  let R = new Array<float>(d);
+  B = padTo(B, d);
+
+  let R = padTo(A, d);
   let Q = new Array<float>(d);
-  for (let i = 0; i < n; ++i) R[i] = A[i];
-  for (let i = n; i < d; ++i) R[i] = 0.;//js-only
-  for (let i = m; i < d; ++i) B[i] = 0.;//js-only
-  if (m < d) {
-    T = B;
-    B = new Array<float>(d);
-    for (let i = 0; i < m; ++i) B[i] = T[i];
-    for (let i = m; i < d; ++i) B[i] = 0.;//js-only
-  }
+  let T: Vec;
+
   Q[0] = A[0] / B[0];
   for (let i = 1; i < d; ++i) {
     T = mul([Q[i - 1]], B);
@@ -195,19 +219,16 @@ export function div(A: Vec, B: Vec): Vec {
   return renormalize(Q, d);
 }
 
-// // Algorithm 10 (not tested)
+// // Algorithm 10 — Newton reciprocal (not tested)
 // export function div10(A: Vec, B: Vec): Vec {
-//   let n = A.length, m = B.length, d = max(n, m);
-//   for (let i = n; i < d; ++i) A[i] = 0.;//js-only
-//   for (let i = m; i < d; ++i) B[i] = 0.;//js-only
 //   let X: Array<float> = [1. / B[0]];
 //   for (let i = 0; i < 4; ++i) {
-//     X = mul(X, sub([4.], mul(X, B)));
+//     X = mul(X, sub([2.], mul(X, B)));
 //   }
 //   return mul(A, X);
 // }
 
-// // Argorithm 11 (not tested)
+// // Algorithm 11 — reciprocal square root (not tested)
 // export function rsqrt(A: Vec): Vec {
 //   let X: Array<float> = [1. / sqrt(A[0])];
 //   for (let i = 0; i < 4; ++i) {
@@ -219,12 +240,12 @@ export function div(A: Vec, B: Vec): Vec {
 export function mandelbrot(maxIteration: int, width: float, height: float, i: float, j: float,
     x0: float, y0: float, dx: float, dy: float): int {
   let iteration: int = 0;
-  let x: Array<float> = [0.,0.,0.,0.]; let y: Array<float> = [0.,0.,0.,0.];
-  let xx: Array<float> = [0.,0.,0.,0.]; let xy: Array<float> = [0.,0.,0.,0.]; let yy: Array<float> = [0.,0.,0.,0.];
-  let tx: Array<float> = [x0,0.,0.,0.]; let ty: Array<float> = [y0,0.,0.,0.];
-  let tdx: Array<float> = [dx,0.,0.,0.]; let tdy: Array<float> = [dy,0.,0.,0.];
-  let I: Array<float> = [2.*i,0.,0.,0.]; let J: Array<float> = [2.*j,0.,0.,0.];
-  let W: Array<float> = [width,0.,0.,0.]; let H: Array<float> = [height,0.,0.,0.];
+  let x: Array<float> = [0., 0., 0., 0.]; let y: Array<float> = [0., 0., 0., 0.];
+  let xx: Array<float> = [0., 0., 0., 0.]; let xy: Array<float> = [0., 0., 0., 0.]; let yy: Array<float> = [0., 0., 0., 0.];
+  let tx: Array<float> = [x0, 0., 0., 0.]; let ty: Array<float> = [y0, 0., 0., 0.];
+  let tdx: Array<float> = [dx, 0., 0., 0.]; let tdy: Array<float> = [dy, 0., 0., 0.];
+  let I: Array<float> = [2. * i, 0., 0., 0.]; let J: Array<float> = [2. * j, 0., 0., 0.];
+  let W: Array<float> = [width, 0., 0., 0.]; let H: Array<float> = [height, 0., 0., 0.];
   let cx: Array<float> = add(sub(tx, tdx), div(mul(tdx, I), W));
   let cy: Array<float> = sub(add(ty, tdy), div(mul(tdy, J), H));
   while (iteration++ < maxIteration && add(xx, yy)[0] < 4.) {
@@ -234,5 +255,5 @@ export function mandelbrot(maxIteration: int, width: float, height: float, i: fl
     yy = mul(y, y);
     xy = mul(x, y);
   }
-  return iteration; 
+  return iteration;
 }

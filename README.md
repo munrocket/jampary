@@ -4,7 +4,8 @@
 
 
 ### Disclamer
-It's not finished and shows early stage results without FMA
+It was nice try, but BigDecimal based on BigInt is faster
+https://github.com/Yaffle/BigDecimal
 
 ### Benchmark in Chrome 67+
 <img src="https://habrastorage.org/webt/gm/qw/wt/gmqwwtndqksaouy1e_fbfr61bvi.png" width="400"/>
@@ -18,10 +19,8 @@ It's not finished and shows early stage results without FMA
 - [x] mvp
 - [x] mandel test
 - [x] fix mul/div
-- [ ] optimization
 
-### Consider BigDecimal based on BigInt, it's very good
-https://github.com/Yaffle/BigDecimal
+### 
 
 ### References
 1. Mioara Joldes, Olivier Marty, Jean-Michel Muller, Valentina Popescu,
@@ -32,3 +31,4 @@ https://github.com/Yaffle/BigDecimal
   [[pdf](http://perso.ens-lyon.fr/jean-michel.muller/Expansions_ARITH_23.pdf)]
 3. J.-M. Muller, N. Brisebarre, F. deDinechin, C.-P. Jeannerod, V. Lefevre etc.,
   *Handbook of Floating-Point Arithmetic*, Chapter 14.1.2, 2010.
+4. Multiple precision arithmetic routines for GPUs [[code](https://homepages.laas.fr/mmjoldes/campary/)]

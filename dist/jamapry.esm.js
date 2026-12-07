@@ -1,4 +1,5 @@
 let max = Math.max;
+let abs = Math.abs;
 const splitter = 134217729.;
 let EE;
 function quickSum(a, b) {
@@ -6,14 +7,20 @@ function quickSum(a, b) {
     EE = b - (s - a);
     return s;
 }
+function twoSum(a, b) {
+    let s = a + b;
+    let t = s - b;
+    EE = (a - t) + (b - (s - t));
+    return s;
+}
 function twoProd(a, b) {
+    let p = a * b;
     let t = splitter * a;
     let ah = t + (a - t), al = a - ah;
     t = splitter * b;
     let bh = t + (b - t), bl = b - bh;
-    t = a * b;
-    EE = al * bl - (((t - ah * bh) - ah * bl) - al * bh);
-    return t;
+    EE = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+    return p;
 }
 function vecMerge(A, Al, Ar, B, Bl, Br) {
     let len = Ar - Al + Br - Bl;
@@ -21,7 +28,7 @@ function vecMerge(A, Al, Ar, B, Bl, Br) {
     let i = Al, j = Bl, k = 0;
     while (k < len) {
         if (i < Ar && j < Br) {
-            R[k++] = (Math.abs(A[i]) > Math.abs(B[j])) ? A[i++] : B[j++];
+            R[k++] = (abs(A[i]) > abs(B[j])) ? A[i++] : B[j++];
         }
         else {
             R[k++] = (i < Ar) ? A[i++] : B[j++];
@@ -35,7 +42,7 @@ function vecMergeNeg(A, Al, Ar, B, Bl, Br) {
     let i = Al, j = Bl, k = 0;
     while (k < len) {
         if (i < Ar && j < Br) {
-            R[k++] = (Math.abs(A[i]) > Math.abs(B[j])) ? A[i++] : -B[j++];
+            R[k++] = (abs(A[i]) > abs(B[j])) ? A[i++] : -B[j++];
         }
         else {
             R[k++] = (i < Ar) ? A[i++] : -B[j++];
@@ -43,20 +50,30 @@ function vecMergeNeg(A, Al, Ar, B, Bl, Br) {
     }
     return R;
 }
+function vecConcat(A, Al, Ar, B, Bl, Br) {
+    let R = new Array(Ar - Al + Br - Bl);
+    let k = 0;
+    for (let i = Al; i < Ar; ++i)
+        R[k++] = A[i];
+    for (let i = Bl; i < Br; ++i)
+        R[k++] = B[i];
+    return R;
+}
 function vecSum(A) {
-    let E = new Array(A.length);
-    let s = A[A.length - 1];
-    for (let i = A.length - 2; i >= 0; --i) {
-        s = quickSum(A[i], s);
+    let n = A.length;
+    let E = new Array(n);
+    let s = A[n - 1];
+    for (let i = n - 2; i >= 0; --i) {
+        s = twoSum(A[i], s);
         E[i + 1] = EE;
     }
     E[0] = s;
     return E;
 }
-function renormalize(A, outSize) {
-    let E = vecSum(A);
-    let F = (outSize == E.length) ? E : new Array(outSize);
-    let e = E[0], j = 0;
+function vecSumErrBranch(E, outSize) {
+    let F = new Array(outSize);
+    let e = E[0];
+    let j = 0;
     for (let i = 1; i < E.length && j < outSize; ++i) {
         F[j] = quickSum(e, E[i]);
         e = EE;
@@ -67,19 +84,43 @@ function renormalize(A, outSize) {
             e = F[j];
         }
     }
-    if (e != 0. && j < outSize)
-        F[j] = e;
-    for (let i = j + 1; i < outSize; ++i)
-        F[i] = 0.;
-    for (let i = 0; i < outSize - 1; ++i) {
-        e = F[i];
-        for (let j = i; j < outSize - 1; ++j) {
-            F[j] = quickSum(e, F[j + 1]);
-            e = EE;
-        }
-        F[outSize - 1] = e;
+    if (e != 0. && j < outSize) {
+        F[j++] = e;
     }
+    for (let i = j; i < outSize; ++i)
+        F[i] = 0.;
     return F;
+}
+function vecSumErr(F, begin, end) {
+    let e = F[begin];
+    for (let i = begin; i < end; ++i) {
+        F[i] = quickSum(e, F[i + 1]);
+        e = EE;
+    }
+    F[end] = e;
+}
+function renormalize(A, outSize) {
+    let m = outSize;
+    let E = vecSum(A);
+    let F = vecSumErrBranch(E, m + 1);
+    for (let i = 0; i < m - 1; ++i) {
+        vecSumErr(F, i, m);
+    }
+    let R = new Array(m);
+    for (let i = 0; i < m; ++i)
+        R[i] = F[i];
+    return R;
+}
+function padTo(A, d) {
+    if (A.length >= d)
+        return A;
+    let R = new Array(d);
+    let n = A.length;
+    for (let i = 0; i < n; ++i)
+        R[i] = A[i];
+    for (let i = n; i < d; ++i)
+        R[i] = 0.;
+    return R;
 }
 function add(A, B) {
     let n = max(A.length, B.length);
@@ -91,64 +132,37 @@ function sub(A, B) {
 }
 function mul(A, B) {
     let n = A.length, m = B.length, d = max(n, m);
+    A = padTo(A, d);
+    B = padTo(B, d);
     let R = new Array(d + 1);
-    let P = new Array(d);
-    let E = new Array(d * d);
-    let E2 = new Array(d);
+    let P = new Array(d + 1);
+    let E2 = new Array(d + 1);
+    let E;
     let S;
-    if (n < d) {
-        let T = A;
-        A = new Array(d);
-        for (let i = 0; i < n; ++i)
-            A[i] = T[i];
-        for (let i = n; i < d; ++i)
-            A[i] = 0.;
-    }
-    if (m < d) {
-        let T = B;
-        B = new Array(d);
-        for (let i = 0; i < m; ++i)
-            B[i] = T[i];
-        for (let i = m; i < d; ++i)
-            B[i] = 0.;
-    }
     R[0] = twoProd(A[0], B[0]);
-    E[0] = EE;
+    E = [EE];
     R[d] = 0.;
-    for (let n = 1; n < d; ++n) {
-        for (let i = 0; i <= n; ++i) {
-            P[i] = twoProd(A[i], B[n - i]);
+    for (let k = 1; k < d; ++k) {
+        for (let i = 0; i <= k; ++i) {
+            P[i] = twoProd(A[i], B[k - i]);
             E2[i] = EE;
         }
-        S = vecSum(vecMerge(P, 0, n + 1, E, 0, n * n));
-        R[n] = S[0];
-        E = vecMerge(S, 1, n * n + n + 1, E2, 0, n + 1);
+        S = vecSum(vecConcat(P, 0, k + 1, E, 0, E.length));
+        R[k] = S[0];
+        E = vecConcat(S, 1, S.length, E2, 0, k + 1);
     }
     for (let i = 1; i < d; ++i)
         R[d] += A[i] * B[d - i];
-    for (let i = 0; i < d * d; ++i)
+    for (let i = 0; i < E.length; ++i)
         R[d] += E[i];
     return renormalize(R, d);
 }
 function div(A, B) {
     let n = A.length, m = B.length, d = max(n, m);
-    let T;
-    let R = new Array(d);
+    B = padTo(B, d);
+    let R = padTo(A, d);
     let Q = new Array(d);
-    for (let i = 0; i < n; ++i)
-        R[i] = A[i];
-    for (let i = n; i < d; ++i)
-        R[i] = 0.;
-    for (let i = m; i < d; ++i)
-        B[i] = 0.;
-    if (m < d) {
-        T = B;
-        B = new Array(d);
-        for (let i = 0; i < m; ++i)
-            B[i] = T[i];
-        for (let i = m; i < d; ++i)
-            B[i] = 0.;
-    }
+    let T;
     Q[0] = A[0] / B[0];
     for (let i = 1; i < d; ++i) {
         T = mul([Q[i - 1]], B);
