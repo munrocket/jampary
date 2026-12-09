@@ -8,10 +8,10 @@ It was nice try, but BigDecimal based on BigInt is faster
 https://github.com/Yaffle/BigDecimal
 
 ### Benchmark in Chrome 67+
-<img src="https://habrastorage.org/webt/gm/qw/wt/gmqwwtndqksaouy1e_fbfr61bvi.png" width="400"/>
+<img src="https://i.imgur.com/YT0M7kl.png" width="400"/>
 
-### Benchmark in Safari 14+
-<img src="https://habrastorage.org/webt/ec/s2/go/ecs2gosll_alaw_8xsooaerbm80.png" width="400"/>
+### Benchmark in Safari 26+
+<img src="https://i.imgur.com/h9ndS3c.png" width="400"/>
 
 [online benchmark](https://munrocket.github.io/jampary/test/benchmark.html)
 

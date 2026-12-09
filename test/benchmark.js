@@ -1,9 +1,25 @@
 import {BigFloat} from 'https://unpkg.com/@yaffle/bigdecimal';
+import { Big as BigDecimalJs, MC } from 'https://cdn.jsdelivr.net/npm/bigdecimal.js/lib/bigdecimal.mjs';
+import {
+  setDefaultPrecision as naviarySetPrecision,
+  fromNumber as naviaryFromNumber,
+  add as naviaryAdd,
+  subtract as naviarySub,
+  multiply as naviaryMul,
+  divide as naviaryDiv,
+  compare as naviaryCompare
+} from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
+import { init as gmpInit } from 'https://cdn.jsdelivr.net/npm/gmp-wasm@1.3.2/dist/index.esm.js';
+import { init as libbfInit, bf as libbf, decimalPrecision as libbfDecimalPrecision } from 'https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/bf.mjs';
 /* initialization */
 
 let DECIMAL_PLACES = 63;
+let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
+let bigDecimalMc = MC(DECIMAL_PLACES);
+let gmpCtx;
+const LIBBF_CDN = 'https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/';
 
-window.onload = function() {
+window.onload = async function() {
 
   // set params
   let maxIter = 10000;
@@ -13,6 +29,10 @@ window.onload = function() {
   Big.DP = DECIMAL_PLACES;
   Decimal.set({ precision: DECIMAL_PLACES });
   BigNumber.set({ DECIMAL_PLACES });
+  naviarySetPrecision(PRECISION_BITS);
+  gmpCtx = (await gmpInit()).getContext({ precisionBits: PRECISION_BITS });
+  await libbfInit(await createLibbf({ locateFile: (path) => LIBBF_CDN + path }));
+  libbfDecimalPrecision(DECIMAL_PLACES);
 
   document.getElementById('title').innerHTML = 'Benchmarking...';
   setTimeout(() => {
@@ -22,7 +42,8 @@ window.onload = function() {
     popups[0].style.display = 'block';
     let now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
     let calculators = [
-      withJampary, withBigNumberJs, withDecimalJs, withBigJs, withBigFloat32, withYaffleBigDecimal
+      withJampary, withBigNumberJs, withDecimalJs, withBigJs, withBigFloat32, withYaffleBigDecimal,
+      withSrknzlBigDecimal, withNaviaryBigDecimal, withGmpWasm, withLibbfWasm
     ]
     calculators.forEach(calculator => {
       let start = now();
@@ -175,6 +196,82 @@ function withYaffleBigDecimal(maxIter, target, buffer, pixel) {
     xx = BigFloat.multiply(x, x, rounding);
     yy = BigFloat.multiply(y, y, rounding);
     xy = BigFloat.multiply(x, y, rounding);
+  }
+  colorizer(maxIter, iter - 1, buffer, pixel);
+}
+
+function withSrknzlBigDecimal(maxIter, target, buffer, pixel) {
+  let BD = BigDecimalJs;
+  let mc = bigDecimalMc;
+  let iter = 0;
+  let x = BD(0), y = BD(0);
+  let xx = BD(0), xy = BD(0), yy = BD(0);
+  let tx = BD(target.x), ty = BD(target.y);
+  let tdx = BD(target.dx), tdy = BD(target.dy);
+  let cx = tx.subtract(tdx).add(tdx.multiply(2 * pixel.i, mc).divideWithMathContext(buffer.width, mc));
+  let cy = ty.add(tdy).subtract(tdy.multiply(2 * pixel.j, mc).divideWithMathContext(buffer.height, mc));
+  while (iter++ < maxIter && xx.add(yy).compareTo(4) < 0) {
+    x = xx.subtract(yy).add(cx);
+    y = xy.add(xy).add(cy);
+    xx = x.multiply(x, mc);
+    yy = y.multiply(y, mc);
+    xy = x.multiply(y, mc);
+  }
+  colorizer(maxIter, iter - 1, buffer, pixel);
+}
+
+function withNaviaryBigDecimal(maxIter, target, buffer, pixel) {
+  let iter = 0;
+  let x = naviaryFromNumber(0), y = naviaryFromNumber(0);
+  let xx = naviaryFromNumber(0), xy = naviaryFromNumber(0), yy = naviaryFromNumber(0);
+  let tx = naviaryFromNumber(target.x), ty = naviaryFromNumber(target.y);
+  let tdx = naviaryFromNumber(target.dx), tdy = naviaryFromNumber(target.dy);
+  let cx = naviaryAdd(naviarySub(tx, tdx), naviaryDiv(naviaryMul(tdx, naviaryFromNumber(2 * pixel.i)), naviaryFromNumber(buffer.width)));
+  let cy = naviarySub(naviaryAdd(ty, tdy), naviaryDiv(naviaryMul(tdy, naviaryFromNumber(2 * pixel.j)), naviaryFromNumber(buffer.height)));
+  let four = naviaryFromNumber(4);
+  while (iter++ < maxIter && naviaryCompare(naviaryAdd(xx, yy), four) < 0) {
+    x = naviaryAdd(naviarySub(xx, yy), cx);
+    y = naviaryAdd(naviaryAdd(xy, xy), cy);
+    xx = naviaryMul(x, x);
+    yy = naviaryMul(y, y);
+    xy = naviaryMul(x, y);
+  }
+  colorizer(maxIter, iter - 1, buffer, pixel);
+}
+
+function withGmpWasm(maxIter, target, buffer, pixel) {
+  let F = (v) => gmpCtx.Float(v);
+  let iter = 0;
+  let x = F(0), y = F(0);
+  let xx = F(0), xy = F(0), yy = F(0);
+  let tx = F(target.x), ty = F(target.y);
+  let tdx = F(target.dx), tdy = F(target.dy);
+  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
+  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
+  while (iter++ < maxIter && xx.add(yy).lessThan(4)) {
+    x = xx.sub(yy).add(cx);
+    y = xy.add(xy).add(cy);
+    xx = x.mul(x);
+    yy = y.mul(y);
+    xy = x.mul(y);
+  }
+  colorizer(maxIter, iter - 1, buffer, pixel);
+}
+
+function withLibbfWasm(maxIter, target, buffer, pixel) {
+  let iter = 0;
+  let x = libbf(0), y = libbf(0);
+  let xx = libbf(0), xy = libbf(0), yy = libbf(0);
+  let tx = libbf(target.x), ty = libbf(target.y);
+  let tdx = libbf(target.dx), tdy = libbf(target.dy);
+  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
+  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
+  while (iter++ < maxIter && xx.add(yy).cmp(4) < 0) {
+    x = xx.sub(yy).add(cx);
+    y = xy.add(xy).add(cy);
+    xx = x.mul(x);
+    yy = y.mul(y);
+    xy = x.mul(y);
   }
   colorizer(maxIter, iter - 1, buffer, pixel);
 }

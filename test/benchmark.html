@@ -10,11 +10,11 @@
 </head>
 <body>
   <h1 id="title">Loading libraries...</h1>
-  <div style="display: flex; justify-content: left; align-items: center; height: 200px;">
-    <div style="width: 400px; align-content: center;">
-      <canvas id="split-test" style="width: 400px; height: 200px;"></canvas>
+  <div style="display: flex; justify-content: left; align-items: center; height: 150px;">
+    <div style="width: 280px; align-content: center;">
+      <canvas id="split-test" style="width: 280px; height: 140px;"></canvas>
     </div>
-    <div id="bar-chart" style="padding-left: 10px; width: 500px; height: 200px;"></div>
+    <div id="bar-chart" style="padding-left: 10px; width: 500px; height: 150px;"></div>
   </div>
   <div class="bench-popup" style="display: none; font-family: 'Open Sans', sans; padding-top: 10px">
     All libraries in benchmark spending 1000 milliseconds and setted to precision with 63 decimal digits. <br>
@@ -27,6 +27,10 @@
     <span><canvas id="withBigJs" width="15" height="10"></canvas></span>
     <span><canvas id="withBigFloat32" width="15" height="10"></canvas></span>
     <span><canvas id="withYaffleBigDecimal" width="15" height="10"></canvas></span>
+    <span><canvas id="withSrknzlBigDecimal" width="15" height="10"></canvas></span>
+    <span><canvas id="withNaviaryBigDecimal" width="15" height="10"></canvas></span>
+    <span><canvas id="withGmpWasm" width="15" height="10"></canvas></span>
+    <span><canvas id="withLibbfWasm" width="15" height="10"></canvas></span>
   </div>
 
   <script src="../dist/jampary.js"></script>
@@ -35,5 +39,6 @@
   <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>
   <script src="https://unpkg.com/big.js"></script>
   <script src="https://unpkg.com/bigfloat/dist/umd/index.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/libbf.js"></script>
   <script src="./benchmark.js" type="module"></script>
 </body>
