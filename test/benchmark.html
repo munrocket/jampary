@@ -18,7 +18,8 @@
   </div>
   <div class="bench-popup" style="display: none; font-family: 'Open Sans', sans; padding-top: 10px">
     All libraries in benchmark spending 1000 milliseconds and setted to precision with 63 decimal digits. <br>
-    To increase Big.js and BigNumber.js performance .round() and .dp() is used.
+    To increase Big.js and BigNumber.js performance .round() and .dp() is used.<br>
+    WASM libraries run the full Mandelbrot kernel inside the module; JS only starts the bench and copies pixels.
   </div>
   <div style="padding-top: 10px">
     <span><canvas id="withJampary" width="15" height="10"></canvas></span>
@@ -39,6 +40,5 @@
   <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>
   <script src="https://unpkg.com/big.js"></script>
   <script src="https://unpkg.com/bigfloat/dist/umd/index.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/libbf.js"></script>
   <script src="./benchmark.js" type="module"></script>
 </body>

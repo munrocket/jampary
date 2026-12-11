@@ -1,0 +1,9 @@
+[submodule "test/third_party/libbf"]
+	path = test/third_party/libbf
+	url = https://github.com/stp/libbf.git
+[submodule "test/third_party/gmp"]
+	path = test/third_party/gmp
+	url = https://github.com/gmp-mirror/gmp.git
+[submodule "test/third_party/mpfr"]
+	path = test/third_party/mpfr
+	url = https://gitlab.inria.fr/mpfr/mpfr.git

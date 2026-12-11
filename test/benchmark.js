@@ -9,15 +9,90 @@ import {
   divide as naviaryDiv,
   compare as naviaryCompare
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
-import { init as gmpInit } from 'https://cdn.jsdelivr.net/npm/gmp-wasm@1.3.2/dist/index.esm.js';
-import { init as libbfInit, bf as libbf, decimalPrecision as libbfDecimalPrecision } from 'https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/bf.mjs';
 /* initialization */
 
 let DECIMAL_PLACES = 63;
 let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
 let bigDecimalMc = MC(DECIMAL_PLACES);
-let gmpCtx;
-const LIBBF_CDN = 'https://cdn.jsdelivr.net/gh/kikoqiu/libbf.js@master/dist/';
+let mpfrWasm;
+let libbfWasm;
+
+function wasiImports(getMemory) {
+  const view = () => new DataView(getMemory().buffer);
+  const bytes = () => new Uint8Array(getMemory().buffer);
+  return {
+    args_sizes_get(argc, argvBufSize) {
+      view().setUint32(argc, 0, true);
+      view().setUint32(argvBufSize, 0, true);
+      return 0;
+    },
+    args_get() { return 0; },
+    environ_sizes_get(count, bufSize) {
+      view().setUint32(count, 0, true);
+      view().setUint32(bufSize, 0, true);
+      return 0;
+    },
+    environ_get() { return 0; },
+    clock_res_get(id, resOut) {
+      view().setBigUint64(resOut, 1000000n, true);
+      return 0;
+    },
+    clock_time_get(id, precision, timeOut) {
+      view().setBigUint64(timeOut, BigInt(Date.now()) * 1000000n, true);
+      return 0;
+    },
+    fd_close() { return 0; },
+    fd_fdstat_get(fd, stat) {
+      bytes().fill(0, stat, stat + 24);
+      return 0;
+    },
+    fd_prestat_get() { return 8; },
+    fd_prestat_dir_name() { return 8; },
+    fd_read(fd, iovs, iovsLen, nread) {
+      view().setUint32(nread, 0, true);
+      return 0;
+    },
+    fd_seek(fd, offset, whence, newOffset) {
+      view().setBigUint64(newOffset, 0n, true);
+      return 0;
+    },
+    fd_write(fd, iovs, iovsLen, nwritten) {
+      const dv = view();
+      let written = 0;
+      for (let i = 0; i < iovsLen; i++) {
+        written += dv.getUint32(iovs + i * 8 + 4, true);
+      }
+      dv.setUint32(nwritten, written, true);
+      return 0;
+    },
+    proc_exit(code) { throw new Error('WASI proc_exit ' + code); },
+    random_get(buf, len) {
+      const mem = bytes();
+      for (let i = 0; i < len; i++) mem[buf + i] = (Math.random() * 256) | 0;
+      return 0;
+    },
+    sched_yield() { return 0; }
+  };
+}
+
+async function loadWasm(file) {
+  const res = await fetch(new URL('./wasm/' + file, import.meta.url));
+  const bytes = await res.arrayBuffer();
+  let memory;
+  const imports = {
+    wasi_snapshot_preview1: wasiImports(() => memory)
+  };
+  const { instance } = await WebAssembly.instantiate(bytes, imports);
+  memory = instance.exports.memory;
+  if (instance.exports._initialize) instance.exports._initialize();
+  return instance.exports;
+}
+
+function renderWasm(exports, maxIter, target, buffer) {
+  exports.mandelbrot(buffer.width, buffer.height, maxIter, target.x, target.y, target.dx, target.dy, DECIMAL_PLACES);
+  const ptr = exports.pixels();
+  buffer.data.set(new Uint8ClampedArray(exports.memory.buffer, ptr, buffer.width * buffer.height * 4));
+}
 
 window.onload = async function() {
 
@@ -30,9 +105,8 @@ window.onload = async function() {
   Decimal.set({ precision: DECIMAL_PLACES });
   BigNumber.set({ DECIMAL_PLACES });
   naviarySetPrecision(PRECISION_BITS);
-  gmpCtx = (await gmpInit()).getContext({ precisionBits: PRECISION_BITS });
-  await libbfInit(await createLibbf({ locateFile: (path) => LIBBF_CDN + path }));
-  libbfDecimalPrecision(DECIMAL_PLACES);
+  mpfrWasm = await loadWasm('mpfr.wasm');
+  libbfWasm = await loadWasm('libbf.wasm');
 
   document.getElementById('title').innerHTML = 'Benchmarking...';
   setTimeout(() => {
@@ -42,8 +116,10 @@ window.onload = async function() {
     popups[0].style.display = 'block';
     let now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
     let calculators = [
-      withJampary, withBigNumberJs, withDecimalJs, withBigJs, withBigFloat32, withYaffleBigDecimal,
-      withSrknzlBigDecimal, withNaviaryBigDecimal, withGmpWasm, withLibbfWasm
+      withJampary, withBigNumberJs, withDecimalJs, withBigJs,
+      withBigFloat32, withYaffleBigDecimal,
+      withSrknzlBigDecimal, withNaviaryBigDecimal,
+      withGmpWasm, withLibbfWasm
     ]
     calculators.forEach(calculator => {
       let start = now();
@@ -239,42 +315,15 @@ function withNaviaryBigDecimal(maxIter, target, buffer, pixel) {
   colorizer(maxIter, iter - 1, buffer, pixel);
 }
 
-function withGmpWasm(maxIter, target, buffer, pixel) {
-  let F = (v) => gmpCtx.Float(v);
-  let iter = 0;
-  let x = F(0), y = F(0);
-  let xx = F(0), xy = F(0), yy = F(0);
-  let tx = F(target.x), ty = F(target.y);
-  let tdx = F(target.dx), tdy = F(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
-  while (iter++ < maxIter && xx.add(yy).lessThan(4)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withGmpWasm() {}
+withGmpWasm.render = function(maxIter, target, buffer) {
+  renderWasm(mpfrWasm, maxIter, target, buffer);
+};
 
-function withLibbfWasm(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = libbf(0), y = libbf(0);
-  let xx = libbf(0), xy = libbf(0), yy = libbf(0);
-  let tx = libbf(target.x), ty = libbf(target.y);
-  let tdx = libbf(target.dx), tdy = libbf(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
-  while (iter++ < maxIter && xx.add(yy).cmp(4) < 0) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withLibbfWasm() {}
+withLibbfWasm.render = function(maxIter, target, buffer) {
+  renderWasm(libbfWasm, maxIter, target, buffer);
+};
 
 
 /* mandelbrot drawing */
@@ -310,8 +359,12 @@ function mandelbrotSplitTest(calculator1, calculator2, maxIter, target, buffer, 
 function draw(calculator, maxIter, target) {
   let canvas = document.getElementById(calculator.name);
   let buffer = canvas.getContext('2d').createImageData(canvas.width, canvas.height);
-  let pixel = { i: 0, j: 0, id: 0 };
-  mandelbrot(calculator, maxIter, target, buffer, pixel);
+  if (calculator.render) {
+    calculator.render(maxIter, target, buffer);
+  } else {
+    let pixel = { i: 0, j: 0, id: 0 };
+    mandelbrot(calculator, maxIter, target, buffer, pixel);
+  }
   canvas.getContext('2d').putImageData(buffer, 0, 0);
 }
 
