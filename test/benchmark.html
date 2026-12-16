@@ -10,11 +10,11 @@
 </head>
 <body>
   <h1 id="title">Loading libraries...</h1>
-  <div style="display: flex; justify-content: left; align-items: center; height: 150px;">
+  <div style="display: flex; justify-content: left; align-items: center; height: 220px;">
     <div style="width: 280px; align-content: center;">
-      <canvas id="split-test" style="width: 280px; height: 140px;"></canvas>
+      <canvas id="split-test" style="width: 280px; height: 180px;"></canvas>
     </div>
-    <div id="bar-chart" style="padding-left: 10px; width: 500px; height: 150px;"></div>
+    <div id="bar-chart" style="padding-left: 10px; width: 700px; height: 220px;"></div>
   </div>
   <div class="bench-popup" style="display: none; font-family: 'Open Sans', sans; padding-top: 10px">
     All libraries in benchmark spending 1000 milliseconds and setted to precision with 63 decimal digits. <br>
@@ -32,6 +32,7 @@
     <span><canvas id="withNaviaryBigDecimal" width="15" height="10"></canvas></span>
     <span><canvas id="withGmpWasm" width="15" height="10"></canvas></span>
     <span><canvas id="withLibbfWasm" width="15" height="10"></canvas></span>
+    <span><canvas id="withDashuWasm" width="15" height="10"></canvas></span>
   </div>
 
   <script src="../dist/jampary.js"></script>

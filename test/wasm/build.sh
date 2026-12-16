@@ -10,12 +10,24 @@ CLANG="${CLANG:-/opt/homebrew/opt/llvm/bin/clang}"
 BUILD="${BUILD:-$ROOT/.build}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
-if [ ! -f "$THIRD/libbf/libbf.c" ] || [ ! -f "$THIRD/gmp/configure.ac" ] || [ ! -f "$THIRD/mpfr/src/mpfr.h" ]; then
+if [ ! -f "$THIRD/libbf/libbf.c" ] || [ ! -f "$THIRD/gmp/configure.ac" ] || [ ! -f "$THIRD/mpfr/src/mpfr.h" ] \
+   || [ ! -f "$THIRD/dashu/float/Cargo.toml" ]; then
   echo "Initialize submodules first: git submodule update --init --recursive" >&2
   exit 1
 fi
 
 export PATH="/opt/homebrew/opt/libtool/libexec/gnubin:/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:$PATH"
+
+# dashu-float Mandelbrot (Rust -> wasm32-unknown-unknown)
+(
+  cd "$ROOT/dashu"
+  # Keep artifacts next to the crate (ignore inherited CARGO_TARGET_DIR).
+  unset CARGO_TARGET_DIR
+  export CARGO_TARGET_DIR="$ROOT/dashu/target"
+  cargo build --release --target wasm32-unknown-unknown
+  cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/dashu_mandelbrot.wasm" "$ROOT/dashu.wasm"
+)
+echo "built $ROOT/dashu.wasm"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD"

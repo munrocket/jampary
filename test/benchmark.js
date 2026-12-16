@@ -16,6 +16,7 @@ let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
 let bigDecimalMc = MC(DECIMAL_PLACES);
 let mpfrWasm;
 let libbfWasm;
+let dashuWasm;
 
 function wasiImports(getMemory) {
   const view = () => new DataView(getMemory().buffer);
@@ -75,13 +76,11 @@ function wasiImports(getMemory) {
   };
 }
 
-async function loadWasm(file) {
+async function loadWasm(file, { wasi = true } = {}) {
   const res = await fetch(new URL('./wasm/' + file, import.meta.url));
   const bytes = await res.arrayBuffer();
   let memory;
-  const imports = {
-    wasi_snapshot_preview1: wasiImports(() => memory)
-  };
+  const imports = wasi ? { wasi_snapshot_preview1: wasiImports(() => memory) } : {};
   const { instance } = await WebAssembly.instantiate(bytes, imports);
   memory = instance.exports.memory;
   if (instance.exports._initialize) instance.exports._initialize();
@@ -107,6 +106,7 @@ window.onload = async function() {
   naviarySetPrecision(PRECISION_BITS);
   mpfrWasm = await loadWasm('mpfr.wasm');
   libbfWasm = await loadWasm('libbf.wasm');
+  dashuWasm = await loadWasm('dashu.wasm', { wasi: false });
 
   document.getElementById('title').innerHTML = 'Benchmarking...';
   setTimeout(() => {
@@ -119,7 +119,7 @@ window.onload = async function() {
       withJampary, withBigNumberJs, withDecimalJs, withBigJs,
       withBigFloat32, withYaffleBigDecimal,
       withSrknzlBigDecimal, withNaviaryBigDecimal,
-      withGmpWasm, withLibbfWasm
+      withGmpWasm, withLibbfWasm, withDashuWasm
     ]
     calculators.forEach(calculator => {
       let start = now();
@@ -323,6 +323,11 @@ withGmpWasm.render = function(maxIter, target, buffer) {
 function withLibbfWasm() {}
 withLibbfWasm.render = function(maxIter, target, buffer) {
   renderWasm(libbfWasm, maxIter, target, buffer);
+};
+
+function withDashuWasm() {}
+withDashuWasm.render = function(maxIter, target, buffer) {
+  renderWasm(dashuWasm, maxIter, target, buffer);
 };
 
 

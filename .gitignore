@@ -4,3 +4,5 @@ npm-debug.log
 reference
 .DS_Store
 test/wasm/.build
+test/wasm/dashu/target
+test/wasm/dashu/Cargo.lock
