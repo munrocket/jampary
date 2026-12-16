@@ -32,6 +32,8 @@ unsigned char *pixels(void) { return pixel_buf; }
 
 static bf_context_t ctx;
 static int ctx_ready;
+static bf_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four, width_bf, height_bf;
+static int vars_ready;
 
 static void *bf_realloc_fn(void *opaque, void *ptr, size_t size) {
   (void)opaque;
@@ -42,6 +44,19 @@ static void *bf_realloc_fn(void *opaque, void *ptr, size_t size) {
   return realloc(ptr, size);
 }
 
+static void ensure_vars(void) {
+  if (vars_ready) return;
+  bf_init(&ctx, &x); bf_init(&ctx, &y);
+  bf_init(&ctx, &xx); bf_init(&ctx, &xy); bf_init(&ctx, &yy);
+  bf_init(&ctx, &tx); bf_init(&ctx, &ty);
+  bf_init(&ctx, &tdx); bf_init(&ctx, &tdy);
+  bf_init(&ctx, &cx); bf_init(&ctx, &cy);
+  bf_init(&ctx, &tmp); bf_init(&ctx, &tmp2);
+  bf_init(&ctx, &sum); bf_init(&ctx, &four);
+  bf_init(&ctx, &width_bf); bf_init(&ctx, &height_bf);
+  vars_ready = 1;
+}
+
 __attribute__((export_name("mandelbrot")))
 void mandelbrot(int width, int height, int maxIter,
                 double txv, double tyv, double tdxv, double tdyv,
@@ -50,36 +65,34 @@ void mandelbrot(int width, int height, int maxIter,
     bf_context_init(&ctx, bf_realloc_fn, 0);
     ctx_ready = 1;
   }
+  ensure_vars();
   limb_t prec = (limb_t)prec_bits(decimal_places);
   bf_flags_t flags = BF_RNDN;
-  bf_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four;
-  bf_init(&ctx, &x); bf_init(&ctx, &y);
-  bf_init(&ctx, &xx); bf_init(&ctx, &xy); bf_init(&ctx, &yy);
-  bf_init(&ctx, &tx); bf_init(&ctx, &ty);
-  bf_init(&ctx, &tdx); bf_init(&ctx, &tdy);
-  bf_init(&ctx, &cx); bf_init(&ctx, &cy);
-  bf_init(&ctx, &tmp); bf_init(&ctx, &tmp2);
-  bf_init(&ctx, &sum); bf_init(&ctx, &four);
+
   bf_set_ui(&four, 4);
   bf_set_float64(&tx, txv);
   bf_set_float64(&ty, tyv);
   bf_set_float64(&tdx, tdxv);
   bf_set_float64(&tdy, tdyv);
+  bf_set_ui(&width_bf, (uint64_t)width);
+  bf_set_ui(&height_bf, (uint64_t)height);
+
+  /* tx0 = tx - tdx, ty0 = ty + tdy — reused for every pixel */
+  bf_sub(&tmp, &tx, &tdx, prec, flags);
+  bf_set(&tx, &tmp);
+  bf_add(&tmp, &ty, &tdy, prec, flags);
+  bf_set(&ty, &tmp);
 
   int id = 0;
   for (int j = 0; j < height; j++) {
-    for (int i = 0; i < width; i++) {
-      bf_sub(&tmp, &tx, &tdx, prec, flags);
-      bf_mul_ui(&tmp2, &tdx, (uint64_t)(2 * i), prec, flags);
-      bf_set_ui(&x, (uint64_t)width);
-      bf_div(&tmp2, &tmp2, &x, prec, flags);
-      bf_add(&cx, &tmp, &tmp2, prec, flags);
+    bf_mul_ui(&tmp2, &tdy, (uint64_t)(2 * j), prec, flags);
+    bf_div(&tmp2, &tmp2, &height_bf, prec, flags);
+    bf_sub(&cy, &ty, &tmp2, prec, flags);
 
-      bf_add(&tmp, &ty, &tdy, prec, flags);
-      bf_mul_ui(&tmp2, &tdy, (uint64_t)(2 * j), prec, flags);
-      bf_set_ui(&y, (uint64_t)height);
-      bf_div(&tmp2, &tmp2, &y, prec, flags);
-      bf_sub(&cy, &tmp, &tmp2, prec, flags);
+    for (int i = 0; i < width; i++) {
+      bf_mul_ui(&tmp2, &tdx, (uint64_t)(2 * i), prec, flags);
+      bf_div(&tmp2, &tmp2, &width_bf, prec, flags);
+      bf_add(&cx, &tx, &tmp2, prec, flags);
 
       bf_set_zero(&x, 0);
       bf_set_zero(&y, 0);
@@ -104,43 +117,60 @@ void mandelbrot(int width, int height, int maxIter,
       id += 4;
     }
   }
-
-  bf_delete(&x); bf_delete(&y);
-  bf_delete(&xx); bf_delete(&xy); bf_delete(&yy);
-  bf_delete(&tx); bf_delete(&ty);
-  bf_delete(&tdx); bf_delete(&tdy);
-  bf_delete(&cx); bf_delete(&cy);
-  bf_delete(&tmp); bf_delete(&tmp2);
-  bf_delete(&sum); bf_delete(&four);
 }
 
 #else
+
+static mpfr_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four;
+static mpfr_prec_t vars_prec;
+static int vars_ready;
+
+static void ensure_vars(mpfr_prec_t prec) {
+  if (!vars_ready) {
+    mpfr_inits2(prec, x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four, (mpfr_ptr)0);
+    vars_ready = 1;
+    vars_prec = prec;
+    return;
+  }
+  if (vars_prec == prec) return;
+  mpfr_set_prec(x, prec); mpfr_set_prec(y, prec);
+  mpfr_set_prec(xx, prec); mpfr_set_prec(xy, prec); mpfr_set_prec(yy, prec);
+  mpfr_set_prec(tx, prec); mpfr_set_prec(ty, prec);
+  mpfr_set_prec(tdx, prec); mpfr_set_prec(tdy, prec);
+  mpfr_set_prec(cx, prec); mpfr_set_prec(cy, prec);
+  mpfr_set_prec(tmp, prec); mpfr_set_prec(tmp2, prec);
+  mpfr_set_prec(sum, prec); mpfr_set_prec(four, prec);
+  vars_prec = prec;
+}
 
 __attribute__((export_name("mandelbrot")))
 void mandelbrot(int width, int height, int maxIter,
                 double txv, double tyv, double tdxv, double tdyv,
                 int decimal_places) {
   mpfr_prec_t prec = (mpfr_prec_t)prec_bits(decimal_places);
-  mpfr_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four;
-  mpfr_inits2(prec, x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four, (mpfr_ptr)0);
+  ensure_vars(prec);
   mpfr_set_ui(four, 4, MPFR_RNDN);
   mpfr_set_d(tx, txv, MPFR_RNDN);
   mpfr_set_d(ty, tyv, MPFR_RNDN);
   mpfr_set_d(tdx, tdxv, MPFR_RNDN);
   mpfr_set_d(tdy, tdyv, MPFR_RNDN);
 
+  /* tx0 = tx - tdx, ty0 = ty + tdy */
+  mpfr_sub(tmp, tx, tdx, MPFR_RNDN);
+  mpfr_set(tx, tmp, MPFR_RNDN);
+  mpfr_add(tmp, ty, tdy, MPFR_RNDN);
+  mpfr_set(ty, tmp, MPFR_RNDN);
+
   int id = 0;
   for (int j = 0; j < height; j++) {
+    mpfr_mul_ui(tmp2, tdy, (unsigned long)(2 * j), MPFR_RNDN);
+    mpfr_div_ui(tmp2, tmp2, (unsigned long)height, MPFR_RNDN);
+    mpfr_sub(cy, ty, tmp2, MPFR_RNDN);
+
     for (int i = 0; i < width; i++) {
-      mpfr_sub(tmp, tx, tdx, MPFR_RNDN);
       mpfr_mul_ui(tmp2, tdx, (unsigned long)(2 * i), MPFR_RNDN);
       mpfr_div_ui(tmp2, tmp2, (unsigned long)width, MPFR_RNDN);
-      mpfr_add(cx, tmp, tmp2, MPFR_RNDN);
-
-      mpfr_add(tmp, ty, tdy, MPFR_RNDN);
-      mpfr_mul_ui(tmp2, tdy, (unsigned long)(2 * j), MPFR_RNDN);
-      mpfr_div_ui(tmp2, tmp2, (unsigned long)height, MPFR_RNDN);
-      mpfr_sub(cy, tmp, tmp2, MPFR_RNDN);
+      mpfr_add(cx, tx, tmp2, MPFR_RNDN);
 
       mpfr_set_ui(x, 0, MPFR_RNDN);
       mpfr_set_ui(y, 0, MPFR_RNDN);
@@ -165,9 +195,6 @@ void mandelbrot(int width, int height, int maxIter,
       id += 4;
     }
   }
-
-  mpfr_clears(x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four, (mpfr_ptr)0);
-  mpfr_free_cache();
 }
 
 #endif

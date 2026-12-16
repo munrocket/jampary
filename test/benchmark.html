@@ -19,7 +19,7 @@
   <div class="bench-popup" style="display: none; font-family: 'Open Sans', sans; padding-top: 10px">
     All libraries in benchmark spending 1000 milliseconds and setted to precision with 63 decimal digits. <br>
     To increase Big.js and BigNumber.js performance .round() and .dp() is used.<br>
-    WASM libraries run the full Mandelbrot kernel inside the module; JS only starts the bench and copies pixels.
+    JS and WASM paths render a full frame per call (hoisted constants / whole-kernel WASM); thumbnails are 15×10.
   </div>
   <div style="padding-top: 10px">
     <span><canvas id="withJampary" width="15" height="10"></canvas></span>
@@ -28,6 +28,7 @@
     <span><canvas id="withBigJs" width="15" height="10"></canvas></span>
     <span><canvas id="withBigFloat32" width="15" height="10"></canvas></span>
     <span><canvas id="withYaffleBigDecimal" width="15" height="10"></canvas></span>
+    <span><canvas id="withFixedPoint" width="15" height="10"></canvas></span>
     <span><canvas id="withSrknzlBigDecimal" width="15" height="10"></canvas></span>
     <span><canvas id="withNaviaryBigDecimal" width="15" height="10"></canvas></span>
     <span><canvas id="withGmpWasm" width="15" height="10"></canvas></span>

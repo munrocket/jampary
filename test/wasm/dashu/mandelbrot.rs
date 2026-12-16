@@ -54,15 +54,19 @@ pub extern "C" fn mandelbrot(
     let tdy = from_f64(tdyv, prec);
     let four = from_f64(4.0, prec);
     let zero = from_f64(0.0, prec);
-    let w = from_f64(width as f64, prec);
-    let h = from_f64(height as f64, prec);
+    let w = F::from(width).with_precision(prec).value();
+    let h = F::from(height).with_precision(prec).value();
+
+    // Same formula as JS/C: cx = (tx - tdx) + tdx*(2*i)/w
+    let tx0 = &tx - &tdx;
+    let ty0 = &ty + &tdy;
 
     let buf = unsafe { &mut *core::ptr::addr_of_mut!(PIXEL_BUF) };
     let mut id = 0usize;
     for j in 0..height {
+        let cy = &ty0 - &(&tdy * F::from(2 * j) / &h);
         for i in 0..width {
-            let cx = &(&tx - &tdx) + &(&tdx * from_f64((2 * i) as f64, prec) / &w);
-            let cy = &(&ty + &tdy) - &(&tdy * from_f64((2 * j) as f64, prec) / &h);
+            let cx = &tx0 + &(&tdx * F::from(2 * i) / &w);
 
             let mut xx = zero.clone();
             let mut xy = zero.clone();
@@ -70,6 +74,7 @@ pub extern "C" fn mandelbrot(
 
             let mut iter = 0i32;
             loop {
+                // FBig mul already rounds to the value's context precision.
                 let sum = &xx + &yy;
                 let inside = sum.cmp(&four) == Ordering::Less;
                 iter += 1;
@@ -78,9 +83,9 @@ pub extern "C" fn mandelbrot(
                 }
                 let x = &(&xx - &yy) + &cx;
                 let y = &(&xy + &xy) + &cy;
-                xx = (&x * &x).with_precision(prec).value();
-                yy = (&y * &y).with_precision(prec).value();
-                xy = (&x * &y).with_precision(prec).value();
+                xx = &x * &x;
+                yy = &y * &y;
+                xy = &x * &y;
             }
             colorize(buf, max_iter, iter - 1, id);
             id += 4;
