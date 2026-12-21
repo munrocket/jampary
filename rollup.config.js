@@ -3,7 +3,7 @@ import typescript from 'rollup-plugin-typescript2';
 
 const tsconfig = {
   "compilerOptions": {
-    "target": "es6",
+    "target": "esnext",
     "module": "es6",
     "moduleResolution": "node",
     "noImplicitAny": true,
@@ -12,19 +12,37 @@ const tsconfig = {
     "outDir": "./dist",
     "sourceMap": false,
     "declaration": false,
-    "lib": ["es2018"]
+    "lib": ["es2018", "esnext.bigint"]
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "**/*.spec.ts"]
+}
+
+function tsPlugin() {
+  return typescript({ tsconfigOverride: tsconfig });
 }
 
 export default [
   {
     input: 'src/jampary.ts',
     output: [
-      { file: pkg.main, name: 'Jampary', format: 'iife' },
-      { file: pkg.module, name: 'Jampary', format: 'esm' },
+      { file: pkg.main, name: 'Jampary', format: 'iife', exports: 'named' },
+      { file: pkg.module, name: 'Jampary', format: 'esm', exports: 'named' },
     ],
-    plugins: [ typescript({ tsconfigOverride: tsconfig }) ]
+    plugins: [ tsPlugin() ]
+  },
+  {
+    input: 'src/fixed.ts',
+    output: [
+      { file: 'dist/fixed-point.js', name: 'FixedPoint', format: 'iife', exports: 'named' },
+    ],
+    plugins: [ tsPlugin() ]
+  },
+  {
+    input: 'src/float.ts',
+    output: [
+      { file: 'dist/floating-point.js', name: 'Floating', format: 'iife', exports: 'named' },
+    ],
+    plugins: [ tsPlugin() ]
   }
 ];

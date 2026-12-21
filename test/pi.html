@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="ie=edge">
+  <title>Pi calculator</title>
+  <link rel="icon" href="data:;base64,iVBORwOKGO=" />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Open Sans', sans-serif;
+      margin: 24px;
+      color: #111;
+      background: #fff;
+    }
+    h1 { margin: 0 0 12px; font-size: 28px; }
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    label { font-size: 14px; }
+    input[type="number"] {
+      width: 90px;
+      font-size: 16px;
+      padding: 4px 6px;
+    }
+    button {
+      font-size: 16px;
+      padding: 4px 12px;
+      cursor: pointer;
+    }
+    #status { margin: 0 0 12px; }
+    #pi-output {
+      white-space: pre-wrap;
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 12px;
+      background: #f6f6f6;
+      min-height: 4.5em;
+    }
+    table {
+      border-collapse: collapse;
+      margin-top: 16px;
+      width: 100%;
+      max-width: 920px;
+    }
+    th, td {
+      text-align: left;
+      padding: 6px 10px;
+      border-bottom: 1px solid #ddd;
+      font-size: 14px;
+    }
+    td:nth-child(2), td:nth-child(3) {
+      white-space: nowrap;
+    }
+    td.ok { color: #0a7a28; }
+    td.bad { color: #b00020; }
+    .note {
+      margin-top: 16px;
+      font-size: 13px;
+      color: #444;
+      max-width: 920px;
+    }
+  </style>
+</head>
+<body>
+  <script src="./nav.js"></script>
+  <h1 id="title">Loading libraries...</h1>
+  <div class="controls">
+    <label for="digits">Decimal digits</label>
+    <input id="digits" type="number" min="10" max="2000" value="100">
+    <button id="compute" type="button" disabled>Compute</button>
+  </div>
+  <p id="status">Chudnovsky series, arbitrary-precision libraries only.</p>
+  <pre id="pi-output"></pre>
+  <table id="results" hidden>
+    <thead>
+      <tr>
+        <th>Library</th>
+        <th>Time</th>
+        <th>Check</th>
+        <th>Prefix</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <p class="note">
+    Working precision is the requested digit count plus 16 guard digits.
+    Jampary runs on the Fixed backend with instance arithmetic.
+    Native Number, Double.js, expansion backends, BigFloat32, and Mandelbrot-only WASM modules are omitted.
+  </p>
+
+  <script src="../dist/jampary.js"></script>
+  <script src="https://unpkg.com/decimal.js"></script>
+  <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>
+  <script src="https://unpkg.com/big.js"></script>
+  <script src="./pi.js" type="module"></script>
+</body>
+</html>

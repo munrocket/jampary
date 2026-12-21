@@ -1,27 +1,67 @@
-import {BigFloat} from 'https://unpkg.com/@yaffle/bigdecimal';
+import { BigDecimal as YaffleBigDecimal } from 'https://unpkg.com/@yaffle/bigdecimal';
 import { Big as BigDecimalJs, MC } from 'https://cdn.jsdelivr.net/npm/bigdecimal.js/lib/bigdecimal.mjs';
 import {
   setDefaultPrecision as naviarySetPrecision,
-  fromNumber as naviaryFromNumber,
+  fromBigInt as naviaryFromBigInt,
   add as naviaryAdd,
   subtract as naviarySub,
   multiply as naviaryMul,
   divide as naviaryDiv,
-  compare as naviaryCompare
+  toNumber as naviaryToNumber
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
-import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-/* initialization */
+import { FixedPoint as Fixed } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
+import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
 
-let DECIMAL_PLACES = 63;
-let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
-let bigDecimalMc = MC(DECIMAL_PLACES);
-let yaffleRounding = {
-  maximumFractionDigits: Math.ceil(DECIMAL_PLACES * Math.log2(10) * 2),
-  roundingMode: 'floor'
+const DECIMAL_PLACES = 63;
+const PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
+const POOL_SIZE = 64;
+const POOL_MASK = POOL_SIZE - 1;
+const PAIR_OFFSET = 17;
+const BENCH_STRIDE = 128;
+const TARGET_MS = 250;
+const OPS = [
+  { key: 'add', label: 'add (+)', chartId: 'chart-add', wasmId: 0 },
+  { key: 'sub', label: 'sub (-)', chartId: 'chart-sub', wasmId: 1 },
+  { key: 'mul', label: 'mul (*)', chartId: 'chart-mul', wasmId: 2 },
+  { key: 'div', label: 'div (/)', chartId: 'chart-div', wasmId: 3 },
+  { key: 'parse', label: 'str->arb', chartId: 'chart-parse', wasmId: 4 }
+];
+
+const bigDecimalMc = MC(DECIMAL_PLACES);
+const yaffleRounding = {
+  maximumSignificantDigits: DECIMAL_PLACES,
+  roundingMode: 'half-even'
 };
-let mpfrWasm;
-let libbfWasm;
-let dashuWasm;
+
+let benchSink = null;
+
+function makeDeterministicStrings(count, digits) {
+  let state = 0x9e3779b9;
+  function nextU32() {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (t ^ (t >>> 14)) >>> 0;
+  }
+  const strings = [];
+  for (let i = 0; i < count; i++) {
+    const sign = (i & 1) ? '-' : '';
+    const intDigits = (i % 3) + 1; // 1..3 integer digits => magnitudes in [1, 1000) or [0.01, 1)
+    let raw = String(1 + (nextU32() % 9));
+    for (let d = 1; d < digits - 1; d++) {
+      raw += String(nextU32() % 10);
+    }
+    raw += String(1 + (nextU32() % 9)); // non-zero trailing digit
+
+    if (i % 4 === 0) {
+      const zeros = (i >> 2) % 3; // 0.xxx, 0.0xxx, 0.00xxx
+      strings.push(sign + '0.' + '0'.repeat(zeros) + raw);
+    } else {
+      strings.push(sign + raw.slice(0, intDigits) + '.' + raw.slice(intDigits));
+    }
+  }
+  return strings;
+}
 
 function wasiImports(getMemory) {
   const view = () => new DataView(getMemory().buffer);
@@ -92,568 +132,475 @@ async function loadWasm(file, { wasi = true } = {}) {
   return instance.exports;
 }
 
-function renderWasm(exports, maxIter, target, buffer) {
-  exports.mandelbrot(buffer.width, buffer.height, maxIter, target.x, target.y, target.dx, target.dy, DECIMAL_PLACES);
-  const ptr = exports.pixels();
-  buffer.data.set(new Uint8ClampedArray(exports.memory.buffer, ptr, buffer.width * buffer.height * 4));
+function initWasmBench(exports, strings) {
+  const ptr = exports.str_buf();
+  const mem = new Uint8Array(exports.memory.buffer);
+  const enc = new TextEncoder();
+  for (let i = 0; i < strings.length; i++) {
+    const bytes = enc.encode(strings[i]);
+    const offset = ptr + i * BENCH_STRIDE;
+    mem.set(bytes, offset);
+    mem[offset + bytes.length] = 0;
+  }
+  exports.bench_init(strings.length, DECIMAL_PLACES);
 }
 
-window.onload = async function() {
+function parseNaviaryFromDecimalString(str) {
+  const neg = str[0] === '-';
+  const clean = neg || str[0] === '+' ? str.slice(1) : str;
+  const dot = clean.indexOf('.');
+  if (dot === -1) {
+    return naviaryFromBigInt(BigInt(str));
+  }
+  const fracLen = clean.length - dot - 1;
+  const intDigits = clean.slice(0, dot) + clean.slice(dot + 1);
+  const num = BigInt((neg ? '-' : '') + intDigits);
+  const den = 10n ** BigInt(fracLen);
+  return naviaryDiv(naviaryFromBigInt(num), naviaryFromBigInt(den));
+}
 
-  // set params
-  let maxIter = 10000;
-  let target = { x: -1.7490863748149415, y: -1e-25, dx: 3e-15, dy: 2e-15};
+function measureBatch(runBatch) {
+  // Warmup
+  runBatch(64);
+  // Calibrate batch size to take ~15-30ms per probe, then accumulate >= TARGET_MS
+  let batch = 64;
+  while (batch < 1 << 24) {
+    const t0 = performance.now();
+    runBatch(batch);
+    const dt = performance.now() - t0;
+    if (dt >= 20) {
+      batch = Math.max(64, Math.min(1 << 24, Math.round(batch * (40 / Math.max(dt, 1)))));
+      break;
+    }
+    batch *= 4;
+  }
 
-  // set equal precision and params
+  let totalOps = 0;
+  const start = performance.now();
+  let elapsed = 0;
+  do {
+    runBatch(batch);
+    totalOps += batch;
+    elapsed = performance.now() - start;
+  } while (elapsed < TARGET_MS);
+
+  return (elapsed * 1e6) / totalOps; // ns/op
+}
+
+function makeJsPoolRunner(pool, fn) {
+  return (iters) => {
+    let last;
+    for (let k = 0; k < iters; k++) {
+      last = fn(pool[k & POOL_MASK], pool[(k + PAIR_OFFSET) & POOL_MASK]);
+    }
+    benchSink = last;
+    return last;
+  };
+}
+
+function makeJsParseRunner(strings, parseFn) {
+  return (iters) => {
+    let last;
+    for (let k = 0; k < iters; k++) {
+      last = parseFn(strings[k & POOL_MASK]);
+    }
+    benchSink = last;
+    return last;
+  };
+}
+
+function makeWasmAdapter(name, exports, strings) {
+  initWasmBench(exports, strings);
+  return {
+    name,
+    check(op) {
+      return exports.bench_op(op.wasmId, 1);
+    },
+    run(op) {
+      const id = op.wasmId;
+      return measureBatch((iters) => {
+        benchSink = exports.bench_op(id, iters);
+      });
+    }
+  };
+}
+
+function buildLibraries(strings, wasm) {
+  const libs = [];
+
+  // 1. Jampary
+  {
+    const J = Jampary;
+    const pool = strings.map(s => J.from(s));
+    libs.push({
+      name: 'Jampary',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => J.add(a, b)),
+        sub: makeJsPoolRunner(pool, (a, b) => J.sub(a, b)),
+        mul: makeJsPoolRunner(pool, (a, b) => J.mul(a, b)),
+        div: makeJsPoolRunner(pool, (a, b) => J.div(a, b)),
+        parse: makeJsParseRunner(strings, s => J.from(s))
+      },
+      toNumber: v => J.toNumber(v)
+    });
+  }
+
+  // 2. FixedPoint (local src/fixed.ts)
+  {
+    const F = FixedPoint.Fixed;
+    const bits = F.bitsForDigits(DECIMAL_PLACES);
+    const pool = strings.map(s => F.fromString(s).rescale(bits));
+    const out = F.fromNumber(0).rescale(bits);
+    libs.push({
+      name: 'FixedPoint',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => { F.add(a, b, out); return out; }),
+        sub: makeJsPoolRunner(pool, (a, b) => { F.sub(a, b, out); return out; }),
+        mul: makeJsPoolRunner(pool, (a, b) => { F.mul(a, b, out); return out; }),
+        div: makeJsPoolRunner(pool, (a, b) => { F.div(a, b, out); return out; }),
+        parse: makeJsParseRunner(strings, s => F.fromString(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 3. FloatingPoint (local src/float.ts Quad)
+  {
+    const Q = Floating.Quad;
+    const pool = strings.map(s => Q.fromString(s));
+    const out = Q.fromNumber(0);
+    libs.push({
+      name: 'FloatingPoint',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => { Q.add(a, b, out); return out; }),
+        sub: makeJsPoolRunner(pool, (a, b) => { Q.sub(a, b, out); return out; }),
+        mul: makeJsPoolRunner(pool, (a, b) => { Q.mul(a, b, out); return out; }),
+        div: makeJsPoolRunner(pool, (a, b) => { Q.div(a, b, out); return out; }),
+        parse: makeJsParseRunner(strings, s => Q.fromString(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 4. DoubleJs (~31 decimal digits / 106-bit)
+  {
+    const D = DoubleJs;
+    const pool = strings.map(s => D.fromString(s));
+    const out = new D(0);
+    libs.push({
+      name: 'DoubleJs',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.add22(out, b); }),
+        sub: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.sub22(out, b); }),
+        mul: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.mul22(out, b); }),
+        div: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.div22(out, b); }),
+        parse: makeJsParseRunner(strings, s => D.fromString(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 5. DecimalJs
+  {
+    const pool = strings.map(s => new Decimal(s));
+    libs.push({
+      name: 'DecimalJs',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.add(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.sub(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.mul(b)),
+        div: makeJsPoolRunner(pool, (a, b) => a.div(b)),
+        parse: makeJsParseRunner(strings, s => new Decimal(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 6. BigNumberJs
+  {
+    const pool = strings.map(s => new BigNumber(s));
+    libs.push({
+      name: 'BigNumberJs',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.plus(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.minus(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.times(b).dp(DECIMAL_PLACES)),
+        div: makeJsPoolRunner(pool, (a, b) => a.div(b).dp(DECIMAL_PLACES)),
+        parse: makeJsParseRunner(strings, s => new BigNumber(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 7. BigJs
+  {
+    const pool = strings.map(s => new Big(s));
+    libs.push({
+      name: 'BigJs',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.add(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.sub(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.mul(b).round(DECIMAL_PLACES)),
+        div: makeJsPoolRunner(pool, (a, b) => a.div(b).round(DECIMAL_PLACES)),
+        parse: makeJsParseRunner(strings, s => new Big(s))
+      },
+      toNumber: v => v.toNumber()
+    });
+  }
+
+  // 8. BigFloat32 (no div method in bigfloat)
+  {
+    const BF = bigfloat.BigFloat32;
+    const pool = strings.map(s => new BF(s));
+    libs.push({
+      name: 'BigFloat32',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.add(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.sub(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.mul(b).round(DECIMAL_PLACES)),
+        div: null,
+        parse: makeJsParseRunner(strings, s => new BF(s))
+      },
+      toNumber: v => v.valueOf()
+    });
+  }
+
+  // 9. YaffleBigDecimal
+  {
+    const BD = YaffleBigDecimal;
+    const pool = strings.map(s => BD.BigDecimal(s));
+    libs.push({
+      name: 'YaffleBigDecimal',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => BD.add(a, b, yaffleRounding)),
+        sub: makeJsPoolRunner(pool, (a, b) => BD.subtract(a, b, yaffleRounding)),
+        mul: makeJsPoolRunner(pool, (a, b) => BD.multiply(a, b, yaffleRounding)),
+        div: makeJsPoolRunner(pool, (a, b) => BD.divide(a, b, yaffleRounding)),
+        parse: makeJsParseRunner(strings, s => BD.BigDecimal(s))
+      },
+      toNumber: v => parseFloat(v.toString())
+    });
+  }
+
+  // 10. Fixed (fixed-point@0.8.0)
+  {
+    const pool = strings.map(s => new Fixed(s));
+    libs.push({
+      name: 'Fixed',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.add(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.sub(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.mul(b)),
+        div: makeJsPoolRunner(pool, (a, b) => a.div(b)),
+        parse: makeJsParseRunner(strings, s => new Fixed(s))
+      },
+      toNumber: v => parseFloat(v.toString())
+    });
+  }
+
+  // 11. SrknzlBigDecimal (bigdecimal.js)
+  {
+    const BD = BigDecimalJs;
+    const mc = bigDecimalMc;
+    const pool = strings.map(s => BD(s));
+    libs.push({
+      name: 'SrknzlBigDecimal',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => a.add(b, mc)),
+        sub: makeJsPoolRunner(pool, (a, b) => a.subtract(b, mc)),
+        mul: makeJsPoolRunner(pool, (a, b) => a.multiply(b, mc)),
+        div: makeJsPoolRunner(pool, (a, b) => a.divideWithMathContext(b, mc)),
+        parse: makeJsParseRunner(strings, s => BD(s))
+      },
+      toNumber: v => parseFloat(v.toString())
+    });
+  }
+
+  // 12. NaviaryBigDecimal (@naviary/bigdecimal — no native fromString)
+  {
+    const pool = strings.map(parseNaviaryFromDecimalString);
+    libs.push({
+      name: 'NaviaryBigDecimal',
+      pool,
+      ops: {
+        add: makeJsPoolRunner(pool, (a, b) => naviaryAdd(a, b)),
+        sub: makeJsPoolRunner(pool, (a, b) => naviarySub(a, b)),
+        mul: makeJsPoolRunner(pool, (a, b) => naviaryMul(a, b)),
+        div: makeJsPoolRunner(pool, (a, b) => naviaryDiv(a, b)),
+        parse: null
+      },
+      toNumber: v => naviaryToNumber(v)
+    });
+  }
+
+  // Wrap JS adapters in uniform interface
+  const adapters = libs.map(lib => ({
+    name: lib.name,
+    check(op) {
+      const fn = lib.ops[op.key];
+      if (!fn) return null;
+      return lib.toNumber(fn(1));
+    },
+    run(op) {
+      const fn = lib.ops[op.key];
+      if (!fn) return null;
+      return measureBatch(fn);
+    }
+  }));
+
+  // 13-15. WASM adapters
+  adapters.push(makeWasmAdapter('GmpWasm', wasm.mpfr, strings));
+  adapters.push(makeWasmAdapter('LibbfWasm', wasm.libbf, strings));
+  adapters.push(makeWasmAdapter('DashuWasm', wasm.dashu, strings));
+
+  return adapters;
+}
+
+function verifyCorrectness(adapters, strings) {
+  const a0 = parseFloat(strings[0]);
+  const b0 = parseFloat(strings[PAIR_OFFSET]);
+  const expected = {
+    add: a0 + b0,
+    sub: a0 - b0,
+    mul: a0 * b0,
+    div: a0 / b0,
+    parse: a0
+  };
+  const warnings = [];
+  for (const lib of adapters) {
+    for (const op of OPS) {
+      const got = lib.check(op);
+      if (got === null) continue;
+      const exp = expected[op.key];
+      const relErr = Math.abs(got - exp) / Math.max(1e-12, Math.abs(exp));
+      if (!Number.isFinite(got) || relErr > 1e-10) {
+        warnings.push(`${lib.name}.${op.key}: got ${got}, expected ~${exp}`);
+      }
+    }
+  }
+  if (warnings.length) {
+    console.warn('Sanity check warnings:', warnings);
+  }
+}
+
+function formatNs(v) {
+  if (v === null || v === undefined) return 'n/a';
+  if (v >= 1000) return v.toFixed(0);
+  if (v >= 100) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+function geomMean(row) {
+  const vals = OPS.map(op => row.results[op.key]).filter(v => v !== null && v > 0);
+  if (!vals.length) return Infinity;
+  const logSum = vals.reduce((acc, v) => acc + Math.log(v), 0);
+  return Math.exp(logSum / vals.length);
+}
+
+function showTextResults(rows) {
+  const sorted = [...rows].sort((a, b) => geomMean(a) - geomMean(b));
+  const nameWidth = Math.max(7, ...sorted.map(r => r.name.length));
+  const colW = 11;
+  const header = 'library'.padEnd(nameWidth) +
+    OPS.map(op => op.label.padStart(colW)).join('') +
+    'geomean'.padStart(colW);
+  const sep = '-'.repeat(header.length);
+  const lines = [
+    header,
+    sep,
+    ...sorted.map(r =>
+      r.name.padEnd(nameWidth) +
+      OPS.map(op => formatNs(r.results[op.key]).padStart(colW)).join('') +
+      formatNs(geomMean(r)).padStart(colW)
+    ),
+    '',
+    'Units: ns/op (lower is faster). Precision: 63 decimal digits (DoubleJs: ~31 digits).'
+  ];
+  const el = document.getElementById('bench-results');
+  el.textContent = lines.join('\n');
+  el.style.display = 'block';
+}
+
+function drawCharts(rows) {
+  document.getElementById('charts-grid').style.display = 'grid';
+  google.charts.load('current', { packages: ['bar'] });
+  google.charts.setOnLoadCallback(() => {
+    for (const op of OPS) {
+      const items = rows
+        .filter(r => r.results[op.key] !== null)
+        .map(r => [r.name, Number(r.results[op.key].toFixed(2))])
+        .sort((a, b) => a[1] - b[1]);
+      const data = google.visualization.arrayToDataTable([['Library', 'ns/op'], ...items]);
+      const options = {
+        bars: 'horizontal',
+        legend: { position: 'none' },
+        hAxis: { title: 'ns/op (lower is faster)' }
+      };
+      const chart = new google.charts.Bar(document.getElementById(op.chartId));
+      chart.draw(data, google.charts.Bar.convertOptions(options));
+    }
+  });
+}
+
+async function main() {
+  const titleEl = document.getElementById('title');
+
+  // Set equal precision and rounding across all libraries
   Big.DP = DECIMAL_PLACES;
   Decimal.set({ precision: DECIMAL_PLACES, rounding: Decimal.ROUND_DOWN });
   BigNumber.set({ DECIMAL_PLACES, ROUNDING_MODE: 1 });
-  FixedPoint.setPrecision(DECIMAL_PLACES);
-  FixedPoint.setRounding('trunc');
+  Fixed.setPrecision(DECIMAL_PLACES);
+  Fixed.setRounding('trunc');
   naviarySetPrecision(PRECISION_BITS);
-  mpfrWasm = await loadWasm('mpfr.wasm');
-  libbfWasm = await loadWasm('libbf.wasm');
-  dashuWasm = await loadWasm('dashu.wasm', { wasi: false });
+  Jampary.setPrecision(DECIMAL_PLACES);
 
-  document.getElementById('title').innerHTML = 'Benchmarking...';
-  setTimeout(() => {
+  const [mpfr, libbf, dashu] = await Promise.all([
+    loadWasm('mpfr.wasm'),
+    loadWasm('libbf.wasm'),
+    loadWasm('dashu.wasm', { wasi: false })
+  ]);
 
-    // benchmark
-    let popups = document.getElementsByClassName('bench-popup');
-    popups[0].style.display = 'block';
-    let now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
-    let calculators = [
-      withJampary, withBigNumberJs, withDecimalJs, withBigJs,
-      withBigFloat32, withYaffleBigDecimal, withFixedPoint,
-      withSrknzlBigDecimal, withNaviaryBigDecimal,
-      withGmpWasm, withLibbfWasm, withDashuWasm
-    ]
-    calculators.forEach(calculator => {
-      let start = now();
-      let end = start;
-      let counter = 0;
-      while (end < start + 1000) {
-        counter++;
-        draw(calculator, maxIter, target);
-        end = now();
-      };
-      calculator.benchmark = (end - start) / counter;
-    });
+  const strings = makeDeterministicStrings(POOL_SIZE, DECIMAL_PLACES);
+  const adapters = buildLibraries(strings, { mpfr, libbf, dashu });
+  verifyCorrectness(adapters, strings);
 
-    // draw charts
-    drawCharts(calculators);
-    document.getElementById('title').innerHTML = 'Drawing split test...';
+  const rows = [];
+  for (let i = 0; i < adapters.length; i++) {
+    const lib = adapters[i];
+    titleEl.textContent = `Benchmarking ${lib.name} (${i + 1}/${adapters.length})...`;
+    await new Promise(resolve => setTimeout(resolve, 0));
 
-    // draw split test
-    setTimeout(() => {
-      drawSplitTest(withJampary, withNumber, maxIter, target);
-      document.getElementById('title').innerHTML = 'Split test and benchmark';
-    }, 10);
-
-  }, 10);
-}
-
-/* different calculators — full-frame .render hoists target/constants once per image */
-
-function withJampary(maxIter, target, buffer, pixel) {
-  let J = Jampary;
-  let iter = 0;
-  let x = [0,0,0,0], y = [0,0,0,0];
-  let xx = [0,0,0,0], xy = [0,0,0,0], yy = [0,0,0,0];
-  let tx = [target.x,0,0,0], ty = [target.y,0,0,0];
-  let tdx = [target.dx,0,0,0], tdy = [target.dy,0,0,0];
-  let cx = J.add(J.sub(tx, tdx), J.div(J.mul(tdx, [2 * pixel.i,0,0,0]), [buffer.width,0,0,0]));
-  let cy = J.sub(J.add(ty, tdy), J.div(J.mul(tdy, [2 * pixel.j,0,0,0]), [buffer.height,0,0,0]));
-  while (iter++ < maxIter && J.add(xx, yy)[0] < 4) {
-    x = J.add(J.sub(xx, yy), cx);
-    y = J.add(J.add(xy, xy), cy);
-    xx = J.mul(x, x);
-    yy = J.mul(y, y);
-    xy = J.mul(x, y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withJampary.render = function(maxIter, target, buffer) {
-  const J = Jampary;
-  const w = buffer.width, h = buffer.height;
-  const tx = [target.x,0,0,0], ty = [target.y,0,0,0];
-  const tdx = [target.dx,0,0,0], tdy = [target.dy,0,0,0];
-  const W = [w,0,0,0], H = [h,0,0,0];
-  const tx0 = J.sub(tx, tdx), ty0 = J.add(ty, tdy);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = J.sub(ty0, J.div(J.mul(tdy, [2 * j,0,0,0]), H));
-    for (let i = 0; i < w; i++) {
-      const cx = J.add(tx0, J.div(J.mul(tdx, [2 * i,0,0,0]), W));
-      let iter = 0;
-      let x = [0,0,0,0], y = [0,0,0,0];
-      let xx = [0,0,0,0], xy = [0,0,0,0], yy = [0,0,0,0];
-      while (iter++ < maxIter && J.add(xx, yy)[0] < 4) {
-        x = J.add(J.sub(xx, yy), cx);
-        y = J.add(J.add(xy, xy), cy);
-        xx = J.mul(x, x);
-        yy = J.mul(y, y);
-        xy = J.mul(x, y);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
+    const results = {};
+    for (const op of OPS) {
+      results[op.key] = lib.run(op);
     }
+    rows.push({ name: lib.name, results });
+    showTextResults(rows);
   }
-};
 
-function withNumber(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = 0, y = 0;
-  let xx = 0, xy = 0, yy = 0;
-  let cx = target.x - target.dx + 2 * target.dx * pixel.i / buffer.width;
-  let cy = target.y + target.dy - 2 * target.dy * pixel.j / buffer.height;
-  while (iter++ < maxIter && xx + yy < 4) {
-    x = xx - yy + cx;
-    y = xy + xy + cy;
-    xx = x * x;
-    yy = y * y;
-    xy = x * y;
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel)
+  titleEl.textContent = 'Ops & String Conversion Benchmark (63 digits)';
+  drawCharts(rows);
 }
 
-function withDecimalJs(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = new Decimal(0), y = new Decimal(0);
-  let xx = new Decimal(0), xy = new Decimal(0), yy = new Decimal(0);
-  let tx = new Decimal(target.x), ty = new Decimal(target.y);
-  let tdx = new Decimal(target.dx), tdy = new Decimal(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
-  let four = new Decimal(4);
-  while (iter++ < maxIter && xx.add(yy).lt(four)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withDecimalJs.render = function(maxIter, target, buffer) {
-  const w = buffer.width, h = buffer.height;
-  const tx = new Decimal(target.x), ty = new Decimal(target.y);
-  const tdx = new Decimal(target.dx), tdy = new Decimal(target.dy);
-  const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = new Decimal(4);
-  const zero = new Decimal(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = ty0.sub(tdy.mul(2 * j).div(h));
-    for (let i = 0; i < w; i++) {
-      const cx = tx0.add(tdx.mul(2 * i).div(w));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && xx.add(yy).lt(four)) {
-        x = xx.sub(yy).add(cx);
-        y = xy.add(xy).add(cy);
-        xx = x.mul(x);
-        yy = y.mul(y);
-        xy = x.mul(y);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
+const runMain = () => main().catch(err => {
+  console.error(err);
+  const el = document.getElementById('title');
+  if (el) el.textContent = 'Benchmark error: ' + err.message;
+});
 
-function withBigNumberJs(maxIter, target, buffer, pixel) {
-  let BN = BigNumber;
-  let iter = 0;
-  let x = new BN(0), y = new BN(0);
-  let xx = new BN(0), xy = new BN(0), yy = new BN(0);
-  let tx = new BN(target.x), ty = new BN(target.y);
-  let tdx = new BN(target.dx), tdy = new BN(target.dy);
-  let cx = tx.minus(tdx).plus(tdx.times(2 * pixel.i).div(buffer.width)).dp(DECIMAL_PLACES);
-  let cy = ty.plus(tdy).minus(tdy.times(2 * pixel.j).div(buffer.height)).dp(DECIMAL_PLACES);
-  let four = new BN(4);
-  while (iter++ < maxIter && xx.plus(yy).lt(four)) {
-    x = xx.minus(yy).plus(cx);
-    y = xy.plus(xy).plus(cy);
-    xx = x.times(x).dp(DECIMAL_PLACES);
-    yy = y.times(y).dp(DECIMAL_PLACES);
-    xy = x.times(y).dp(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withBigNumberJs.render = function(maxIter, target, buffer) {
-  const BN = BigNumber;
-  const w = buffer.width, h = buffer.height;
-  const tx = new BN(target.x), ty = new BN(target.y);
-  const tdx = new BN(target.dx), tdy = new BN(target.dy);
-  const tx0 = tx.minus(tdx), ty0 = ty.plus(tdy);
-  const four = new BN(4);
-  const zero = new BN(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = ty0.minus(tdy.times(2 * j).div(h)).dp(DECIMAL_PLACES);
-    for (let i = 0; i < w; i++) {
-      const cx = tx0.plus(tdx.times(2 * i).div(w)).dp(DECIMAL_PLACES);
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && xx.plus(yy).lt(four)) {
-        x = xx.minus(yy).plus(cx);
-        y = xy.plus(xy).plus(cy);
-        xx = x.times(x).dp(DECIMAL_PLACES);
-        yy = y.times(y).dp(DECIMAL_PLACES);
-        xy = x.times(y).dp(DECIMAL_PLACES);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withBigJs(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = new Big(0), y = new Big(0);
-  let xx = new Big(0), xy = new Big(0), yy = new Big(0);
-  let tx = new Big(target.x), ty = new Big(target.y);
-  let tdx = new Big(target.dx), tdy = new Big(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width)).round(DECIMAL_PLACES);
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height)).round(DECIMAL_PLACES);
-  while (iter++ < maxIter && xx.add(yy).lt(4)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x).round(DECIMAL_PLACES);
-    yy = y.mul(y).round(DECIMAL_PLACES);
-    xy = x.mul(y).round(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-
-function withFixedPoint(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = new FixedPoint(0), y = new FixedPoint(0);
-  let xx = new FixedPoint(0), xy = new FixedPoint(0), yy = new FixedPoint(0);
-  let tx = new FixedPoint(target.x), ty = new FixedPoint(target.y);
-  let tdx = new FixedPoint(target.dx), tdy = new FixedPoint(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
-  let four = new FixedPoint(4);
-  while (iter++ < maxIter && xx.add(yy).lt(four)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withFixedPoint.render = function(maxIter, target, buffer) {
-  const w = buffer.width, h = buffer.height;
-  const tx = new FixedPoint(target.x), ty = new FixedPoint(target.y);
-  const tdx = new FixedPoint(target.dx), tdy = new FixedPoint(target.dy);
-  const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = new FixedPoint(4);
-  const zero = new FixedPoint(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = ty0.sub(tdy.mul(2 * j).div(h));
-    for (let i = 0; i < w; i++) {
-      const cx = tx0.add(tdx.mul(2 * i).div(w));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && xx.add(yy).lt(four)) {
-        x = xx.sub(yy).add(cx);
-        y = xy.add(xy).add(cy);
-        xx = x.mul(x);
-        yy = y.mul(y);
-        xy = x.mul(y);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withBigFloat32(maxIter, target, buffer, pixel) {
-  let BF = bigfloat.BigFloat32;
-  let iter = 0;
-  let x = new BF(0), y = new BF(0);
-  let xx = new BF(0), xy = new BF(0), yy = new BF(0);
-  let tx = new BF(target.x), ty = new BF(target.y);
-  let tdx = new BF(target.dx), tdy = new BF(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).mul(1/buffer.width)).round(DECIMAL_PLACES);
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).mul(1/buffer.height)).round(DECIMAL_PLACES);
-  let four = new BF(4);
-  while (iter++ < maxIter && xx.add(yy).cmp(four) < 0) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x).round(DECIMAL_PLACES);
-    yy = y.mul(y).round(DECIMAL_PLACES);
-    xy = x.mul(y).round(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withBigFloat32.render = function(maxIter, target, buffer) {
-  const BF = bigfloat.BigFloat32;
-  const w = buffer.width, h = buffer.height;
-  const invW = 1 / w, invH = 1 / h;
-  const tx = new BF(target.x), ty = new BF(target.y);
-  const tdx = new BF(target.dx), tdy = new BF(target.dy);
-  const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = new BF(4);
-  const zero = new BF(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = ty0.sub(tdy.mul(2 * j).mul(invH)).round(DECIMAL_PLACES);
-    for (let i = 0; i < w; i++) {
-      const cx = tx0.add(tdx.mul(2 * i).mul(invW)).round(DECIMAL_PLACES);
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && xx.add(yy).cmp(four) < 0) {
-        x = xx.sub(yy).add(cx);
-        y = xy.add(xy).add(cy);
-        xx = x.mul(x).round(DECIMAL_PLACES);
-        yy = y.mul(y).round(DECIMAL_PLACES);
-        xy = x.mul(y).round(DECIMAL_PLACES);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withYaffleBigDecimal(maxIter, target, buffer, pixel) {
-  const rounding = yaffleRounding;
-  let iter = 0;
-  let x = BigFloat.BigFloat(0), y = BigFloat.BigFloat(0);
-  let xx = BigFloat.BigFloat(0), xy = BigFloat.BigFloat(0), yy = BigFloat.BigFloat(0);
-  let tx = BigFloat.BigFloat(target.x), ty = BigFloat.BigFloat(target.y);
-  let tdx = BigFloat.BigFloat(target.dx), tdy = BigFloat.BigFloat(target.dy);
-  let cx = BigFloat.add(BigFloat.subtract(tx, tdx), BigFloat.divide(BigFloat.multiply(tdx, BigFloat.BigFloat(2 * pixel.i)), BigFloat.BigFloat(buffer.width), rounding));
-  let cy = BigFloat.subtract(BigFloat.add(ty, tdy), BigFloat.divide(BigFloat.multiply(tdy, BigFloat.BigFloat(2 * pixel.j)), BigFloat.BigFloat(buffer.height), rounding));
-  let four = BigFloat.BigFloat(4);
-  while (iter++ < maxIter && BigFloat.lessThan(BigFloat.add(xx, yy), four)) {
-    x = BigFloat.add(BigFloat.subtract(xx, yy), cx);
-    y = BigFloat.add(BigFloat.add(xy, xy), cy);
-    xx = BigFloat.multiply(x, x, rounding);
-    yy = BigFloat.multiply(y, y, rounding);
-    xy = BigFloat.multiply(x, y, rounding);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withYaffleBigDecimal.render = function(maxIter, target, buffer) {
-  const rounding = yaffleRounding;
-  const BF = BigFloat;
-  const w = buffer.width, h = buffer.height;
-  const tx = BF.BigFloat(target.x), ty = BF.BigFloat(target.y);
-  const tdx = BF.BigFloat(target.dx), tdy = BF.BigFloat(target.dy);
-  const tx0 = BF.subtract(tx, tdx), ty0 = BF.add(ty, tdy);
-  const W = BF.BigFloat(w), H = BF.BigFloat(h);
-  const four = BF.BigFloat(4);
-  const zero = BF.BigFloat(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = BF.subtract(ty0, BF.divide(BF.multiply(tdy, BF.BigFloat(2 * j)), H, rounding));
-    for (let i = 0; i < w; i++) {
-      const cx = BF.add(tx0, BF.divide(BF.multiply(tdx, BF.BigFloat(2 * i)), W, rounding));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && BF.lessThan(BF.add(xx, yy), four)) {
-        x = BF.add(BF.subtract(xx, yy), cx);
-        y = BF.add(BF.add(xy, xy), cy);
-        xx = BF.multiply(x, x, rounding);
-        yy = BF.multiply(y, y, rounding);
-        xy = BF.multiply(x, y, rounding);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withSrknzlBigDecimal(maxIter, target, buffer, pixel) {
-  let BD = BigDecimalJs;
-  let mc = bigDecimalMc;
-  let iter = 0;
-  let x = BD(0), y = BD(0);
-  let xx = BD(0), xy = BD(0), yy = BD(0);
-  let tx = BD(target.x), ty = BD(target.y);
-  let tdx = BD(target.dx), tdy = BD(target.dy);
-  let cx = tx.subtract(tdx).add(tdx.multiply(2 * pixel.i, mc).divideWithMathContext(buffer.width, mc));
-  let cy = ty.add(tdy).subtract(tdy.multiply(2 * pixel.j, mc).divideWithMathContext(buffer.height, mc));
-  let four = BD(4);
-  while (iter++ < maxIter && xx.add(yy).compareTo(four) < 0) {
-    x = xx.subtract(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.multiply(x, mc);
-    yy = y.multiply(y, mc);
-    xy = x.multiply(y, mc);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withSrknzlBigDecimal.render = function(maxIter, target, buffer) {
-  const BD = BigDecimalJs;
-  const mc = bigDecimalMc;
-  const w = buffer.width, h = buffer.height;
-  const tx = BD(target.x), ty = BD(target.y);
-  const tdx = BD(target.dx), tdy = BD(target.dy);
-  const tx0 = tx.subtract(tdx), ty0 = ty.add(tdy);
-  const four = BD(4);
-  const zero = BD(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = ty0.subtract(tdy.multiply(2 * j, mc).divideWithMathContext(h, mc));
-    for (let i = 0; i < w; i++) {
-      const cx = tx0.add(tdx.multiply(2 * i, mc).divideWithMathContext(w, mc));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && xx.add(yy).compareTo(four) < 0) {
-        x = xx.subtract(yy).add(cx);
-        y = xy.add(xy).add(cy);
-        xx = x.multiply(x, mc);
-        yy = y.multiply(y, mc);
-        xy = x.multiply(y, mc);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withNaviaryBigDecimal(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = naviaryFromNumber(0), y = naviaryFromNumber(0);
-  let xx = naviaryFromNumber(0), xy = naviaryFromNumber(0), yy = naviaryFromNumber(0);
-  let tx = naviaryFromNumber(target.x), ty = naviaryFromNumber(target.y);
-  let tdx = naviaryFromNumber(target.dx), tdy = naviaryFromNumber(target.dy);
-  let cx = naviaryAdd(naviarySub(tx, tdx), naviaryDiv(naviaryMul(tdx, naviaryFromNumber(2 * pixel.i)), naviaryFromNumber(buffer.width)));
-  let cy = naviarySub(naviaryAdd(ty, tdy), naviaryDiv(naviaryMul(tdy, naviaryFromNumber(2 * pixel.j)), naviaryFromNumber(buffer.height)));
-  let four = naviaryFromNumber(4);
-  while (iter++ < maxIter && naviaryCompare(naviaryAdd(xx, yy), four) < 0) {
-    x = naviaryAdd(naviarySub(xx, yy), cx);
-    y = naviaryAdd(naviaryAdd(xy, xy), cy);
-    xx = naviaryMul(x, x);
-    yy = naviaryMul(y, y);
-    xy = naviaryMul(x, y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withNaviaryBigDecimal.render = function(maxIter, target, buffer) {
-  const w = buffer.width, h = buffer.height;
-  const tx = naviaryFromNumber(target.x), ty = naviaryFromNumber(target.y);
-  const tdx = naviaryFromNumber(target.dx), tdy = naviaryFromNumber(target.dy);
-  const tx0 = naviarySub(tx, tdx), ty0 = naviaryAdd(ty, tdy);
-  const W = naviaryFromNumber(w), H = naviaryFromNumber(h);
-  const four = naviaryFromNumber(4);
-  const zero = naviaryFromNumber(0);
-  let pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    const cy = naviarySub(ty0, naviaryDiv(naviaryMul(tdy, naviaryFromNumber(2 * j)), H));
-    for (let i = 0; i < w; i++) {
-      const cx = naviaryAdd(tx0, naviaryDiv(naviaryMul(tdx, naviaryFromNumber(2 * i)), W));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
-      while (iter++ < maxIter && naviaryCompare(naviaryAdd(xx, yy), four) < 0) {
-        x = naviaryAdd(naviarySub(xx, yy), cx);
-        y = naviaryAdd(naviaryAdd(xy, xy), cy);
-        xx = naviaryMul(x, x);
-        yy = naviaryMul(y, y);
-        xy = naviaryMul(x, y);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
-    }
-  }
-};
-
-function withGmpWasm() {}
-withGmpWasm.render = function(maxIter, target, buffer) {
-  renderWasm(mpfrWasm, maxIter, target, buffer);
-};
-
-function withLibbfWasm() {}
-withLibbfWasm.render = function(maxIter, target, buffer) {
-  renderWasm(libbfWasm, maxIter, target, buffer);
-};
-
-function withDashuWasm() {}
-withDashuWasm.render = function(maxIter, target, buffer) {
-  renderWasm(dashuWasm, maxIter, target, buffer);
-};
-
-
-/* mandelbrot drawing */
-
-function colorizer(maxIter, iter, buffer, pixel) {
-  const color = (iter == maxIter) ? 0 : 256 * (maxIter - (iter * 25) % maxIter) / maxIter;
-  buffer.data[pixel.id++] = color;
-  buffer.data[pixel.id++] = color;
-  buffer.data[pixel.id++] = color;
-  buffer.data[pixel.id++] = 255;
-}
-
-function mandelbrot(calculator, maxIter, target, buffer, pixel) {
-  for (pixel.j = 0; pixel.j < buffer.height; pixel.j++) {
-    for (pixel.i = 0; pixel.i < buffer.width; pixel.i++) {
-      calculator(maxIter, target, buffer, pixel);
-    }
-  }
-}
-
-function mandelbrotSplitTest(calculator1, calculator2, maxIter, target, buffer, pixel) {
-  for (pixel.j = 0; pixel.j < buffer.height; pixel.j++) {
-    for (pixel.i = 0; pixel.i < buffer.width; pixel.i++) {
-      if (pixel.i / buffer.width > pixel.j / buffer.height) {
-        calculator1(maxIter, target, buffer, pixel);
-      } else {
-        calculator2(maxIter, target, buffer, pixel);
-      }
-    }
-  }
-}
-
-function draw(calculator, maxIter, target) {
-  let canvas = document.getElementById(calculator.name);
-  let buffer = canvas.getContext('2d').createImageData(canvas.width, canvas.height);
-  if (calculator.render) {
-    calculator.render(maxIter, target, buffer);
-  } else {
-    let pixel = { i: 0, j: 0, id: 0 };
-    mandelbrot(calculator, maxIter, target, buffer, pixel);
-  }
-  canvas.getContext('2d').putImageData(buffer, 0, 0);
-}
-
-function drawSplitTest(calc1, calc2, maxIter, target) {
-  let canvas = document.getElementById("split-test");
-  let ctx = canvas.getContext('2d');
-  let pixel = { i: 0, j: 0, id: 0 };
-  let buffer = ctx.createImageData(canvas.width, canvas.height);
-  mandelbrotSplitTest(calc1, calc2, maxIter, target, buffer, pixel);
-  ctx.putImageData(buffer, 0, 0);
-  ctx.beginPath();
-  ctx.moveTo(0,0);
-  ctx.lineTo(buffer.width, buffer.height);
-  ctx.stroke();
-  ctx.font = 'bold 14px Open Sans';
-  ctx.fillStyle = '#FFF';
-  ctx.fillText(calc1.name.slice(4), canvas.width - 63, 15);
-  ctx.fillText(calc2.name.slice(4), 6, canvas.height - 8);
-}
-
-/* chart drawing */
-
-function drawCharts(calculators) {
-  google.charts.load('current', {'packages':['bar']});
-  google.charts.setOnLoadCallback(drawChart);
-  function drawChart() {
-    let array = [['', 'ms']];
-    calculators.forEach(calc => array.push([ calc.name.slice(4), calc.benchmark]));
-    let data = google.visualization.arrayToDataTable(array);
-    let options = {
-      //title: 'Mandelbrot benchmark (ms)',
-      bars: 'horizontal'
-    };
-    let chart = new google.charts.Bar(document.getElementById('bar-chart'));
-    chart.draw(data, google.charts.Bar.convertOptions(options));
-  };
-
-  document.getElementById('title').innerHTML = 'Split test and benchmark';
+if (document.readyState === 'complete') {
+  runMain();
+} else {
+  window.addEventListener('load', runMain);
 }

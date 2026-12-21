@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="ie=edge">
+  <title>Pi infinity</title>
+  <link rel="icon" href="data:;base64,iVBORwOKGO=" />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Open Sans', sans-serif;
+      margin: 24px;
+      color: #111;
+      background: #fff;
+    }
+    h1 { margin: 0 0 12px; font-size: 28px; }
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    button {
+      font-size: 16px;
+      padding: 4px 12px;
+      cursor: pointer;
+    }
+    button:disabled { cursor: default; }
+    #stats {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin: 0 0 12px;
+      font-size: 14px;
+    }
+    #pi-output {
+      white-space: pre-wrap;
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 12px;
+      background: #f6f6f6;
+      min-height: 8em;
+      max-height: 70vh;
+      overflow: auto;
+    }
+    .note {
+      margin-top: 16px;
+      font-size: 13px;
+      color: #444;
+      max-width: 920px;
+    }
+  </style>
+</head>
+<body>
+  <script src="./nav.js"></script>
+  <h1>Pi infinity</h1>
+  <div class="controls">
+    <button id="start" type="button">Start</button>
+    <button id="stop" type="button" disabled>Stop</button>
+  </div>
+  <p id="stats">
+    <span>Digits: <strong id="digit-count">0</strong></span>
+    <span>Precision: <strong id="precision">0</strong></span>
+    <span>Backend: <strong id="backend">—</strong></span>
+    <span>Time: <strong id="elapsed">0.00 s</strong></span>
+    <span>Speed: <strong id="speed">0</strong> digits/s</span>
+  </p>
+  <pre id="pi-output"></pre>
+  <p class="note">
+    Jampary computes π with the Chudnovsky series and climbs its precision ladder:
+    Double, then Triple, then Quad, then Fixed.
+    Displayed digits start at 16 and rise by 8 after each step so the backend switch is visible.
+  </p>
+
+  <script src="../dist/jampary.js"></script>
+  <script src="./pi-infinity.js"></script>
+</body>
+</html>

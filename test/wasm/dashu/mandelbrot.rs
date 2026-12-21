@@ -1,12 +1,20 @@
 use core::cmp::Ordering;
-use dashu_float::FBig;
+use core::hint::black_box;
+use core::str::FromStr;
+use dashu_float::{round::mode::HalfAway, DBig, FBig};
 
 type F = FBig;
+type BenchF = FBig<HalfAway, 2>;
 
 const MAX_W: usize = 512;
 const MAX_H: usize = 512;
+const BENCH_N: usize = 64;
+const BENCH_STRIDE: usize = 128;
 
 static mut PIXEL_BUF: [u8; MAX_W * MAX_H * 4] = [0; MAX_W * MAX_H * 4];
+static mut BENCH_STR_BUF: [u8; BENCH_N * BENCH_STRIDE] = [0; BENCH_N * BENCH_STRIDE];
+static mut BENCH_POOL: Vec<BenchF> = Vec::new();
+static mut BENCH_PREC: usize = 210;
 
 fn prec_bits(decimal_places: i32) -> usize {
     (decimal_places as f64 * 3.3219280948873626 + 0.999999) as usize
@@ -90,5 +98,64 @@ pub extern "C" fn mandelbrot(
             colorize(buf, max_iter, iter - 1, id);
             id += 4;
         }
+    }
+}
+
+fn read_bench_str(idx: usize) -> &'static str {
+    let base = idx * BENCH_STRIDE;
+    let slice = unsafe { &(&*core::ptr::addr_of!(BENCH_STR_BUF))[base..base + BENCH_STRIDE] };
+    let len = slice.iter().position(|&b| b == 0).unwrap_or(BENCH_STRIDE);
+    core::str::from_utf8(&slice[..len]).unwrap()
+}
+
+#[no_mangle]
+pub extern "C" fn str_buf() -> *mut u8 {
+    unsafe { core::ptr::addr_of_mut!(BENCH_STR_BUF) as *mut u8 }
+}
+
+#[no_mangle]
+pub extern "C" fn bench_init(count: i32, decimal_places: i32) {
+    let n = (count as usize).min(BENCH_N);
+    let prec = prec_bits(decimal_places);
+    unsafe {
+        BENCH_PREC = prec;
+        let pool = &mut *core::ptr::addr_of_mut!(BENCH_POOL);
+        pool.clear();
+        pool.reserve(n);
+        for i in 0..n {
+            let s = read_bench_str(i);
+            let v = DBig::from_str(s)
+                .unwrap()
+                .with_base_and_precision::<2>(prec)
+                .value();
+            pool.push(v);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn bench_op(op_id: i32, iters: i32) -> f64 {
+    let (pool, prec) = unsafe { (&*core::ptr::addr_of!(BENCH_POOL), BENCH_PREC) };
+    let mask = pool.len() - 1;
+    let mut last: Option<BenchF> = None;
+    for k in 0..(iters as usize) {
+        let i = k & mask;
+        let j = (k + 17) & mask;
+        let res = match op_id {
+            0 => &pool[i] + &pool[j],
+            1 => &pool[i] - &pool[j],
+            2 => &pool[i] * &pool[j],
+            3 => &pool[i] / &pool[j],
+            _ => DBig::from_str(read_bench_str(i))
+                .unwrap()
+                .with_base_and_precision::<2>(prec)
+                .value(),
+        };
+        black_box(&res);
+        last = Some(res);
+    }
+    match last {
+        Some(v) => v.to_f64().value(),
+        None => 0.0,
     }
 }

@@ -11,7 +11,8 @@
     "build": "rollup -c",
     "watch": "rollup -cw",
     "serve": "servez -p 1234",
-    "test": "node --experimental-modules --no-warnings ./test/test.js"
+    "test": "node --experimental-modules --no-warnings ./test/unit.js",
+    "test:e2e": "node --experimental-modules --no-warnings ./test/e2e.js"
   },
   "devDependencies": {
     "rollup": "^1.27.14",

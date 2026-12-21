@@ -10,8 +10,12 @@
 
 #define MAX_W 512
 #define MAX_H 512
+#define BENCH_N 64
+#define BENCH_STRIDE 128
 
 static unsigned char pixel_buf[MAX_W * MAX_H * 4];
+static char bench_str_buf[BENCH_N * BENCH_STRIDE];
+static volatile long bench_sink;
 
 static int prec_bits(int decimal_places) {
   return (int)(decimal_places * 3.3219280948873626 + 0.999999);
@@ -27,6 +31,9 @@ static void colorize(int maxIter, int iter, int id) {
 
 __attribute__((export_name("pixels")))
 unsigned char *pixels(void) { return pixel_buf; }
+
+__attribute__((export_name("str_buf")))
+char *str_buf(void) { return bench_str_buf; }
 
 #ifdef USE_LIBBF
 
@@ -119,6 +126,59 @@ void mandelbrot(int width, int height, int maxIter,
   }
 }
 
+static bf_t bench_pool[BENCH_N];
+static bf_t bench_out;
+static int bench_ready;
+static int bench_count;
+static limb_t bench_prec;
+
+__attribute__((export_name("bench_init")))
+void bench_init(int count, int decimal_places) {
+  if (!ctx_ready) {
+    bf_context_init(&ctx, bf_realloc_fn, 0);
+    ctx_ready = 1;
+  }
+  if (!bench_ready) {
+    for (int i = 0; i < BENCH_N; i++) bf_init(&ctx, &bench_pool[i]);
+    bf_init(&ctx, &bench_out);
+    bench_ready = 1;
+  }
+  if (count > BENCH_N) count = BENCH_N;
+  bench_count = count;
+  bench_prec = (limb_t)prec_bits(decimal_places);
+  for (int i = 0; i < count; i++) {
+    bf_atof(&bench_pool[i], &bench_str_buf[i * BENCH_STRIDE], 0, 10, bench_prec, BF_RNDN);
+  }
+}
+
+__attribute__((export_name("bench_op")))
+double bench_op(int op_id, int iters) {
+  limb_t prec = bench_prec;
+  bf_flags_t flags = BF_RNDN;
+  int mask = bench_count - 1;
+  long sink = 0;
+  for (int k = 0; k < iters; k++) {
+    int i = k & mask;
+    int j = (k + 17) & mask;
+    if (op_id == 0) {
+      bf_add(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
+    } else if (op_id == 1) {
+      bf_sub(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
+    } else if (op_id == 2) {
+      bf_mul(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
+    } else if (op_id == 3) {
+      bf_div(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
+    } else {
+      bf_atof(&bench_out, &bench_str_buf[i * BENCH_STRIDE], 0, 10, prec, flags);
+    }
+    sink += (long)bench_out.expn + (bench_out.len ? (long)bench_out.tab[0] : 0);
+  }
+  bench_sink = sink;
+  double res = 0.0;
+  bf_get_float64(&bench_out, &res, BF_RNDN);
+  return res;
+}
+
 #else
 
 static mpfr_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four;
@@ -195,6 +255,56 @@ void mandelbrot(int width, int height, int maxIter,
       id += 4;
     }
   }
+}
+
+static mpfr_t bench_pool[BENCH_N];
+static mpfr_t bench_out;
+static int bench_ready;
+static int bench_count;
+static mpfr_prec_t bench_prec;
+
+__attribute__((export_name("bench_init")))
+void bench_init(int count, int decimal_places) {
+  mpfr_prec_t prec = (mpfr_prec_t)prec_bits(decimal_places);
+  if (!bench_ready) {
+    for (int i = 0; i < BENCH_N; i++) mpfr_init2(bench_pool[i], prec);
+    mpfr_init2(bench_out, prec);
+    bench_ready = 1;
+    bench_prec = prec;
+  } else if (bench_prec != prec) {
+    for (int i = 0; i < BENCH_N; i++) mpfr_set_prec(bench_pool[i], prec);
+    mpfr_set_prec(bench_out, prec);
+    bench_prec = prec;
+  }
+  if (count > BENCH_N) count = BENCH_N;
+  bench_count = count;
+  for (int i = 0; i < count; i++) {
+    mpfr_set_str(bench_pool[i], &bench_str_buf[i * BENCH_STRIDE], 10, MPFR_RNDN);
+  }
+}
+
+__attribute__((export_name("bench_op")))
+double bench_op(int op_id, int iters) {
+  int mask = bench_count - 1;
+  long sink = 0;
+  for (int k = 0; k < iters; k++) {
+    int i = k & mask;
+    int j = (k + 17) & mask;
+    if (op_id == 0) {
+      mpfr_add(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
+    } else if (op_id == 1) {
+      mpfr_sub(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
+    } else if (op_id == 2) {
+      mpfr_mul(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
+    } else if (op_id == 3) {
+      mpfr_div(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
+    } else {
+      mpfr_set_str(bench_out, &bench_str_buf[i * BENCH_STRIDE], 10, MPFR_RNDN);
+    }
+    sink += (long)bench_out->_mpfr_exp;
+  }
+  bench_sink = sink;
+  return mpfr_get_d(bench_out, MPFR_RNDN);
 }
 
 #endif

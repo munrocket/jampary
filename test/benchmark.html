@@ -4,39 +4,100 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="ie=edge">
-  <title>Benchmark</title>
-  <link rel="icon" href="data:;base64,iVBORwOKGO=" />
+  <title>Ops &amp; String Conversion Benchmark</title>
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Open Sans', sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 16px 24px 48px;
+    }
+    nav {
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    h1 {
+      margin: 8px 0 6px;
+      font-size: 24px;
+    }
+    .bench-note {
+      font-size: 13px;
+      color: #444;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 20px;
+      margin: 16px 0 24px;
+    }
+    .chart-card {
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      padding: 12px 14px;
+    }
+    .chart-card h2 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+    .chart-box {
+      width: 100%;
+      height: 360px;
+    }
+    #bench-results {
+      display: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 14px 16px;
+      background: #f8fafc;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+  </style>
 </head>
 <body>
+  <script src="./nav.js"></script>
   <h1 id="title">Loading libraries...</h1>
-  <div style="display: flex; justify-content: left; align-items: center; height: 220px;">
-    <div style="width: 280px; align-content: center;">
-      <canvas id="split-test" style="width: 280px; height: 180px;"></canvas>
+  <div class="bench-note">
+    Measuring <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, and <code>string &rarr; arb</code>
+    at 63 decimal digits (210 binary bits) over 64 deterministic 63-digit operands (<code>ns/op</code>, lower is faster).<br>
+    Notes: <code>DoubleJs</code> is fixed 106-bit (~31 digits); <code>BigFloat32</code> has no division (<code>n/a</code>);
+    <code>NaviaryBigDecimal</code> has no string parser (<code>n/a</code>); WASM libraries execute native batch loops inside WebAssembly.
+  </div>
+
+  <pre id="bench-results"></pre>
+
+  <div class="charts-grid" id="charts-grid" style="display: none;">
+    <div class="chart-card">
+      <h2>Addition (+) &mdash; ns/op</h2>
+      <div id="chart-add" class="chart-box"></div>
     </div>
-    <div id="bar-chart" style="padding-left: 10px; width: 700px; height: 220px;"></div>
-  </div>
-  <div class="bench-popup" style="display: none; font-family: 'Open Sans', sans; padding-top: 10px">
-    All libraries in benchmark spending 1000 milliseconds and setted to precision with 63 decimal digits. <br>
-    To increase Big.js and BigNumber.js performance .round() and .dp() is used.<br>
-    JS and WASM paths render a full frame per call (hoisted constants / whole-kernel WASM); thumbnails are 15×10.
-  </div>
-  <div style="padding-top: 10px">
-    <span><canvas id="withJampary" width="15" height="10"></canvas></span>
-    <span><canvas id="withDecimalJs" width="15" height="10"></canvas></span>
-    <span><canvas id="withBigNumberJs" width="15" height="10"></canvas></span>
-    <span><canvas id="withBigJs" width="15" height="10"></canvas></span>
-    <span><canvas id="withBigFloat32" width="15" height="10"></canvas></span>
-    <span><canvas id="withYaffleBigDecimal" width="15" height="10"></canvas></span>
-    <span><canvas id="withFixedPoint" width="15" height="10"></canvas></span>
-    <span><canvas id="withSrknzlBigDecimal" width="15" height="10"></canvas></span>
-    <span><canvas id="withNaviaryBigDecimal" width="15" height="10"></canvas></span>
-    <span><canvas id="withGmpWasm" width="15" height="10"></canvas></span>
-    <span><canvas id="withLibbfWasm" width="15" height="10"></canvas></span>
-    <span><canvas id="withDashuWasm" width="15" height="10"></canvas></span>
+    <div class="chart-card">
+      <h2>Subtraction (&minus;) &mdash; ns/op</h2>
+      <div id="chart-sub" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>Multiplication (&times;) &mdash; ns/op</h2>
+      <div id="chart-mul" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>Division (&divide;) &mdash; ns/op</h2>
+      <div id="chart-div" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>String &rarr; Arb &mdash; ns/op</h2>
+      <div id="chart-parse" class="chart-box"></div>
+    </div>
   </div>
 
   <script src="../dist/jampary.js"></script>
+  <script src="../dist/fixed-point.js"></script>
+  <script src="../dist/floating-point.js"></script>
   <script src="https://www.gstatic.com/charts/loader.js"></script>
   <script src="https://unpkg.com/decimal.js"></script>
   <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>
@@ -44,3 +105,4 @@
   <script src="https://unpkg.com/bigfloat/dist/umd/index.js"></script>
   <script src="./benchmark.js" type="module"></script>
 </body>
+</html>

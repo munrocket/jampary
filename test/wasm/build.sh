@@ -35,7 +35,9 @@ mkdir -p "$BUILD"
 WASI_CFLAGS="-O3 -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN"
 CC=("$CLANG" --target=wasm32-wasip1 -O3 -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN)
 LINK=("$CLANG" --target=wasm32-wasip1 -O3 -mexec-model=reactor
-      -Wl,--export=mandelbrot -Wl,--export=pixels -Wl,--export-memory
+      -Wl,--export=mandelbrot -Wl,--export=pixels
+      -Wl,--export=str_buf -Wl,--export=bench_init -Wl,--export=bench_op
+      -Wl,--export-memory
       -lm -lwasi-emulated-signal -lwasi-emulated-process-clocks
       -lwasi-emulated-getpid -lwasi-emulated-mman)
 
