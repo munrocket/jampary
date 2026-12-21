@@ -113,6 +113,12 @@
     }
     #bench-results td.ops-geomean,
     #bench-results th.ops-geomean {
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 700;
+    }
+    #bench-results td.trigs-geomean,
+    #bench-results th.trigs-geomean {
       background: #fef3c7;
       color: #92400e;
       font-weight: 700;
@@ -135,6 +141,10 @@
     .chart-card.ops-geomean {
       border-color: #f59e0b;
       background: #fffbeb;
+    }
+    .chart-card.trigs-geomean {
+      border-color: #22c55e;
+      background: #f0fdf4;
     }
     .chart-card.conv-geomean {
       border-color: #3b82f6;
@@ -160,6 +170,7 @@
     <code>sin</code>/<code>cos</code> use the mixed operand pool; <code>exp</code> uses arguments in <code>(-1, 1)</code>; <code>log</code> is natural log on positive arguments.
     WASM libraries execute native batch loops inside WebAssembly.
     <code>ops geomean</code> is the geometric mean of <code>+</code> <code>-</code> <code>*</code> <code>/</code>;
+    <code>trigs geomean</code> is the geometric mean of <code>sin</code> <code>cos</code> <code>exp</code> <code>log</code>;
     <code>conv geomean</code> is the geometric mean of <code>string &rarr; arb</code> and <code>arb &rarr; string</code>.
   </div>
 
@@ -169,6 +180,10 @@
     <div class="chart-card ops-geomean">
       <h2>Ops geomean &mdash; ns/op</h2>
       <div id="chart-ops-geomean" class="chart-box"></div>
+    </div>
+    <div class="chart-card trigs-geomean">
+      <h2>Trigs geomean &mdash; ns/op</h2>
+      <div id="chart-trigs-geomean" class="chart-box"></div>
     </div>
     <div class="chart-card conv-geomean">
       <h2>Conv geomean &mdash; ns/op</h2>

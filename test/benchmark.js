@@ -479,7 +479,7 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
         parse: makeJsParseRunner(strings, s => new FixedPoint(s)),
         format: makeJsFormatRunner(pool, v => v.toFixed())
       },
-      toNumber: v => parseFloat(v.toString())
+      toNumber: v => fixedPointToNumber(v)
     });
   }
 
@@ -534,7 +534,7 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
       const fn = lib.ops[op.key];
       if (!fn) return null;
       const got = fn(1);
-      return op.key === 'format' ? parseFloat(got) : lib.toNumber(got);
+      return op.key === 'format' ? parseCheckNumber(got) : lib.toNumber(got);
     },
     run(op) {
       const fn = lib.ops[op.key];
@@ -559,6 +559,32 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
   return adapters;
 }
 
+function parseCheckNumber(value) {
+  if (typeof value === 'number') return value;
+  const text = String(value).trim();
+  if (/^[0-9]*\.[0-9]*-[0-9]/.test(text)) {
+    // fixed-point@0.8.0 prints subunit negatives as "0.0-1394..." (minus inside the fraction).
+    const repaired = '-' + text.replace('-', '').replace(/^0\.(\d)/, '0.0$1');
+    const n = Number(repaired);
+    if (Number.isFinite(n)) return n;
+  }
+  const n = Number(text);
+  return Number.isFinite(n) ? n : parseFloat(text);
+}
+
+function fixedPointToNumber(v) {
+  if (v && typeof v.bn === 'bigint') {
+    const neg = v.bn < 0n;
+    let digits = (neg ? -v.bn : v.bn).toString();
+    const dp = DECIMAL_PLACES;
+    if (digits.length <= dp) digits = '0.' + '0'.repeat(dp - digits.length) + digits;
+    else digits = digits.slice(0, digits.length - dp) + '.' + digits.slice(digits.length - dp);
+    const n = Number(digits);
+    return neg ? -n : n;
+  }
+  return parseCheckNumber(v && v.toString ? v.toString() : v);
+}
+
 function expectedOps(strings, expStrings, logStrings) {
   const a0 = parseFloat(strings[0]);
   const b0 = parseFloat(strings[PAIR_OFFSET]);
@@ -578,18 +604,26 @@ function expectedOps(strings, expStrings, logStrings) {
   };
 }
 
-function checkOp(lib, op) {
+function opConverged(got, expected) {
+  if (!Number.isFinite(got) || !Number.isFinite(expected)) return false;
+  const scale = Math.max(1, Math.abs(expected), Math.abs(got));
+  return Math.abs(got - expected) <= 1e-10 * scale;
+}
+
+function checkOp(lib, op, expected) {
   try {
     const got = lib.check(op);
     if (got === null) return null;
-    return Number.isFinite(got) ? got : 'fail';
+    if (!Number.isFinite(got)) return 'fail';
+    if (expected && !opConverged(got, expected[op.key])) return 'fail';
+    return got;
   } catch (err) {
     return 'fail';
   }
 }
 
-function runOp(lib, op) {
-  const checked = checkOp(lib, op);
+function runOp(lib, op, expected) {
+  const checked = checkOp(lib, op, expected);
   if (checked === null) return missingOpResult(op);
   if (checked === 'fail') return 'fail';
   try {
@@ -605,16 +639,10 @@ function verifyCorrectness(adapters, strings, expStrings, logStrings) {
   const warnings = [];
   for (const lib of adapters) {
     for (const op of OPS) {
-      const got = checkOp(lib, op);
+      const got = checkOp(lib, op, expected);
       if (got === null) continue;
       if (got === 'fail') {
         warnings.push(`${lib.name}.${op.key}: fail`);
-        continue;
-      }
-      const exp = expected[op.key];
-      const relErr = Math.abs(got - exp) / Math.max(1e-12, Math.abs(exp));
-      if (relErr > 1e-10) {
-        warnings.push(`${lib.name}.${op.key}: got ${got}, expected ~${exp}`);
       }
     }
   }
@@ -633,6 +661,7 @@ function formatNs(v) {
 
 const OPS_KEYS = ['add', 'sub', 'mul', 'div'];
 const CONV_KEYS = ['parse', 'format'];
+const TRIG_KEYS = ['sin', 'cos', 'exp', 'log'];
 
 function geomMeanValues(vals) {
   const nums = vals.filter(v => typeof v === 'number' && v > 0);
@@ -663,6 +692,7 @@ function showTextResults(rows) {
     { text: 'library' },
     ...OPS.map(op => ({ text: op.label })),
     { text: 'ops geomean', className: 'ops-geomean' },
+    { text: 'trigs geomean', className: 'trigs-geomean' },
     { text: 'conv geomean', className: 'conv-geomean' }
   ];
   for (const h of headers) {
@@ -681,6 +711,7 @@ function showTextResults(rows) {
       { text: row.name },
       ...OPS.map(op => ({ text: formatNs(row.results[op.key]) })),
       { text: formatNs(geomMeanKeys(row, OPS_KEYS)), className: 'ops-geomean' },
+      { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-geomean' },
       { text: formatNs(geomMeanKeys(row, CONV_KEYS)), className: 'conv-geomean' }
     ];
     for (const cell of cells) {
@@ -723,12 +754,18 @@ function drawCharts(rows) {
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
+    const trigItems = rows
+      .map(r => [r.name, geomMeanKeys(r, TRIG_KEYS)])
+      .filter(item => typeof item[1] === 'number')
+      .map(item => [item[0], Number(item[1].toFixed(2))])
+      .sort((a, b) => a[1] - b[1]);
     const convItems = rows
       .map(r => [r.name, geomMeanKeys(r, CONV_KEYS)])
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
     drawBarChart('chart-ops-geomean', opsItems);
+    drawBarChart('chart-trigs-geomean', trigItems);
     drawBarChart('chart-conv-geomean', convItems);
     for (const op of OPS) {
       const items = rows
@@ -801,6 +838,7 @@ async function runBenchmark(digits) {
     const expStrings = makeDomainStrings(POOL_SIZE, DECIMAL_PLACES, 'exp');
     const logStrings = makeDomainStrings(POOL_SIZE, DECIMAL_PLACES, 'log');
     const adapters = buildLibraries(strings, wasmModules, expStrings, logStrings);
+    const expected = expectedOps(strings, expStrings, logStrings);
     verifyCorrectness(adapters.filter(lib => window.JamparyGrades.supports(lib.name, DECIMAL_PLACES)), strings, expStrings, logStrings);
 
     const rows = [];
@@ -813,7 +851,7 @@ async function runBenchmark(digits) {
       const results = {};
       const supported = window.JamparyGrades.supports(lib.name, DECIMAL_PLACES);
       for (const op of OPS) {
-        results[op.key] = supported ? runOp(lib, op) : '-';
+        results[op.key] = supported ? runOp(lib, op, expected) : '-';
       }
       rows.push({ name: lib.name, results });
       showTextResults(rows);

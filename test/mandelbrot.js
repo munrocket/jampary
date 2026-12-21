@@ -260,14 +260,11 @@ function withJampary(maxIter, target, buffer, pixel) {
   let J = Jampary;
   let iter = 0;
   let x = J.float(0), y = J.float(0);
-  let xx = J.float(0), yy = J.float(0), sum = J.float(0);
   let cx = J.add(J.sub(target.x, target.dx), J.div(J.mul(target.dx, 2 * pixel.i), buffer.width));
   let cy = J.sub(J.add(target.y, target.dy), J.div(J.mul(target.dy, 2 * pixel.j), buffer.height));
   while (iter < maxIter) {
-    J.sqrInPlace(x, xx);
-    J.sqrInPlace(y, yy);
-    J.addInPlace(xx, yy, sum);
-    if (J.toNumber(sum) >= 4) break;
+    const fx = J.toNumber(x), fy = J.toNumber(y);
+    if (fx * fx + fy * fy >= 4) break;
     iter++;
     J.csqrAdd(x, y, cx, cy);
   }
@@ -278,7 +275,6 @@ withJampary.render = function(maxIter, target, buffer) {
   const w = buffer.width, h = buffer.height;
   const tx0 = J.sub(target.x, target.dx), ty0 = J.add(target.y, target.dy);
   const x = J.float(0), y = J.float(0);
-  const xx = J.float(0), yy = J.float(0), sum = J.float(0);
   const zero = J.float(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
@@ -289,10 +285,8 @@ withJampary.render = function(maxIter, target, buffer) {
       J.clone(zero, x);
       J.clone(zero, y);
       while (iter < maxIter) {
-        J.sqrInPlace(x, xx);
-        J.sqrInPlace(y, yy);
-        J.addInPlace(xx, yy, sum);
-        if (J.toNumber(sum) >= 4) break;
+        const fx = J.toNumber(x), fy = J.toNumber(y);
+        if (fx * fx + fy * fy >= 4) break;
         iter++;
         J.csqrAdd(x, y, cx, cy);
       }

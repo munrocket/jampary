@@ -2,11 +2,12 @@
   if (window !== window.top) return;
 
   var PAGES = [
+    { href: './benchmark.html', file: 'benchmark.html', label: 'Ops benchmark' },
     { href: './pi.html', file: 'pi.html', label: 'Pi' },
     { href: './pi-infinity.html', file: 'pi-infinity.html', label: 'Pi infinity' },
     { href: './mandelbrot.html', file: 'mandelbrot.html', label: 'Mandelbrot' },
-    { href: './benchmark.html', file: 'benchmark.html', label: 'Ops benchmark' },
-    { href: './unit.html', file: 'unit.html', label: 'Unit tests' }
+    { href: './unit.html', file: 'unit.html', label: 'Unit tests' },
+    { href: './webgpu.html', file: 'webgpu.html', label: 'WGSL' }
   ];
 
   var path = location.pathname.split('/').pop() || '';

@@ -24,7 +24,7 @@
  *     with `digits` to pick `Single` vs `Double` vs `Triple` vs `Quad` vs `Fixed`).
  */
 import { Single, Double, Triple, Quad } from './float';
-import { Fixed, FrexpParts } from './fixed';
+import { Fixed, FrexpParts, binToNumber } from './fixed';
 
 export { Single, Double, Triple, Quad, Fixed, FrexpParts };
 
@@ -69,6 +69,7 @@ export type FloatCsqrAdd = (zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: 
 export type FloatInPlaceBin = (X: FloatValue, Y: FloatValue, out?: FloatValue) => FloatValue;
 export type FloatInPlaceUn = (X: FloatValue, out?: FloatValue) => FloatValue;
 export type FloatClone = (X: FloatValue, out?: FloatValue) => FloatValue;
+export type FloatToNumber = (a: FloatInput) => float;
 
 /** Isolated pre-bound float handle returned by `createFloat`. */
 export interface FloatHandle<
@@ -232,35 +233,77 @@ function fpDeltaDivScale(a: FloatInput, b: FloatInput, scaleM: float, scaleE: in
 }
 
 function fpCsqrAdd(zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: FloatValue): void {
-  Fixed.csqrAdd(zx as Fixed, zy as Fixed, cx as Fixed, cy as Fixed);
+  const x = zx as Fixed, y = zy as Fixed;
+  if (x.bits === _fpBits) {
+    const rx = x.bn, ry = y.bn;
+    x.bn = (((rx - ry) * (rx + ry)) >> _fpShift) + (cx as Fixed).bn;
+    y.bn = ((rx * ry) >> _fpShiftM1) + (cy as Fixed).bn;
+    return;
+  }
+  Fixed.csqrAdd(x, y, cx as Fixed, cy as Fixed);
 }
 
 function fpAddInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Fixed;
-  Fixed.add(X as Fixed, Y as Fixed, dst);
+  const x = X as Fixed, y = Y as Fixed;
+  const dst = (out !== undefined ? out : x) as Fixed;
+  if (x.bits === y.bits) {
+    dst.bn = x.bn + y.bn;
+    dst.bits = x.bits;
+    dst.sig = 0;
+    return dst;
+  }
+  Fixed.add(x, y, dst);
   return dst;
 }
 
 function fpSubInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Fixed;
-  Fixed.sub(X as Fixed, Y as Fixed, dst);
+  const x = X as Fixed, y = Y as Fixed;
+  const dst = (out !== undefined ? out : x) as Fixed;
+  if (x.bits === y.bits) {
+    dst.bn = x.bn - y.bn;
+    dst.bits = x.bits;
+    dst.sig = 0;
+    return dst;
+  }
+  Fixed.sub(x, y, dst);
   return dst;
 }
 
 function fpMulInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Fixed;
-  Fixed.mul(X as Fixed, Y as Fixed, dst);
+  const x = X as Fixed, y = Y as Fixed;
+  const dst = (out !== undefined ? out : x) as Fixed;
+  if (y.bits === _fpBits) {
+    dst.bn = (x.bn * y.bn) >> _fpShift;
+    dst.bits = x.bits;
+    dst.sig = 0;
+    return dst;
+  }
+  Fixed.mul(x, y, dst);
   return dst;
 }
 
 function fpSqrInPlace(X: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Fixed;
-  Fixed.sqr(X as Fixed, dst);
+  const x = X as Fixed;
+  const dst = (out !== undefined ? out : x) as Fixed;
+  if (x.bits === _fpBits) {
+    const xBn = x.bn;
+    dst.bn = (xBn * xBn) >> _fpShift;
+    dst.bits = _fpBits;
+    dst.sig = 0;
+    return dst;
+  }
+  Fixed.sqr(x, dst);
   return dst;
 }
 
 function fpClone(X: FloatValue, out?: FloatValue): FloatValue {
   return out !== undefined ? (out as Fixed).copy(X as Fixed) : Fixed.clone(X as Fixed);
+}
+
+function fpToNumber(a: FloatInput): float {
+  if (a instanceof Fixed) return binToNumber(a.bn, a.bits, a.bits === _fpBits ? _fpDrop64 : undefined);
+  if (typeof a === 'number') return a;
+  return genericToNumber(a);
 }
 
 // ---- Fast monomorphic Single ops (53-bit, zero mode checks) ---------------
@@ -719,6 +762,38 @@ let _mode: FloatMode = 'auto';
 let _precision: int = 16;
 let _fpBits: int = Fixed.bitsForDigits(16, true);
 let _fpShift: bigint = BigInt(_fpBits);
+let _fpShiftM1: bigint = BigInt(_fpBits - 1);
+let _fpDrop64: bigint = BigInt(_fpBits - 64);
+
+function genericToNumber(a: FloatInput): float {
+  if (typeof a === 'number') return a;
+  if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed) return a.toNumber();
+  return float(a).toNumber();
+}
+
+function numToNumber(a: FloatInput): float {
+  if (a instanceof Single) return a.x;
+  if (typeof a === 'number') return a;
+  return genericToNumber(a);
+}
+
+function ddToNumber(a: FloatInput): float {
+  if (a instanceof Double) return a.hi;
+  if (typeof a === 'number') return a;
+  return genericToNumber(a);
+}
+
+function tdToNumber(a: FloatInput): float {
+  if (a instanceof Triple) return a.x0;
+  if (typeof a === 'number') return a;
+  return genericToNumber(a);
+}
+
+function qdToNumber(a: FloatInput): float {
+  if (a instanceof Quad) return a.x0;
+  if (typeof a === 'number') return a;
+  return genericToNumber(a);
+}
 
 export let ZERO: FloatValue = Double.Zero;
 export let ONE: FloatValue = Double.One;
@@ -745,6 +820,7 @@ export let subInPlace: FloatInPlaceBin = fpSubInPlace;
 export let mulInPlace: FloatInPlaceBin = fpMulInPlace;
 export let sqrInPlace: FloatInPlaceUn = fpSqrInPlace;
 export let clone: FloatClone = fpClone;
+export let toNumber: FloatToNumber = ddToNumber;
 
 function normalizeMode(mode?: FloatMode | string): FloatMode {
   return (
@@ -771,6 +847,8 @@ export function setPrecision(digits: int): int {
   _precision = Math.max(2, digits | 0);
   _fpBits = Fixed.bitsForDigits(_precision, true);
   _fpShift = BigInt(_fpBits);
+  _fpShiftM1 = BigInt(_fpBits - 1);
+  _fpDrop64 = BigInt(_fpBits - 64);
   if (_mode === 'auto') applyBackendTier(backendTierFor(_precision, 'auto'));
   return _precision;
 }
@@ -812,6 +890,7 @@ function applyBackendTier(tier: BackendTier): void {
     addInPlace = numAddInPlace; subInPlace = numSubInPlace;
     mulInPlace = numMulInPlace; sqrInPlace = numSqrInPlace;
     clone = numClone;
+    toNumber = numToNumber;
   } else if (tier === 'double') {
     ZERO = Double.Zero; ONE = Double.One;
     float = ddFrom; from = ddFromNew;
@@ -823,6 +902,7 @@ function applyBackendTier(tier: BackendTier): void {
     addInPlace = ddAddInPlace; subInPlace = ddSubInPlace;
     mulInPlace = ddMulInPlace; sqrInPlace = ddSqrInPlace;
     clone = ddClone;
+    toNumber = ddToNumber;
   } else if (tier === 'triple') {
     ZERO = Triple.Zero; ONE = Triple.One;
     float = tdFrom; from = tdFromNew;
@@ -834,6 +914,7 @@ function applyBackendTier(tier: BackendTier): void {
     addInPlace = tdAddInPlace; subInPlace = tdSubInPlace;
     mulInPlace = tdMulInPlace; sqrInPlace = tdSqrInPlace;
     clone = tdClone;
+    toNumber = tdToNumber;
   } else if (tier === 'quad') {
     ZERO = Quad.Zero; ONE = Quad.One;
     float = qdFrom; from = qdFromNew;
@@ -845,6 +926,7 @@ function applyBackendTier(tier: BackendTier): void {
     addInPlace = qdAddInPlace; subInPlace = qdSubInPlace;
     mulInPlace = qdMulInPlace; sqrInPlace = qdSqrInPlace;
     clone = qdClone;
+    toNumber = qdToNumber;
   } else {
     ZERO = Fixed.Zero; ONE = Fixed.One;
     float = fpFrom; from = fpFromNew;
@@ -856,6 +938,7 @@ function applyBackendTier(tier: BackendTier): void {
     addInPlace = fpAddInPlace; subInPlace = fpSubInPlace;
     mulInPlace = fpMulInPlace; sqrInPlace = fpSqrInPlace;
     clone = fpClone;
+    toNumber = fpToNumber;
   }
 }
 
@@ -958,7 +1041,7 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       mulInPlace: numMulInPlace, sqrInPlace: numSqrInPlace,
       clone: numClone,
       trimToDigits: numTrim, deltaDivScale: numDeltaDivScale,
-      frexp, toNumber, rounding, negLog10Abs,
+      frexp, toNumber: numToNumber, rounding, negLog10Abs,
     };
   }
   if (tier === 'double') {
@@ -976,7 +1059,7 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       mulInPlace: ddMulInPlace, sqrInPlace: ddSqrInPlace,
       clone: ddClone,
       trimToDigits: ddTrim, deltaDivScale: ddDeltaDivScale,
-      frexp, toNumber, rounding, negLog10Abs,
+      frexp, toNumber: ddToNumber, rounding, negLog10Abs,
     };
   }
   if (tier === 'triple') {
@@ -994,7 +1077,7 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       mulInPlace: tdMulInPlace, sqrInPlace: tdSqrInPlace,
       clone: tdClone,
       trimToDigits: tdTrim, deltaDivScale: tdDeltaDivScale,
-      frexp, toNumber, rounding, negLog10Abs,
+      frexp, toNumber: tdToNumber, rounding, negLog10Abs,
     };
   }
   if (tier === 'quad') {
@@ -1012,7 +1095,7 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       mulInPlace: qdMulInPlace, sqrInPlace: qdSqrInPlace,
       clone: qdClone,
       trimToDigits: qdTrim, deltaDivScale: qdDeltaDivScale,
-      frexp, toNumber, rounding, negLog10Abs,
+      frexp, toNumber: qdToNumber, rounding, negLog10Abs,
     };
   }
   const bits = digits !== undefined ? Fixed.bitsForDigits(digits, true) : Fixed.DEFAULT_BITS;
@@ -1034,7 +1117,7 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
     mulInPlace: fpMulInPlace, sqrInPlace: fpSqrInPlace,
     clone: fpClone,
     trimToDigits: fpTrim, deltaDivScale: fpDeltaDivScale,
-    frexp, toNumber, rounding, negLog10Abs,
+    frexp, toNumber: fpToNumber, rounding, negLog10Abs,
   };
 }
 
@@ -1046,12 +1129,6 @@ export function rounding(digits: int): Rounding {
 /** −log10(|hx|) for scale heuristics (arbitrary-depth safe). Returns null if zero. */
 export function negLog10Abs(hx: FloatInput): float | null {
   return float(hx).negLog10Abs();
-}
-
-export function toNumber(a: FloatInput): float {
-  if (typeof a === 'number') return a;
-  if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed) return a.toNumber();
-  return float(a).toNumber();
 }
 
 /** x = m · 2^e with m ∈ [0.5, 1) (works below f64 range). Zero → { m: 0, e: 0 }. */

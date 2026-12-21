@@ -52,6 +52,11 @@ const TWO_52: float = 2 ** 52;
 const TWO_54: float = 2 ** 54;
 const _frexpTmp: FrexpParts = { m: 0, e: 0 };
 
+// Exact powers 2^-k for 0 <= k <= 1022 (normal IEEE-754 float64 range).
+const INV_POW2 = new Float64Array(1023);
+for (let i = 0; i <= 1022; i++) INV_POW2[i] = 2 ** -i;
+const INV_POW2_960: float = INV_POW2[960];
+
 // Leading-bit length table for hex digits '0'..'f'.
 const HEX_LEAD = new Uint8Array(103);
 HEX_LEAD[49] = 1; // '1'
@@ -408,17 +413,31 @@ function minBitsForFloat64(x: float): int {
 
 /**
  * Fast conversion of signed binary fixed-point `bn * 2^-bits` to IEEE-754 float64.
- * Fast path uses a single 64-bit-aligned right shift `bn >> (bits - 64)` when
- * `|top| >= 2^52` (nearly all Mandelbrot orbit samples with `|Z| >= 2^-12`).
+ * Fast paths avoid `.toString(16)` / `bitLength`:
+ *   - For `0 <= bits <= 1022` (up to ~300 digits), `Number(bn) * 2^-bits` is exact
+ *     in a single native V8 BigInt->float64 conversion with zero shifts or allocs.
+ *   - For `bits > 1022`, uses a single 64-bit limb-aligned right shift (`bits - 64`
+ *     for normal magnitudes, `bits - 960` for small magnitudes down to `~2^-908`).
  */
 export function binToNumber(bn: bigint, bits: int, drop64?: bigint): float {
   if (bn === 0n) return 0;
+  if (bits >= 0 && bits <= 1022) {
+    const v = Number(bn);
+    if (Number.isFinite(v)) return v * INV_POW2[bits];
+  }
   if (bits >= 64) {
     const d = drop64 !== undefined ? drop64 : drop64Big(bits);
     const top = Number(bn >> d);
     const absTop = top < 0 ? -top : top;
     if (absTop >= TWO_52 && Number.isFinite(absTop)) {
       return top * INV_2_64;
+    }
+    if (bits > 1022 && absTop < TWO_52) {
+      const mid = Number(bn >> shiftBig(bits - 960));
+      const absMid = mid < 0 ? -mid : mid;
+      if (absMid >= TWO_52 && Number.isFinite(absMid)) {
+        return mid * INV_POW2_960;
+      }
     }
   }
   const neg = bn < 0n;
@@ -1177,17 +1196,21 @@ export class Fixed {
    * Fused Mandelbrot step `(zx, zy) = (zx + i*zy)^2 + (cx + i*cy)` in place.
    * Uses the 2-multiplication Karatsuba identity:
    *   `zx^2 - zy^2 = (zx - zy) * (zx + zy)`
-   *   `2 * zx * zy = ((zx * zy) >> B) << 1`
+   *   `2 * zx * zy = (zx * zy) >> (B - 1)`
    * Assumes `zx`, `zy`, `cx`, `cy` share `zx.bits` (hot orbit path).
    */
   static csqrAdd(zx: Fixed, zy: Fixed, cx: Fixed, cy: Fixed): void {
-    const s = shiftBig(zx.bits);
+    const bits = zx.bits;
+    const s = shiftBig(bits);
     const rx = zx.bn;
     const ry = zy.bn;
-    const nx = (((rx - ry) * (rx + ry)) >> s) + cx.bn;
-    const xy = (rx * ry) >> s;
-    zx.bn = nx;
-    zy.bn = xy + xy + cy.bn;
+    zx.bn = (((rx - ry) * (rx + ry)) >> s) + cx.bn;
+    if (bits > 0) {
+      zy.bn = ((rx * ry) >> shiftBig(bits - 1)) + cy.bn;
+    } else {
+      const xy = (rx * ry) >> s;
+      zy.bn = xy + xy + cy.bn;
+    }
   }
 
   // ---- Floating-style significant-digit ops ----

@@ -261,6 +261,10 @@ var Jampary = (function (exports) {
   const TWO_52 = 2 ** 52;
   const TWO_54 = 2 ** 54;
   const _frexpTmp = { m: 0, e: 0 };
+  const INV_POW2 = new Float64Array(1023);
+  for (let i = 0; i <= 1022; i++)
+      INV_POW2[i] = 2 ** -i;
+  const INV_POW2_960 = INV_POW2[960];
   const HEX_LEAD = new Uint8Array(103);
   HEX_LEAD[49] = 1;
   HEX_LEAD[50] = 2;
@@ -611,12 +615,24 @@ var Jampary = (function (exports) {
   function binToNumber(bn, bits, drop64) {
       if (bn === 0n)
           return 0;
+      if (bits >= 0 && bits <= 1022) {
+          const v = Number(bn);
+          if (Number.isFinite(v))
+              return v * INV_POW2[bits];
+      }
       if (bits >= 64) {
           const d = drop64 !== undefined ? drop64 : drop64Big(bits);
           const top = Number(bn >> d);
           const absTop = top < 0 ? -top : top;
           if (absTop >= TWO_52 && Number.isFinite(absTop)) {
               return top * INV_2_64;
+          }
+          if (bits > 1022 && absTop < TWO_52) {
+              const mid = Number(bn >> shiftBig(bits - 960));
+              const absMid = mid < 0 ? -mid : mid;
+              if (absMid >= TWO_52 && Number.isFinite(absMid)) {
+                  return mid * INV_POW2_960;
+              }
           }
       }
       const neg = bn < 0n;
@@ -1294,13 +1310,18 @@ var Jampary = (function (exports) {
           out.copy(dst);
       }
       static csqrAdd(zx, zy, cx, cy) {
-          const s = shiftBig(zx.bits);
+          const bits = zx.bits;
+          const s = shiftBig(bits);
           const rx = zx.bn;
           const ry = zy.bn;
-          const nx = (((rx - ry) * (rx + ry)) >> s) + cx.bn;
-          const xy = (rx * ry) >> s;
-          zx.bn = nx;
-          zy.bn = xy + xy + cy.bn;
+          zx.bn = (((rx - ry) * (rx + ry)) >> s) + cx.bn;
+          if (bits > 0) {
+              zy.bn = ((rx * ry) >> shiftBig(bits - 1)) + cy.bn;
+          }
+          else {
+              const xy = (rx * ry) >> s;
+              zy.bn = xy + xy + cy.bn;
+          }
       }
       static roundToDigits(X, digits) {
           const d = digits !== undefined ? digits : (X.sig > 0 ? X.sig : Fixed.digitsForBits(X.bits));
@@ -4474,30 +4495,73 @@ var Jampary = (function (exports) {
       return Fixed.deltaDivScale(a instanceof Fixed ? a : fpFrom(a), b instanceof Fixed ? b : fpFrom(b), scaleM, scaleE);
   }
   function fpCsqrAdd(zx, zy, cx, cy) {
-      Fixed.csqrAdd(zx, zy, cx, cy);
+      const x = zx, y = zy;
+      if (x.bits === _fpBits) {
+          const rx = x.bn, ry = y.bn;
+          x.bn = (((rx - ry) * (rx + ry)) >> _fpShift) + cx.bn;
+          y.bn = ((rx * ry) >> _fpShiftM1) + cy.bn;
+          return;
+      }
+      Fixed.csqrAdd(x, y, cx, cy);
   }
   function fpAddInPlace(X, Y, out) {
-      const dst = (out !== undefined ? out : X);
-      Fixed.add(X, Y, dst);
+      const x = X, y = Y;
+      const dst = (out !== undefined ? out : x);
+      if (x.bits === y.bits) {
+          dst.bn = x.bn + y.bn;
+          dst.bits = x.bits;
+          dst.sig = 0;
+          return dst;
+      }
+      Fixed.add(x, y, dst);
       return dst;
   }
   function fpSubInPlace(X, Y, out) {
-      const dst = (out !== undefined ? out : X);
-      Fixed.sub(X, Y, dst);
+      const x = X, y = Y;
+      const dst = (out !== undefined ? out : x);
+      if (x.bits === y.bits) {
+          dst.bn = x.bn - y.bn;
+          dst.bits = x.bits;
+          dst.sig = 0;
+          return dst;
+      }
+      Fixed.sub(x, y, dst);
       return dst;
   }
   function fpMulInPlace(X, Y, out) {
-      const dst = (out !== undefined ? out : X);
-      Fixed.mul(X, Y, dst);
+      const x = X, y = Y;
+      const dst = (out !== undefined ? out : x);
+      if (y.bits === _fpBits) {
+          dst.bn = (x.bn * y.bn) >> _fpShift;
+          dst.bits = x.bits;
+          dst.sig = 0;
+          return dst;
+      }
+      Fixed.mul(x, y, dst);
       return dst;
   }
   function fpSqrInPlace(X, out) {
-      const dst = (out !== undefined ? out : X);
-      Fixed.sqr(X, dst);
+      const x = X;
+      const dst = (out !== undefined ? out : x);
+      if (x.bits === _fpBits) {
+          const xBn = x.bn;
+          dst.bn = (xBn * xBn) >> _fpShift;
+          dst.bits = _fpBits;
+          dst.sig = 0;
+          return dst;
+      }
+      Fixed.sqr(x, dst);
       return dst;
   }
   function fpClone(X, out) {
       return out !== undefined ? out.copy(X) : Fixed.clone(X);
+  }
+  function fpToNumber(a) {
+      if (a instanceof Fixed)
+          return binToNumber(a.bn, a.bits, a.bits === _fpBits ? _fpDrop64 : undefined);
+      if (typeof a === 'number')
+          return a;
+      return genericToNumber(a);
   }
   function numFrom(v) {
       if (v instanceof Single)
@@ -4896,6 +4960,43 @@ var Jampary = (function (exports) {
   let _precision = 16;
   let _fpBits = Fixed.bitsForDigits(16, true);
   let _fpShift = BigInt(_fpBits);
+  let _fpShiftM1 = BigInt(_fpBits - 1);
+  let _fpDrop64 = BigInt(_fpBits - 64);
+  function genericToNumber(a) {
+      if (typeof a === 'number')
+          return a;
+      if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed)
+          return a.toNumber();
+      return exports.float(a).toNumber();
+  }
+  function numToNumber(a) {
+      if (a instanceof Single)
+          return a.x;
+      if (typeof a === 'number')
+          return a;
+      return genericToNumber(a);
+  }
+  function ddToNumber(a) {
+      if (a instanceof Double)
+          return a.hi;
+      if (typeof a === 'number')
+          return a;
+      return genericToNumber(a);
+  }
+  function tdToNumber(a) {
+      if (a instanceof Triple)
+          return a.x0;
+      if (typeof a === 'number')
+          return a;
+      return genericToNumber(a);
+  }
+  function qdToNumber(a) {
+      if (a instanceof Quad)
+          return a.x0;
+      if (typeof a === 'number')
+          return a;
+      return genericToNumber(a);
+  }
   exports.ZERO = Double.Zero;
   exports.ONE = Double.One;
   exports.float = ddFrom;
@@ -4918,6 +5019,7 @@ var Jampary = (function (exports) {
   exports.mulInPlace = fpMulInPlace;
   exports.sqrInPlace = fpSqrInPlace;
   exports.clone = fpClone;
+  exports.toNumber = ddToNumber;
   function normalizeMode(mode) {
       return (mode === 'number' || mode === 'double' || mode === 'triple' || mode === 'quad'
           || mode === 'fixed' || mode === 'auto') ? mode : _mode;
@@ -4932,6 +5034,8 @@ var Jampary = (function (exports) {
       _precision = Math.max(2, digits | 0);
       _fpBits = Fixed.bitsForDigits(_precision, true);
       _fpShift = BigInt(_fpBits);
+      _fpShiftM1 = BigInt(_fpBits - 1);
+      _fpDrop64 = BigInt(_fpBits - 64);
       if (_mode === 'auto')
           applyBackendTier(backendTierFor(_precision, 'auto'));
       return _precision;
@@ -4993,6 +5097,7 @@ var Jampary = (function (exports) {
           exports.mulInPlace = numMulInPlace;
           exports.sqrInPlace = numSqrInPlace;
           exports.clone = numClone;
+          exports.toNumber = numToNumber;
       }
       else if (tier === 'double') {
           exports.ZERO = Double.Zero;
@@ -5017,6 +5122,7 @@ var Jampary = (function (exports) {
           exports.mulInPlace = ddMulInPlace;
           exports.sqrInPlace = ddSqrInPlace;
           exports.clone = ddClone;
+          exports.toNumber = ddToNumber;
       }
       else if (tier === 'triple') {
           exports.ZERO = Triple.Zero;
@@ -5041,6 +5147,7 @@ var Jampary = (function (exports) {
           exports.mulInPlace = tdMulInPlace;
           exports.sqrInPlace = tdSqrInPlace;
           exports.clone = tdClone;
+          exports.toNumber = tdToNumber;
       }
       else if (tier === 'quad') {
           exports.ZERO = Quad.Zero;
@@ -5065,6 +5172,7 @@ var Jampary = (function (exports) {
           exports.mulInPlace = qdMulInPlace;
           exports.sqrInPlace = qdSqrInPlace;
           exports.clone = qdClone;
+          exports.toNumber = qdToNumber;
       }
       else {
           exports.ZERO = Fixed.Zero;
@@ -5089,6 +5197,7 @@ var Jampary = (function (exports) {
           exports.mulInPlace = fpMulInPlace;
           exports.sqrInPlace = fpSqrInPlace;
           exports.clone = fpClone;
+          exports.toNumber = fpToNumber;
       }
   }
   function setMode(mode) {
@@ -5157,7 +5266,7 @@ var Jampary = (function (exports) {
               mulInPlace: numMulInPlace, sqrInPlace: numSqrInPlace,
               clone: numClone,
               trimToDigits: numTrim, deltaDivScale: numDeltaDivScale,
-              frexp, toNumber, rounding, negLog10Abs,
+              frexp, toNumber: numToNumber, rounding, negLog10Abs,
           };
       }
       if (tier === 'double') {
@@ -5175,7 +5284,7 @@ var Jampary = (function (exports) {
               mulInPlace: ddMulInPlace, sqrInPlace: ddSqrInPlace,
               clone: ddClone,
               trimToDigits: ddTrim, deltaDivScale: ddDeltaDivScale,
-              frexp, toNumber, rounding, negLog10Abs,
+              frexp, toNumber: ddToNumber, rounding, negLog10Abs,
           };
       }
       if (tier === 'triple') {
@@ -5193,7 +5302,7 @@ var Jampary = (function (exports) {
               mulInPlace: tdMulInPlace, sqrInPlace: tdSqrInPlace,
               clone: tdClone,
               trimToDigits: tdTrim, deltaDivScale: tdDeltaDivScale,
-              frexp, toNumber, rounding, negLog10Abs,
+              frexp, toNumber: tdToNumber, rounding, negLog10Abs,
           };
       }
       if (tier === 'quad') {
@@ -5211,7 +5320,7 @@ var Jampary = (function (exports) {
               mulInPlace: qdMulInPlace, sqrInPlace: qdSqrInPlace,
               clone: qdClone,
               trimToDigits: qdTrim, deltaDivScale: qdDeltaDivScale,
-              frexp, toNumber, rounding, negLog10Abs,
+              frexp, toNumber: qdToNumber, rounding, negLog10Abs,
           };
       }
       const bits = digits !== undefined ? Fixed.bitsForDigits(digits, true) : Fixed.DEFAULT_BITS;
@@ -5234,7 +5343,7 @@ var Jampary = (function (exports) {
           mulInPlace: fpMulInPlace, sqrInPlace: fpSqrInPlace,
           clone: fpClone,
           trimToDigits: fpTrim, deltaDivScale: fpDeltaDivScale,
-          frexp, toNumber, rounding, negLog10Abs,
+          frexp, toNumber: fpToNumber, rounding, negLog10Abs,
       };
   }
   function rounding(digits) {
@@ -5243,13 +5352,6 @@ var Jampary = (function (exports) {
   }
   function negLog10Abs(hx) {
       return exports.float(hx).negLog10Abs();
-  }
-  function toNumber(a) {
-      if (typeof a === 'number')
-          return a;
-      if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed)
-          return a.toNumber();
-      return exports.float(a).toNumber();
   }
   function frexp(v, out) {
       const dst = out !== undefined ? out : { m: 0, e: 0 };
@@ -5277,7 +5379,6 @@ var Jampary = (function (exports) {
   exports.rounding = rounding;
   exports.setMode = setMode;
   exports.setPrecision = setPrecision;
-  exports.toNumber = toNumber;
   exports.useDoubleFor = useDoubleFor;
   exports.useNumberFor = useNumberFor;
   exports.useQuadFor = useQuadFor;

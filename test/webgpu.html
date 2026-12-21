@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WGSL accuracy test</title>
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    html, body { min-height: 100%; }
+    body {
+      font-family: 'Open Sans', sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 0;
+      padding: 16px 20px 20px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+    h1 { margin: 8px 0 6px; font-size: 24px; }
+    .note { font-size: 13px; color: #444; line-height: 1.5; margin-bottom: 12px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
+    button {
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      cursor: pointer;
+    }
+    button.active { background: #111827; color: #fff; border-color: #111827; }
+    button.btn-primary { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    #status { font-size: 13px; margin: 0 0 10px; }
+    #meta { font-size: 13px; color: #374151; margin: 0 0 12px; }
+    .layout {
+      display: flex;
+      gap: 16px;
+      align-items: stretch;
+      flex: 1 0 auto;
+      min-height: 512px;
+    }
+    .stage { flex: 0 0 512px; width: 512px; }
+    canvas {
+      image-rendering: pixelated;
+      border: 1px solid #e5e7eb;
+      background: #0b1020;
+      width: 512px;
+      height: 512px;
+      display: block;
+    }
+    .snippet-pane {
+      flex: 1;
+      min-width: 320px;
+      display: flex;
+      flex-direction: column;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      min-height: 512px;
+      box-sizing: border-box;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 10px;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      resize: none;
+    }
+    #smoke-result { font-size: 13px; margin-top: 8px; max-width: 512px; }
+    #coarse-note { font-size: 13px; color: #444; margin: 12px 0 0; }
+    label { display: block; font-size: 13px; margin: 0 0 6px; }
+  </style>
+</head>
+<body>
+  <script src="./nav.js"></script>
+  <h1>WGSL accuracy test</h1>
+  <p class="note">
+    Deep-zoom POI near the Mandelbrot antenna. Double / triple / quad pick a Float32 expansion,
+    a scale that expansion can resolve, and a WGSL snippet you can copy or edit.
+  </p>
+  <div class="bar">
+    <button id="double" type="button" class="active" disabled>double</button>
+    <button id="triple" type="button" disabled>triple</button>
+    <button id="quad" type="button" disabled>quad</button>
+    <button id="apply" type="button" disabled>Apply snippet</button>
+    <button id="smoke" type="button" class="btn-primary" disabled>CPU smoke test</button>
+  </div>
+  <div id="status">Starting WebGPU...</div>
+  <div id="meta"></div>
+  <div class="layout">
+    <div class="stage">
+      <canvas id="view"></canvas>
+      <div id="smoke-result"></div>
+    </div>
+    <div class="snippet-pane">
+      <label for="snippet">Dynamic WGSL snippet</label>
+      <textarea id="snippet" spellcheck="false"></textarea>
+    </div>
+  </div>
+  <p id="coarse-note">CPU is in coarse resolution.</p>
+  <script src="../dist/jampary.js"></script>
+  <script src="./webgpu.js"></script>
+</body>
+</html>

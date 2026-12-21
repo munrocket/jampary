@@ -23,6 +23,7 @@ export declare type FloatCsqrAdd = (zx: FloatValue, zy: FloatValue, cx: FloatVal
 export declare type FloatInPlaceBin = (X: FloatValue, Y: FloatValue, out?: FloatValue) => FloatValue;
 export declare type FloatInPlaceUn = (X: FloatValue, out?: FloatValue) => FloatValue;
 export declare type FloatClone = (X: FloatValue, out?: FloatValue) => FloatValue;
+export declare type FloatToNumber = (a: FloatInput) => float;
 export interface FloatHandle<T extends FloatValue = FloatValue, M extends BackendTier = BackendTier, B extends FloatBackend = FloatBackend> {
     mode: M;
     Backend: B;
@@ -81,6 +82,7 @@ export declare let subInPlace: FloatInPlaceBin;
 export declare let mulInPlace: FloatInPlaceBin;
 export declare let sqrInPlace: FloatInPlaceUn;
 export declare let clone: FloatClone;
+export declare let toNumber: FloatToNumber;
 export declare function getMode(): FloatMode;
 export declare function getPrecision(): int;
 export declare function setPrecision(digits: int): int;
@@ -105,5 +107,4 @@ export declare function createFloat(mode: 'fixed', digits?: int): FloatHandle<Fi
 export declare function createFloat(mode?: FloatMode, digits?: int): FloatHandle;
 export declare function rounding(digits: int): Rounding;
 export declare function negLog10Abs(hx: FloatInput): float | null;
-export declare function toNumber(a: FloatInput): float;
 export declare function frexp(v: FloatInput, out?: FrexpParts): FrexpParts;

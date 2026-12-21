@@ -186,6 +186,7 @@ double bench_op(int op_id, int iters) {
       char *text = bf_ftoa(&len, &bench_pool[i], 10, bench_digits, BF_FTOA_FORMAT_FRAC | BF_RNDN);
       sink += text ? (long)len + (long)text[0] : 0;
       free(text);
+      bf_set(&bench_out, &bench_pool[i]);
     } else if (op_id == 6) {
       bf_sin(&bench_out, &bench_pool[i], prec, flags);
     } else if (op_id == 7) {
@@ -411,6 +412,7 @@ double bench_op(int op_id, int iters) {
       char *text = mpfr_get_str(0, &exp, 10, (size_t)bench_digits, bench_pool[i], MPFR_RNDN);
       sink += text ? (long)text[0] + (long)exp : 0;
       mpfr_free_str(text);
+      mpfr_set(bench_out, bench_pool[i], MPFR_RNDN);
     } else if (op_id == 6) {
       mpfr_sin(bench_out, bench_pool[i], MPFR_RNDN);
     } else if (op_id == 7) {

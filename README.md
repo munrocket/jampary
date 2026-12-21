@@ -1,6 +1,6 @@
 ## JAMPARY: JAvascript Multiple Precision Arithmetic libraRY
 
-Fast multiple-precision arithmetic in JavaScript across any precision range.
+Fast multiple-precision arithmetic in JavaScript/WGSL across any precision range.
 
 Most arbitrary-precision libraries use one representation for everything, which makes moderate precision slow. JAMPARY puts five backends behind one API and automatically picks the fastest tier for your digit budget — native `float64` up to 15 digits, floating-point expansions (`Double`, `Triple`, `Quad`) up to 56 digits, and limb-aligned binary (`Fixed`) for unbounded precision.
 
@@ -67,11 +67,12 @@ Browser (CDN):
 ```html
 <script src="https://unpkg.com/jampary/dist/jampary.js"></script>
 <script>
-  Jampary.setMode('fixed');
-  Jampary.setPrecision(50);
+  const J = Jampary;
+  J.setMode('fixed');
+  J.setPrecision(50);
 
-  const x = Jampary.from('3.14159265358979323846264338327950288419716939937510');
-  const y = Jampary.clone(x).mul(Jampary.from('2'));
+  const x = J.from('3.14159265358979323846264338327950288419716939937510');
+  const y = J.clone(x).mul(J.from('2'));
   console.log(y.toString(50));
 </script>
 ```
@@ -128,6 +129,7 @@ See [docs/](docs/README.md) for the API, mutation rules, and precision model.
 - [x] Pi / mandelbrot / ops testing page
 - [x] Further arithmetic and parse performance work
 - [ ] Publish the current sources to npm
+- [ ] Add WebGPU library
 
 ## References
 
@@ -140,7 +142,7 @@ See [docs/](docs/README.md) for the API, mutation rules, and precision model.
    *Algorithms for Quad-Double Precision Floating Point Arithmetic*, ARITH-15, 2001.
    [[pdf](https://www.davidhbailey.com/dhbpapers/arith15.pdf)]
 4. David K. Zhang, Alex Aiken,
-   *High-Performance Branch-Free Algorithms for Extended-Precision Floating-Point Arithmetic*, SC25, 2025.
+   *High-Performance Branch-Free Algorithms for Extended-Precision Floating-Point Arithmetic*, SC25, 2025. [[url](https://github.com/dzhang314/MultiFloats.jl)]
 5. Mioara Joldes, Olivier Marty, Jean-Michel Muller, Valentina Popescu,
    *Arithmetic algorithms for extended precision using floating-point expansions*, 2015.
    [[pdf](https://hal.archives-ouvertes.fr/hal-01111551v2/document)]
@@ -149,8 +151,9 @@ See [docs/](docs/README.md) for the API, mutation rules, and precision model.
    [[pdf](http://perso.ens-lyon.fr/jean-michel.muller/Expansions_ARITH_23.pdf)]
 7. J.-M. Muller, N. Brisebarre, F. de Dinechin, C.-P. Jeannerod, V. Lefèvre et al.,
    *Handbook of Floating-Point Arithmetic*, Chapter 14.1.2, 2010.
-8. CAMPARY: multiple precision arithmetic routines for GPUs.
-   [[code](https://homepages.laas.fr/mmjoldes/campary/)]
+8. Mioara Joldes, Jean-Michel Muller, Valentina Popescu, Warwick Tucker *CAMPARY: Cuda Multiple Precision Arithmetic Library and Applications*
+   [[url](https://www.researchgate.net/publication/304919146_CAMPARY_Cuda_Multiple_Precision_Arithmetic_Library_and_Applications)]
+9. 
 
 ## License
 

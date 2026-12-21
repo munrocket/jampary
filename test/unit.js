@@ -1,8 +1,8 @@
 import { test } from '../node_modules/zora/dist/bundle/index.mjs';
 import {
   Single, Double, Triple, Quad, Fixed,
-  setPrecision, setMode, from, backendFor, getPrecision,
-  add, sub, mul, div, exp, log, sin, cos, pow,
+  setPrecision, setMode, from, float, backendFor, getPrecision,
+  add, sub, mul, div, exp, log, sin, cos, pow, toNumber, csqrAdd,
 } from '../dist/jampary.esm.js';
 
 const BACKENDS = [
@@ -791,4 +791,41 @@ test('exp log pow sin cos', t => {
   t.equal(x.toString(20), before, 'instance exp does not mutate other values');
   t.ok(y !== x, 'instance exp returns receiver');
   t.ok(near(log(exp(from('0.5'))).toNumber(), 0.5, 1e-12), 'log(exp(0.5)) roundtrip');
+});
+
+test('binToNumber / toNumber fast paths and csqrAdd across precisions', t => {
+  const values = [0, 1, -1, 1.5, -1.7490863748149415, 1e-15, -1e-25, 1e-200, -1e-300, 1e50, -1e200];
+  for (const bits of [64, 384, 704, 1024, 1728, 3392]) {
+    for (const v of values) {
+      const f = Fixed.fromNumber(v).rescale(bits);
+      const got = Fixed.binToNumber(f.bn, f.bits);
+      if (v === 0) {
+        t.equal(got, 0, `binToNumber(0, ${bits})`);
+      } else {
+        t.ok(near(got, v, 1e-14), `binToNumber(${v}, ${bits}) got ${got}`);
+      }
+    }
+  }
+
+  for (const digits of [15, 26, 41, 56, 100, 300, 500]) {
+    setMode('auto');
+    setPrecision(digits);
+    const v = float(-1.7490863748149415);
+    t.ok(near(toNumber(v), -1.7490863748149415, 1e-14), `toNumber active tier at ${digits}d`);
+    t.ok(near(toNumber(-1e-25), -1e-25, 1e-14), `toNumber(number) at ${digits}d`);
+    t.ok(near(toNumber(Double.fromNumber(3.25)), 3.25, 1e-14), `toNumber(Double) cross-tier at ${digits}d`);
+    t.ok(near(toNumber(Fixed.fromNumber(-2.5).rescale(384)), -2.5, 1e-14), `toNumber(Fixed) cross-tier at ${digits}d`);
+
+    const zx = float(0.75), zy = float(-0.5), cx = float(-1.25), cy = float(0.25);
+    csqrAdd(zx, zy, cx, cy);
+    // (0.75 - 0.5i)^2 + (-1.25 + 0.25i) = (0.5625 - 0.25 - 1.25) + (-0.75 + 0.25)i = -0.9375 - 0.5i
+    t.ok(near(toNumber(zx), -0.9375, 1e-14), `csqrAdd real at ${digits}d`);
+    t.ok(near(toNumber(zy), -0.5, 1e-14), `csqrAdd imag at ${digits}d`);
+  }
+
+  // Fixed.csqrAdd with bits = 0 (integer fixed-point edge case)
+  const ix = new Fixed(3n, 0), iy = new Fixed(2n, 0), icx = new Fixed(1n, 0), icy = new Fixed(-4n, 0);
+  Fixed.csqrAdd(ix, iy, icx, icy);
+  t.equal(ix.bn, 6n, 'Fixed.csqrAdd bits=0 real (3^2 - 2^2 + 1 = 6)');
+  t.equal(iy.bn, 8n, 'Fixed.csqrAdd bits=0 imag (2*3*2 - 4 = 8)');
 });

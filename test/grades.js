@@ -1,6 +1,6 @@
 (function (root) {
   var UNBOUNDED = Infinity;
-  var OPS_GRADES = [15, 26, 41, 56, 100, 200, 300, 500, 1000];
+  var OPS_GRADES = [15, 26, 41, 56, 100, 300, 500, 1000];
   var LIBRARY_ORDER = [
     'DoubleJs',
     'Jampary',
