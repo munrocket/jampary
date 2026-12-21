@@ -1,10 +1,12 @@
 (function () {
+  if (window !== window.top) return;
+
   var PAGES = [
-    { href: './benchmark.html', file: 'benchmark.html', label: 'Ops Benchmark' },
-    { href: './mandelbrot.html', file: 'mandelbrot.html', label: 'Mandelbrot' },
     { href: './pi.html', file: 'pi.html', label: 'Pi' },
-    { href: './pi-infinity.html', file: 'pi-infinity.html', label: 'Pi Infinity' },
-    { href: './unit.html', file: 'unit.html', label: 'Unit Tests' }
+    { href: './pi-infinity.html', file: 'pi-infinity.html', label: 'Pi infinity' },
+    { href: './mandelbrot.html', file: 'mandelbrot.html', label: 'Mandelbrot' },
+    { href: './benchmark.html', file: 'benchmark.html', label: 'Ops benchmark' },
+    { href: './unit.html', file: 'unit.html', label: 'Unit tests' }
   ];
 
   var path = location.pathname.split('/').pop() || '';

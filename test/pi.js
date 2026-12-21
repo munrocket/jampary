@@ -12,9 +12,13 @@ import {
   toApproximateString as naviaryToString
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
+import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
+import { loadAllWasm, runWasmPi } from './wasm-loader.js';
 
 addMath(BigDecimal, 10);
 addMath(BigFloat, 2);
+
+let wasmModules = null;
 
 const GUARD_DIGITS = 16;
 const C3_OVER_24 = '10939058860032000';
@@ -29,12 +33,19 @@ function termCount(digits) {
   return Math.ceil(digits / 14) + 2;
 }
 
+function expandSci(s) {
+  const m = /^([+-]?)(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/.exec(s);
+  if (!m) return s;
+  const sign = m[1] === '-' ? '-' : '';
+  const raw = m[2] + (m[3] || '');
+  const pos = m[2].length + parseInt(m[4], 10);
+  if (pos <= 0) return sign + '0.' + '0'.repeat(-pos) + raw;
+  if (pos >= raw.length) return sign + raw + '0'.repeat(pos - raw.length);
+  return sign + raw.slice(0, pos) + '.' + raw.slice(pos);
+}
+
 function formatPi(text, digits) {
-  let s = String(text).trim();
-  if (/e/i.test(s)) {
-    const n = Number(s);
-    if (Number.isFinite(n)) s = n.toFixed(Math.min(digits + 2, 20));
-  }
+  let s = expandSci(String(text).trim());
   if (s[0] === '+') s = s.slice(1);
   const neg = s[0] === '-';
   if (neg) s = s.slice(1);
@@ -110,9 +121,18 @@ function chudnovsky(ops, digits) {
   return ops.div(ops.mul(ops.from(426880), ops.sqrt(ops.from(10005))), sum);
 }
 
-function jamparyOps(work) {
-  Jampary.setFloatMode('fixed');
-  Jampary.setPrecision(Math.max(work, 57));
+function jamparyBackendName() {
+  const sample = Jampary.from('1');
+  if (sample instanceof Jampary.Single) return 'Single';
+  if (sample instanceof Jampary.Double) return 'Double';
+  if (sample instanceof Jampary.Triple) return 'Triple';
+  if (sample instanceof Jampary.Quad) return 'Quad';
+  return 'Fixed';
+}
+
+function jamparyOps(work, digits) {
+  Jampary.setMode('auto');
+  Jampary.setPrecision(digits);
   return {
     from(v) { return Jampary.from(typeof v === 'bigint' ? v : String(v)); },
     add(a, b) { return Jampary.clone(a).add(b); },
@@ -231,15 +251,33 @@ function fixedPointOps(work) {
   };
 }
 
+function doubleJsOps() {
+  const D = DoubleJs;
+  return {
+    from(v) { return D.fromString(String(v)); },
+    add(a, b) { return D.add22(D.clone(a), b); },
+    sub(a, b) { return D.sub22(D.clone(a), b); },
+    mul(a, b) { return D.mul22(D.clone(a), b); },
+    div(a, b) { return D.div22(D.clone(a), b); },
+    sqrt(a) { return D.sqrt2(D.clone(a)); },
+    toString(v, digits) { return formatPi(v.toExponential(), digits); }
+  };
+}
+
 const LIBRARIES = [
-  { name: 'Jampary Fixed', setup: jamparyOps },
-  { name: 'decimal.js', setup: decimalOps },
-  { name: 'bignumber.js', setup: bigNumberOps },
-  { name: 'big.js', setup: bigJsOps },
-  { name: 'Yaffle BigFloat', setup: yaffleOps },
-  { name: 'bigdecimal.js', setup: bigDecimalJsOps },
-  { name: 'Naviary BigDecimal', setup: naviaryOps },
-  { name: 'fixed-point', setup: fixedPointOps }
+  { name: 'DoubleJs', setup: doubleJsOps },
+  { name: 'Jampary', setup: jamparyOps },
+  { name: 'NaviaryBigDecimal', setup: naviaryOps },
+  { name: 'FixedPoint', setup: fixedPointOps },
+  { name: 'GmpWasm', wasmKey: 'mpfr' },
+  { name: 'LibbfWasm', wasmKey: 'libbf' },
+  { name: 'BigNumberJs', setup: bigNumberOps },
+  { name: 'YaffleBigDecimal', setup: yaffleOps },
+  { name: 'SrknzlBigDecimal', setup: bigDecimalJsOps },
+  { name: 'DecimalJs', setup: decimalOps },
+  { name: 'DashuWasm', wasmKey: 'dashu' },
+  { name: 'BigJs', setup: bigJsOps },
+  { name: 'BigFloat32', unsupported: 'no div/sqrt' }
 ];
 
 function yieldFrame() {
@@ -262,21 +300,60 @@ async function computeAll(digits) {
   output.textContent = reference;
 
   let firstOk = null;
+  const grades = window.JamparyGrades;
   for (const lib of LIBRARIES) {
-    status.textContent = 'Computing with ' + lib.name + '...';
-    await yieldFrame();
     const row = document.createElement('tr');
     const nameCell = document.createElement('td');
+    const gradeCell = document.createElement('td');
     const timeCell = document.createElement('td');
     const checkCell = document.createElement('td');
     const prefixCell = document.createElement('td');
     nameCell.textContent = lib.name;
+    gradeCell.textContent = grades.gradeLabel(lib.name);
+    if (lib.unsupported) {
+      timeCell.textContent = '-';
+      checkCell.textContent = 'n/a';
+      prefixCell.textContent = lib.unsupported;
+      row.appendChild(nameCell);
+      row.appendChild(gradeCell);
+      row.appendChild(timeCell);
+      row.appendChild(checkCell);
+      row.appendChild(prefixCell);
+      tbody.appendChild(row);
+      continue;
+    }
+    if (!grades.supports(lib.name, digits)) {
+      timeCell.textContent = '-';
+      checkCell.textContent = '-';
+      prefixCell.textContent = '-';
+      row.appendChild(nameCell);
+      row.appendChild(gradeCell);
+      row.appendChild(timeCell);
+      row.appendChild(checkCell);
+      row.appendChild(prefixCell);
+      tbody.appendChild(row);
+      continue;
+    }
+    status.textContent = 'Computing with ' + lib.name + '...';
+    await yieldFrame();
     try {
-      const ops = lib.setup(work);
-      const t0 = now();
-      const value = chudnovsky(ops, digits);
-      const elapsed = now() - t0;
-      const text = ops.toString(value, digits);
+      let elapsed;
+      let text;
+      if (lib.wasmKey) {
+        const t0 = now();
+        const raw = runWasmPi(wasmModules[lib.wasmKey], digits, GUARD_DIGITS);
+        elapsed = now() - t0;
+        text = formatPi(raw, digits);
+      } else {
+        const ops = lib.setup(work, digits);
+        if (lib.name === 'Jampary') {
+          nameCell.textContent = 'Jampary (' + jamparyBackendName() + ')';
+        }
+        const t0 = now();
+        const value = chudnovsky(ops, digits);
+        elapsed = now() - t0;
+        text = ops.toString(value, digits);
+      }
       const ok = digitsMatch(text, reference, digits);
       timeCell.textContent = elapsed.toFixed(2) + ' ms';
       checkCell.textContent = ok ? 'pass' : 'fail';
@@ -291,6 +368,7 @@ async function computeAll(digits) {
       prefixCell.textContent = err && err.message ? err.message : String(err);
     }
     row.appendChild(nameCell);
+    row.appendChild(gradeCell);
     row.appendChild(timeCell);
     row.appendChild(checkCell);
     row.appendChild(prefixCell);
@@ -305,13 +383,20 @@ function readDigits() {
   const input = document.getElementById('digits');
   const n = Math.floor(Number(input.value));
   if (!Number.isFinite(n)) return 100;
-  return Math.max(10, Math.min(2000, n));
+  return Math.max(10, Math.min(30000, n));
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   const title = document.getElementById('title');
   const button = document.getElementById('compute');
   const input = document.getElementById('digits');
+  title.textContent = 'Loading WASM modules...';
+  try {
+    wasmModules = await loadAllWasm();
+  } catch (err) {
+    title.textContent = 'Failed to load WASM: ' + (err && err.message ? err.message : err);
+    return;
+  }
   title.textContent = 'Pi calculator';
   button.disabled = false;
 

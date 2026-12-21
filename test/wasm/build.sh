@@ -37,13 +37,15 @@ CC=("$CLANG" --target=wasm32-wasip1 -O3 -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED
 LINK=("$CLANG" --target=wasm32-wasip1 -O3 -mexec-model=reactor
       -Wl,--export=mandelbrot -Wl,--export=pixels
       -Wl,--export=str_buf -Wl,--export=bench_init -Wl,--export=bench_op
+      -Wl,--export=pi_buf -Wl,--export=chudnovsky_pi
       -Wl,--export-memory
       -lm -lwasi-emulated-signal -lwasi-emulated-process-clocks
       -lwasi-emulated-getpid -lwasi-emulated-mman)
 
 "${CC[@]}" -I"$THIRD/libbf" -c "$THIRD/libbf/libbf.c" -o "$BUILD/libbf.o"
+"${CC[@]}" -I"$THIRD/libbf" -c "$THIRD/libbf/cutils.c" -o "$BUILD/cutils.o"
 "${CC[@]}" -DUSE_LIBBF -I"$THIRD/libbf" -c "$ROOT/mandelbrot.c" -o "$BUILD/mandelbrot_libbf.o"
-"${LINK[@]}" "$BUILD/libbf.o" "$BUILD/mandelbrot_libbf.o" -o "$ROOT/libbf.wasm"
+"${LINK[@]}" "$BUILD/libbf.o" "$BUILD/cutils.o" "$BUILD/mandelbrot_libbf.o" -o "$ROOT/libbf.wasm"
 echo "built $ROOT/libbf.wasm"
 
 cat > "$BUILD/wasi-cc" << EOF

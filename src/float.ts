@@ -24,6 +24,12 @@
  *       for Extended-Precision Floating-Point Arithmetic (SC25, 2025).
  */
 
+import { divRoundHalfEven, formatFixed, pow10 } from './fixed';
+import {
+  realCos, realExp, realLog, realPow, realSin,
+  parseSpecialFloat, isDecimalString, invalidNumber, RealOps,
+} from './transcendental';
+
 type float = number;
 type int = number;
 
@@ -35,8 +41,7 @@ export interface  FixedLike {
 
 /** Veltkamp splitter for IEEE-754 binary64: 2^27 + 1 = 134217729. */
 const SPLITTER: float = 134217729.0;
-const LOG2_HI: float = 0.6931471805599453;
-const LOG2_LO: float = 2.319046813846299e-17;
+const LN2_DECIMAL = '0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542';
 const LOG10_2: float = Math.LOG10E * Math.LN2;
 
 /** Scratch views for exact IEEE-754 binary64 bit extraction during BigInt conversions. */
@@ -132,60 +137,6 @@ function negLog10AbsScalar(v: float): float | null {
   return Math.abs(lg - nearest) < 1e-9 ? nearest : lg;
 }
 
-/** Shared exact round-half-even decimal/scientific formatter for Double, Triple, and Quad. */
-function formatExactBigInt(bn: bigint, bits: int, d: int, forceScientific: boolean): string {
-  if (bn === 0n) return '0';
-  const neg = bn < 0n;
-  const mag = neg ? -bn : bn;
-  const bl = bigIntBitLength(mag);
-  let exp10 = Math.floor((bl - 1 - bits) * LOG10_2);
-  const pow10 = (n: int): bigint => 10n ** BigInt(n);
-  const hiBound = pow10(d);
-  const loBound = pow10(d - 1);
-
-  const shiftHalfEven = (k: bigint, sh: int): bigint => {
-    if (sh <= 0) return sh === 0 ? k : (k << BigInt(-sh));
-    const s = BigInt(sh);
-    const q = k >> s;
-    const half = 1n << BigInt(sh - 1);
-    const rem = k & ((1n << s) - 1n);
-    return (rem > half || (rem === half && (q & 1n) === 1n)) ? q + 1n : q;
-  };
-  const divHalfEven = (num: bigint, den: bigint): bigint => {
-    const q = num / den;
-    const rem = num - q * den;
-    const twice = rem << 1n;
-    return (twice > den || (twice === den && (q & 1n) === 1n)) ? q + 1n : q;
-  };
-  const computeScaled = (e10: int): bigint => {
-    const p = d - 1 - e10;
-    if (p >= 0) return shiftHalfEven(mag * pow10(p), bits);
-    return divHalfEven(mag, pow10(-p) << BigInt(bits));
-  };
-
-  let scaled = computeScaled(exp10);
-  if (scaled >= hiBound) {
-    exp10 += 1;
-    scaled = computeScaled(exp10);
-    if (scaled >= hiBound) { exp10 += 1; scaled = loBound; }
-  } else if (scaled < loBound) {
-    exp10 -= 1;
-    scaled = computeScaled(exp10);
-    if (scaled >= hiBound) { exp10 += 1; scaled = loBound; }
-  }
-
-  const trimmed = scaled.toString().replace(/0+$/, '') || '0';
-  const sign = neg ? '-' : '';
-  if (forceScientific || exp10 < -300 || exp10 >= 300) {
-    const mant = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
-    return `${sign}${mant}e${exp10}`;
-  }
-  const dotPos = exp10 + 1;
-  if (dotPos <= 0) return `${sign}0.${'0'.repeat(-dotPos)}${trimmed}`;
-  if (dotPos >= trimmed.length) return `${sign}${trimmed}${'0'.repeat(dotPos - trimmed.length)}`;
-  return `${sign}${trimmed.slice(0, dotPos)}.${trimmed.slice(dotPos)}`;
-}
-
 /** Convert 2..4 f64 limbs to exact scaled BigInt `(bn, bits)` for formatting. */
 function limbsToExactBigInt(x0: float, x1: float, x2: float, x3: float): { bn: bigint; bits: int } {
   const m0 = f64ToBigIntParts(x0) ? _f64Mant : 0n, d0 = _f64Divex;
@@ -230,16 +181,451 @@ function parseDecimalToBigIntFixed(str: string, precDigits: int): { kind: int; s
   const decInt = BigInt(rawDigits);
   let mag: bigint;
   if (decExp >= 0) {
-    mag = (decInt * (10n ** BigInt(decExp))) << BigInt(bits);
+    mag = (decInt * pow10(decExp)) << BigInt(bits);
   } else {
-    const den = 10n ** BigInt(-decExp);
-    const num = decInt << BigInt(bits);
-    const q = num / den;
-    const rem = num - q * den;
-    const twice = rem << 1n;
-    mag = (twice > den || (twice === den && (q & 1n) === 1n)) ? q + 1n : q;
+    mag = divRoundHalfEven(decInt << BigInt(bits), pow10(-decExp));
   }
   return { kind: 0, sign, bn: neg ? -mag : mag, bits };
+}
+
+/* Precomputed powers of ten and zero-regex expansion I/O helpers. */
+
+const P10_HI = new Float64Array(617);
+const P10_LO = new Float64Array(617);
+const T10S_0 = new Float64Array(16);
+const T10S_1 = new Float64Array(16);
+const T10S_2 = new Float64Array(16);
+const T10SI_0 = new Float64Array(16);
+const T10SI_1 = new Float64Array(16);
+const T10SI_2 = new Float64Array(16);
+const T10B_0 = new Float64Array(39);
+const T10B_1 = new Float64Array(39);
+const T10B_2 = new Float64Array(39);
+const Q10S_0 = new Float64Array(16);
+const Q10S_1 = new Float64Array(16);
+const Q10S_2 = new Float64Array(16);
+const Q10S_3 = new Float64Array(16);
+const Q10SI_0 = new Float64Array(16);
+const Q10SI_1 = new Float64Array(16);
+const Q10SI_2 = new Float64Array(16);
+const Q10SI_3 = new Float64Array(16);
+const Q10B_0 = new Float64Array(39);
+const Q10B_1 = new Float64Array(39);
+const Q10B_2 = new Float64Array(39);
+const Q10B_3 = new Float64Array(39);
+
+const _scanChunks = new Float64Array(8);
+let _scanChunkCount = 0;
+let _scanNeg = false;
+let _scanSig = 0;
+let _scanMag10 = 0;
+let _scanLastLen = 0;
+
+let _p10D: Double;
+let _fmtD: Double;
+let _fmtT: Triple;
+let _fmtQ: Quad;
+let _powT: Triple;
+let _powQ: Quad;
+
+function scanPlainDecimal(s: string, maxSig: int): int {
+  _scanChunkCount = 0;
+  _scanNeg = false;
+  _scanSig = 0;
+  _scanMag10 = 0;
+  _scanLastLen = 0;
+  const n = s.length;
+  if (n === 0) return 3;
+  let i = 0;
+  let c = s.charCodeAt(0);
+  if (c === 45) { _scanNeg = true; i = 1; }
+  else if (c === 43) i = 1;
+  let seenDigit = false;
+  let seenDot = false;
+  let leading = true;
+  let intDigits = 0;
+  let firstSig = -1;
+  let digitCount = 0;
+  let chunk = 0;
+  let chunkLen = 0;
+  for (; i < n; i++) {
+    c = s.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      seenDigit = true;
+      const d = c - 48;
+      if (!seenDot) intDigits++;
+      if (leading && d === 0) {
+        digitCount++;
+        continue;
+      }
+      if (leading) {
+        leading = false;
+        firstSig = digitCount;
+      }
+      digitCount++;
+      _scanSig++;
+      if (_scanSig > maxSig) return 2;
+      chunk = chunk * 10 + d;
+      chunkLen++;
+      if (chunkLen === 15) {
+        _scanChunks[_scanChunkCount++] = chunk;
+        chunk = 0;
+        chunkLen = 0;
+      }
+    } else if (c === 46 && !seenDot) {
+      seenDot = true;
+    } else {
+      return 2;
+    }
+  }
+  if (!seenDigit) return 3;
+  if (leading) return 1;
+  if (chunkLen > 0) {
+    _scanChunks[_scanChunkCount++] = chunk;
+    _scanLastLen = chunkLen;
+  } else {
+    _scanLastLen = 15;
+  }
+  const dotPos = intDigits;
+  _scanMag10 = firstSig < dotPos ? (dotPos - firstSig - 1) : -(firstSig - dotPos + 1);
+  return 0;
+}
+
+function assembleDecimal(neg: boolean, exp10: int, raw: string, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string {
+  const trimmed = keepTrailingZeros
+    ? (raw.length < d ? raw + '0'.repeat(d - raw.length) : raw)
+    : (raw.replace(/0+$/, '') || '0');
+  const sign = neg ? '-' : '';
+  if (forceScientific || exp10 < -300 || exp10 >= 300) {
+    const mant = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
+    return `${sign}${mant}e${exp10}`;
+  }
+  const dotPos = exp10 + 1;
+  if (dotPos <= 0) return `${sign}0.${'0'.repeat(-dotPos)}${trimmed}`;
+  if (dotPos >= trimmed.length) return `${sign}${trimmed}${'0'.repeat(dotPos - trimmed.length)}`;
+  return `${sign}${trimmed.slice(0, dotPos)}.${trimmed.slice(dotPos)}`;
+}
+
+function needsTrim(s: string): boolean {
+  const n = s.length;
+  if (n === 0) return false;
+  const a = s.charCodeAt(0);
+  const b = s.charCodeAt(n - 1);
+  return a <= 32 || b <= 32;
+}
+
+function cmpDoublePow10(hi: float, lo: float, e: int): int {
+  const idx = 308 + e;
+  const pHi = P10_HI[idx];
+  const pLo = P10_LO[idx];
+  if (hi > pHi) return 1;
+  if (hi < pHi) return -1;
+  if (lo > pLo) return 1;
+  if (lo < pLo) return -1;
+  return 0;
+}
+
+function floorLog10Double(hi: float, lo: float): int {
+  let e = Math.floor(Math.log10(hi));
+  if (e < -308) e = -308;
+  if (e > 308) e = 308;
+  if (cmpDoublePow10(hi, lo, e) < 0) e--;
+  else if (e < 308 && cmpDoublePow10(hi, lo, e + 1) >= 0) e++;
+  return e;
+}
+
+function formatLimbsExact(x0: float, x1: float, x2: float, x3: float, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string {
+  let { bn, bits } = limbsToExactBigInt(x0, x1, x2, x3);
+  if (bits > 0) {
+    const aligned = (bits + 63) & ~63;
+    if (aligned !== bits) {
+      bn <<= BigInt(aligned - bits);
+      bits = aligned;
+    }
+  }
+  return formatFixed(bn, bits, d, forceScientific, keepTrailingZeros);
+}
+
+function padDigits(n: int, width: int): string {
+  const s = String(n);
+  return s.length < width ? '0'.repeat(width - s.length) + s : s;
+}
+
+function doubleMulPow10(X: Double, e: int, out: Double): void {
+  if (e === 0) { out.copy(X); return; }
+  const idx = 308 + e;
+  _p10D.hi = P10_HI[idx];
+  _p10D.lo = P10_LO[idx];
+  Double.mul(X, _p10D, out);
+}
+
+function tripleMulPow10(X: Triple, e: int, out: Triple): void {
+  if (e === 0) { out.copy(X); return; }
+  const neg = e < 0;
+  const n = neg ? -e : e;
+  const k = (n / 16) | 0;
+  const r = n - k * 16;
+  if (r !== 0) {
+    if (neg) { _powT.x0 = T10SI_0[r]; _powT.x1 = T10SI_1[r]; _powT.x2 = T10SI_2[r]; }
+    else { _powT.x0 = T10S_0[r]; _powT.x1 = T10S_1[r]; _powT.x2 = T10S_2[r]; }
+    Triple.mul(X, _powT, out);
+  } else {
+    out.copy(X);
+  }
+  if (k !== 0) {
+    const idx = 19 + (neg ? -k : k);
+    _powT.x0 = T10B_0[idx]; _powT.x1 = T10B_1[idx]; _powT.x2 = T10B_2[idx];
+    Triple.mul(out, _powT, out);
+  }
+}
+
+function quadMulPow10(X: Quad, e: int, out: Quad): void {
+  if (e === 0) { out.copy(X); return; }
+  const neg = e < 0;
+  const n = neg ? -e : e;
+  const k = (n / 16) | 0;
+  const r = n - k * 16;
+  if (r !== 0) {
+    if (neg) { _powQ.x0 = Q10SI_0[r]; _powQ.x1 = Q10SI_1[r]; _powQ.x2 = Q10SI_2[r]; _powQ.x3 = Q10SI_3[r]; }
+    else { _powQ.x0 = Q10S_0[r]; _powQ.x1 = Q10S_1[r]; _powQ.x2 = Q10S_2[r]; _powQ.x3 = Q10S_3[r]; }
+    Quad.mul(X, _powQ, out);
+  } else {
+    out.copy(X);
+  }
+  if (k !== 0) {
+    const idx = 19 + (neg ? -k : k);
+    _powQ.x0 = Q10B_0[idx]; _powQ.x1 = Q10B_1[idx]; _powQ.x2 = Q10B_2[idx]; _powQ.x3 = Q10B_3[idx];
+    Quad.mul(out, _powQ, out);
+  }
+}
+
+function combineDoubleChunks(out: Double): void {
+  const n = _scanChunkCount;
+  out.set(_scanChunks[0], 0.0);
+  for (let i = 1; i < n; i++) {
+    const len = i === n - 1 ? _scanLastLen : 15;
+    Double.mulNumber(out, P10_HI[308 + len], out);
+    Double.addNumber(out, _scanChunks[i], out);
+  }
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale !== 0) doubleMulPow10(out, scale, out);
+  if (_scanNeg) Double.neg(out, out);
+}
+
+function combineTripleChunks(out: Triple): void {
+  const n = _scanChunkCount;
+  out.set(_scanChunks[0], 0.0, 0.0);
+  for (let i = 1; i < n; i++) {
+    const len = i === n - 1 ? _scanLastLen : 15;
+    Triple.mulNumber(out, P10_HI[308 + len], out);
+    Triple.addNumber(out, _scanChunks[i], out);
+  }
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale !== 0) tripleMulPow10(out, scale, out);
+  if (_scanNeg) Triple.neg(out, out);
+}
+
+function combineQuadChunks(out: Quad): void {
+  const n = _scanChunkCount;
+  out.set(_scanChunks[0], 0.0, 0.0, 0.0);
+  for (let i = 1; i < n; i++) {
+    const len = i === n - 1 ? _scanLastLen : 15;
+    Quad.mulNumber(out, P10_HI[308 + len], out);
+    Quad.addNumber(out, _scanChunks[i], out);
+  }
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale !== 0) quadMulPow10(out, scale, out);
+  if (_scanNeg) Quad.neg(out, out);
+}
+
+function tryParseDoublePlain(s: string): Double | null {
+  const kind = scanPlainDecimal(s, 32);
+  if (kind === 2) return null;
+  const out = new Double();
+  if (kind === 1) return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+  if (kind === 3) invalidNumber('Double.fromString', s);
+  if (_scanMag10 < -308) return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+  if (_scanMag10 > 308) {
+    const inf = _scanNeg ? -Infinity : Infinity;
+    return out.set(inf, inf);
+  }
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale < -308 || scale > 308) return null;
+  combineDoubleChunks(out);
+  return out;
+}
+
+function tryParseTriplePlain(s: string): Triple | null {
+  const kind = scanPlainDecimal(s, 48);
+  if (kind === 2) return null;
+  const out = new Triple();
+  if (kind === 1) return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+  if (kind === 3) invalidNumber('Triple.fromString', s);
+  if (_scanMag10 < -308) return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+  if (_scanMag10 > 308) return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0);
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale < -304 || scale > 304) return null;
+  combineTripleChunks(out);
+  return out;
+}
+
+function tryParseQuadPlain(s: string): Quad | null {
+  const kind = scanPlainDecimal(s, 64);
+  if (kind === 2) return null;
+  const out = new Quad();
+  if (kind === 1) return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+  if (kind === 3) invalidNumber('Quad.fromString', s);
+  if (_scanMag10 < -308) return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+  if (_scanMag10 > 308) return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0, 0.0);
+  const scale = _scanMag10 - _scanSig + 1;
+  if (scale < -304 || scale > 304) return null;
+  combineQuadChunks(out);
+  return out;
+}
+
+function extractFloor(hi: float, lo: float): float {
+  let ip = Math.floor(hi);
+  const frac = (hi - ip) + lo;
+  if (frac < 0.0) ip -= 1;
+  else if (frac >= 1.0) ip += 1;
+  return ip;
+}
+
+function applyDigitCarry(raw: string, d: int, exp10: int): { raw: string; exp10: int } {
+  const digits = raw.split('');
+  for (let i = digits.length - 1; i >= 0; i--) {
+    if (digits[i] !== '9') {
+      digits[i] = String.fromCharCode(digits[i].charCodeAt(0) + 1);
+      return { raw: digits.join(''), exp10 };
+    }
+    digits[i] = '0';
+  }
+  return { raw: '1' + '0'.repeat(d - 1), exp10: exp10 + 1 };
+}
+
+function roundHalfEvenDigit(ip: float, frac: float): { value: float; tie: boolean } {
+  const dist = frac - 0.5;
+  if (dist > -1e-4 && dist < 1e-4) return { value: ip, tie: true };
+  if (frac > 0.5 || (frac === 0.5 && (ip % 2) !== 0)) return { value: ip + 1, tie: false };
+  return { value: ip, tie: false };
+}
+
+function formatDoubleFast(X: Double, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string | null {
+  if (d > 29) return null;
+  const hi = X.hi;
+  if (hi === 0.0 || !Number.isFinite(hi)) return null;
+  const neg = hi < 0.0;
+  _fmtD.hi = neg ? -hi : hi;
+  _fmtD.lo = neg ? -X.lo : X.lo;
+  let exp10 = floorLog10Double(_fmtD.hi, _fmtD.lo);
+  if (exp10 < -290 || exp10 > 290) return null;
+  const lead = d < 15 ? d : 15;
+  doubleMulPow10(_fmtD, (lead - 1) - exp10, _fmtD);
+  if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead) >= 0) { Double.mulNumber(_fmtD, 0.1, _fmtD); exp10++; }
+  else if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead - 1) < 0) { Double.mulNumber(_fmtD, 10, _fmtD); exp10--; }
+  let raw = '';
+  let left = d;
+  while (left > 0) {
+    const width = left < 15 ? left : 15;
+    if (raw.length > 0) Double.mulNumber(_fmtD, P10_HI[308 + width], _fmtD);
+    let ip = extractFloor(_fmtD.hi, _fmtD.lo);
+    Double.subNumber(_fmtD, ip, _fmtD);
+    left -= width;
+    if (left === 0) {
+      const frac = _fmtD.hi + _fmtD.lo;
+      const rounded = roundHalfEvenDigit(ip, frac);
+      if (rounded.tie) return null;
+      ip = rounded.value;
+      if (ip >= P10_HI[308 + width]) {
+        const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+        raw = carried.raw;
+        exp10 = carried.exp10;
+      } else {
+        raw += padDigits(ip, width);
+      }
+    } else {
+      raw += padDigits(ip, width);
+    }
+  }
+  return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
+}
+
+function formatTripleFast(X: Triple, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string | null {
+  if (d > 45) return null;
+  const hi = X.x0;
+  if (hi === 0.0 || !Number.isFinite(hi)) return null;
+  const neg = hi < 0.0;
+  if (neg) Triple.neg(X, _fmtT); else _fmtT.copy(X);
+  let exp10 = floorLog10Double(_fmtT.x0, _fmtT.x1);
+  if (exp10 < -290 || exp10 > 290) return null;
+  const lead = d < 15 ? d : 15;
+  tripleMulPow10(_fmtT, (lead - 1) - exp10, _fmtT);
+  if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead) >= 0) { Triple.mulNumber(_fmtT, 0.1, _fmtT); exp10++; }
+  else if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead - 1) < 0) { Triple.mulNumber(_fmtT, 10, _fmtT); exp10--; }
+  let raw = '';
+  let left = d;
+  while (left > 0) {
+    const width = left < 15 ? left : 15;
+    if (raw.length > 0) Triple.mulNumber(_fmtT, P10_HI[308 + width], _fmtT);
+    let ip = extractFloor(_fmtT.x0, _fmtT.x1);
+    Triple.subNumber(_fmtT, ip, _fmtT);
+    left -= width;
+    if (left === 0) {
+      const frac = _fmtT.x0 + _fmtT.x1 + _fmtT.x2;
+      const rounded = roundHalfEvenDigit(ip, frac);
+      if (rounded.tie) return null;
+      ip = rounded.value;
+      if (ip >= P10_HI[308 + width]) {
+        const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+        raw = carried.raw;
+        exp10 = carried.exp10;
+      } else {
+        raw += padDigits(ip, width);
+      }
+    } else {
+      raw += padDigits(ip, width);
+    }
+  }
+  return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
+}
+
+function formatQuadFast(X: Quad, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string | null {
+  if (d > 60) return null;
+  const hi = X.x0;
+  if (hi === 0.0 || !Number.isFinite(hi)) return null;
+  const neg = hi < 0.0;
+  if (neg) Quad.neg(X, _fmtQ); else _fmtQ.copy(X);
+  let exp10 = floorLog10Double(_fmtQ.x0, _fmtQ.x1);
+  if (exp10 < -290 || exp10 > 290) return null;
+  const lead = d < 15 ? d : 15;
+  quadMulPow10(_fmtQ, (lead - 1) - exp10, _fmtQ);
+  if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead) >= 0) { Quad.mulNumber(_fmtQ, 0.1, _fmtQ); exp10++; }
+  else if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead - 1) < 0) { Quad.mulNumber(_fmtQ, 10, _fmtQ); exp10--; }
+  let raw = '';
+  let left = d;
+  while (left > 0) {
+    const width = left < 15 ? left : 15;
+    if (raw.length > 0) Quad.mulNumber(_fmtQ, P10_HI[308 + width], _fmtQ);
+    let ip = extractFloor(_fmtQ.x0, _fmtQ.x1);
+    Quad.subNumber(_fmtQ, ip, _fmtQ);
+    left -= width;
+    if (left === 0) {
+      const frac = _fmtQ.x0 + _fmtQ.x1 + _fmtQ.x2;
+      const rounded = roundHalfEvenDigit(ip, frac);
+      if (rounded.tie) return null;
+      ip = rounded.value;
+      if (ip >= P10_HI[308 + width]) {
+        const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+        raw = carried.raw;
+        exp10 = carried.exp10;
+      } else {
+        raw += padDigits(ip, width);
+      }
+    } else {
+      raw += padDigits(ip, width);
+    }
+  }
+  return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
 }
 
 /* Standalone Error-Free Transformations. Exact pair is left in HI / LO and copied to `out`. */
@@ -315,10 +701,15 @@ export class Single {
   }
 
   static fromString(s: string): Single {
-    return new Single(Number(s));
+    const special = parseSpecialFloat(s);
+    if (special !== null) return new Single(special);
+    if (!isDecimalString(s)) invalidNumber('Single.fromString', s);
+    return new Single(Number(s.trim()));
   }
 
   static from(v: any): Single {
+    if (typeof v === 'number') return new Single(v);
+    if (typeof v === 'string') return Single.fromString(v);
     if (typeof v === 'bigint') return new Single(Number(v));
     if (v instanceof Quad) return new Single(v.x0);
     if (v instanceof Triple) return new Single(v.x0);
@@ -327,8 +718,6 @@ export class Single {
     if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
       return new Single(bigIntFixedToF64(v.bn, v.bits));
     }
-    if (typeof v === 'number') return new Single(v);
-    if (typeof v === 'string') return Single.fromString(v);
     if (v && typeof v.x === 'number' && typeof v.hi !== 'number' && typeof v.x0 !== 'number') {
       return new Single(v.x);
     }
@@ -399,10 +788,24 @@ export class Single {
   static mulNumber(X: Single, f: float, out: Single): void { out.x = X.x * f; }
   static divNumber(X: Single, f: float, out: Single): void { out.x = X.x / f; }
   static abs(X: Single, out: Single): void { out.x = Math.abs(X.x); }
+  static sign(X: Single): int { return X.x > 0.0 ? 1 : (X.x < 0.0 ? -1 : 0); }
+  static max(X: Single, Y: Single, out: Single): void {
+    if (Number.isNaN(X.x) || Number.isNaN(Y.x)) { out.x = NaN; return; }
+    out.x = X.x >= Y.x ? X.x : Y.x;
+  }
+  static min(X: Single, Y: Single, out: Single): void {
+    if (Number.isNaN(X.x) || Number.isNaN(Y.x)) { out.x = NaN; return; }
+    out.x = X.x <= Y.x ? X.x : Y.x;
+  }
   static neg(X: Single, out: Single): void { out.x = -X.x; }
   static inv(X: Single, out: Single): void { out.x = 1.0 / X.x; }
   static sqr(X: Single, out: Single): void { out.x = X.x * X.x; }
   static sqrt(X: Single, out: Single): void { out.x = Math.sqrt(X.x); }
+  static exp(X: Single, out: Single): void { out.x = Math.exp(X.x); }
+  static log(X: Single, out: Single): void { out.x = Math.log(X.x); }
+  static sin(X: Single, out: Single): void { out.x = Math.sin(X.x); }
+  static cos(X: Single, out: Single): void { out.x = Math.cos(X.x); }
+  static pow(X: Single, Y: Single, out: Single): void { out.x = Math.pow(X.x, Y.x); }
 
   static csqrAdd(zx: Single, zy: Single, cx: Single, cy: Single): void {
     const x = zx.x, y = zy.x;
@@ -430,10 +833,18 @@ export class Single {
   mulNumber(f: float): this { this.x *= f; return this; }
   divNumber(f: float): this { this.x /= f; return this; }
   abs(): this { this.x = Math.abs(this.x); return this; }
+  sign(): int { return Single.sign(this); }
+  max(y: Single): this { Single.max(this, y, this); return this; }
+  min(y: Single): this { Single.min(this, y, this); return this; }
   neg(): this { this.x = -this.x; return this; }
   inv(): this { this.x = 1.0 / this.x; return this; }
   sqr(): this { this.x *= this.x; return this; }
   sqrt(): this { this.x = Math.sqrt(this.x); return this; }
+  exp(): this { this.x = Math.exp(this.x); return this; }
+  log(): this { this.x = Math.log(this.x); return this; }
+  sin(): this { this.x = Math.sin(this.x); return this; }
+  cos(): this { this.x = Math.cos(this.x); return this; }
+  pow(y: Single): this { this.x = Math.pow(this.x, y.x); return this; }
   cmp(y: Single): int { return Single.cmp(this, y); }
   eq(y: Single): boolean { return this.x === y.x; }
   ne(y: Single): boolean { return this.x !== y.x; }
@@ -539,6 +950,11 @@ export class Double {
 
   /** Write `from(v)` into `out` (internal zero-alloc helper). */
   static fromInto(v: any, out: Double): Double {
+    if (typeof v === 'number') return out.set(v, 0.0);
+    if (typeof v === 'string') {
+      const parsed = Double.fromString(v);
+      return out.copy(parsed);
+    }
     if (typeof v === 'bigint') return Double.fromBigIntFixed(v, 0, out);
     if (v instanceof Quad) return Double.fromParts(v.x0, v.x1, out);
     if (v instanceof Triple) return Double.fromParts(v.x0, v.x1, out);
@@ -546,11 +962,6 @@ export class Double {
     if (v instanceof Single) return out.set(v.x, 0.0);
     if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
       return Double.fromBigIntFixed(v.bn, v.bits, out);
-    }
-    if (typeof v === 'number') return out.set(v, 0.0);
-    if (typeof v === 'string') {
-      const parsed = Double.fromString(v);
-      return out.copy(parsed);
     }
     if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
       return Double.fromParts(v.hi, v.lo, out);
@@ -571,8 +982,17 @@ export class Double {
 
   /** Parse decimal / scientific string into a 106-bit Double (up to ~31.9 digits). */
   static fromString(s: string): Double {
+    const trimmed = needsTrim(s) ? s.trim() : s;
+    const special = parseSpecialFloat(trimmed);
+    if (special !== null) {
+      const dst = new Double();
+      return Number.isNaN(special) ? dst.set(NaN, NaN) : dst.set(special, 0.0);
+    }
+    const fast = tryParseDoublePlain(trimmed);
+    if (fast !== null) return fast;
+    if (!isDecimalString(trimmed)) invalidNumber('Double.fromString', s);
     const dst = new Double();
-    s = s.trim();
+    s = trimmed;
     const first = s[0];
     const isPositive = first !== '-';
     if (first === '+' || first === '-') s = s.slice(1);
@@ -580,8 +1000,8 @@ export class Double {
       const inf = isPositive ? Infinity : -Infinity;
       return dst.set(inf, inf);
     }
-    const rex = /^(\d*\.?\d+)(?:[eE]([-+]?\d+))?/.exec(s);
-    if (!rex) return dst.set(NaN, NaN);
+    const rex = /^(\d*\.?\d+)(?:[eE]([-+]?\d+))?$/.exec(s);
+    if (!rex) invalidNumber('Double.fromString', trimmed);
 
     const digits = rex[1].replace('.', '');
     const exp = rex[2] !== undefined ? parseInt(rex[2], 10) : 0;
@@ -658,9 +1078,10 @@ export class Double {
     if (Number.isNaN(this.hi)) return 'NaN';
     if (!Number.isFinite(this.hi)) return this.hi > 0 ? 'Infinity' : '-Infinity';
     if (this.hi === 0.0 && this.lo === 0.0) return '0';
-    const { bn, bits } = limbsToExactBigInt(this.hi, this.lo, 0.0, 0.0);
     const d = digits !== undefined ? Math.max(1, Math.min(34, digits | 0)) : (this.lo === 0.0 ? 16 : 31);
-    return formatExactBigInt(bn, bits, d, forceScientific);
+    const fast = formatDoubleFast(this, d, forceScientific, digits !== undefined);
+    if (fast !== null) return fast;
+    return formatLimbsExact(this.hi, this.lo, 0.0, 0.0, d, forceScientific, digits !== undefined);
   }
 
   toScientific(digits?: int): string {
@@ -841,6 +1262,24 @@ export class Double {
     else if (out !== X) { out.hi = X.hi; out.lo = X.lo; }
   }
 
+  static sign(X: Double): int {
+    if (X.hi > 0.0 || (X.hi === 0.0 && X.lo > 0.0)) return 1;
+    if (X.hi < 0.0 || (X.hi === 0.0 && X.lo < 0.0)) return -1;
+    return 0;
+  }
+
+  static max(X: Double, Y: Double, out: Double): void {
+    if (Number.isNaN(X.hi) || Number.isNaN(Y.hi)) { out.set(NaN, NaN); return; }
+    const src = Double.cmp(X, Y) >= 0 ? X : Y;
+    if (out !== src) { out.hi = src.hi; out.lo = src.lo; }
+  }
+
+  static min(X: Double, Y: Double, out: Double): void {
+    if (Number.isNaN(X.hi) || Number.isNaN(Y.hi)) { out.set(NaN, NaN); return; }
+    const src = Double.cmp(X, Y) <= 0 ? X : Y;
+    if (out !== src) { out.hi = src.hi; out.lo = src.lo; }
+  }
+
   static neg(X: Double, out: Double): void {
     out.hi = -X.hi;
     out.lo = -X.lo;
@@ -884,6 +1323,12 @@ export class Double {
     out.hi = rh;
     out.lo = e - (rh - s);
   }
+
+  static exp(X: Double, out: Double): void { realExp(doubleOps, X, out); }
+  static log(X: Double, out: Double): void { realLog(doubleOps, X, out); }
+  static sin(X: Double, out: Double): void { realSin(doubleOps, X, out); }
+  static cos(X: Double, out: Double): void { realCos(doubleOps, X, out); }
+  static pow(X: Double, Y: Double, out: Double): void { realPow(doubleOps, X, Y, out); }
 
   /**
    * Fused zero-allocation 106-bit complex Mandelbrot step:
@@ -949,7 +1394,10 @@ export class Double {
   static get One(): Double { return _D_ONE; }
   static get Pi(): Double { return _D_PI; }
   static get E(): Double { return _D_E; }
-  static get Log2(): Double { return _D_LOG2; }
+  static get Log2(): Double {
+    if (_D_LOG2 === undefined) _D_LOG2 = Object.freeze(Double.fromString(LN2_DECIMAL));
+    return _D_LOG2;
+  }
 
   /* Instance wrappers (in-place; kernels snapshot inputs before writing `this`) */
 
@@ -974,10 +1422,18 @@ export class Double {
   ge(other: Double): boolean { return this.cmp(other) >= 0; }
   le(other: Double): boolean { return this.cmp(other) <= 0; }
   abs(): this { Double.abs(this, this); return this; }
+  sign(): int { return Double.sign(this); }
+  max(y: Double): this { Double.max(this, y, this); return this; }
+  min(y: Double): this { Double.min(this, y, this); return this; }
   neg(): this { Double.neg(this, this); return this; }
   inv(): this { Double.inv(this, this); return this; }
   sqr(): this { Double.sqr(this, this); return this; }
   sqrt(): this { Double.sqrt(this, this); return this; }
+  exp(): this { Double.exp(this, this); return this; }
+  log(): this { Double.log(this, this); return this; }
+  sin(): this { Double.sin(this, this); return this; }
+  cos(): this { Double.cos(this, this); return this; }
+  pow(y: Double): this { Double.pow(this, y, this); return this; }
 }
 
 /** Frozen zero-allocation singleton Double constants. */
@@ -985,13 +1441,16 @@ const _D_ZERO = Object.freeze(new Double(0.0, 0.0));
 const _D_ONE = Object.freeze(new Double(1.0, 0.0));
 const _D_PI = Object.freeze(new Double(3.141592653589793, 1.2246467991473532e-16));
 const _D_E = Object.freeze(new Double(2.718281828459045, 1.4456468917292502e-16));
-const _D_LOG2 = Object.freeze(new Double(LOG2_HI, LOG2_LO));
+let _D_LOG2: Double | undefined;
 
 /** Preallocated scratch Doubles for `inv` and string parsing. */
 const _invTmp = new Double();
 const _powBase = new Double();
 const _powAcc = new Double();
 const _strTmp = new Double();
+const _ddInvA = new Double();
+const _ddInvB = new Double();
+const _ddInvC = new Double();
 
 /** Write `10^n` into `out` using mul/sqr/div only. */
 function setDoublePow10(out: Double, n: int): void {
@@ -1095,6 +1554,11 @@ function tdMul1(a0: float, a1: float, a2: float, b: float, out: Triple): Triple 
   return tdRenorm4(p0, s1, s2, e2, out);
 }
 
+/** Triple * Double-length `(b0, b1)` skipping a zero third limb. */
+function tdMul2(a0: float, a1: float, a2: float, b0: float, b1: float, out: Triple): Triple {
+  return tdMul(a0, a1, a2, b0, b1, 0.0, out);
+}
+
 export class Triple {
   /** Safe decimal digit budget for Mandelbrot reference orbits (159 bits ~ 47.8 digits, >= 22 guard bits). */
   static get MAX_ORBIT_DIGITS(): int { return 41; }
@@ -1134,7 +1598,10 @@ export class Triple {
   static get One(): Triple { return _T_ONE; }
   static get Pi(): Triple { return _T_PI; }
   static get E(): Triple { return _T_E; }
-  static get Log2(): Triple { return _T_LOG2; }
+  static get Log2(): Triple {
+    if (_T_LOG2 === undefined) _T_LOG2 = Object.freeze(Triple.fromString(LN2_DECIMAL));
+    return _T_LOG2;
+  }
 
   /* Static factories & conversions (return a new value) */
 
@@ -1187,6 +1654,11 @@ export class Triple {
 
   /** Write `from(v)` into `out` (internal zero-alloc helper). */
   static fromInto(v: any, out: Triple): Triple {
+    if (typeof v === 'number') return out.set(v, 0.0, 0.0);
+    if (typeof v === 'string') {
+      const parsed = Triple.fromString(v);
+      return out.copy(parsed);
+    }
     if (typeof v === 'bigint') return Triple.fromBigIntFixed(v, 0, out);
     if (v instanceof Quad) return Triple.fromParts(v.x0, v.x1, v.x2, out);
     if (v instanceof Triple) return out.copy(v);
@@ -1194,11 +1666,6 @@ export class Triple {
     if (v instanceof Single) return out.set(v.x, 0.0, 0.0);
     if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
       return Triple.fromBigIntFixed(v.bn, v.bits, out);
-    }
-    if (typeof v === 'number') return out.set(v, 0.0, 0.0);
-    if (typeof v === 'string') {
-      const parsed = Triple.fromString(v);
-      return out.copy(parsed);
     }
     if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
       return Triple.fromParts(v.hi, v.lo, 0.0, out);
@@ -1212,11 +1679,24 @@ export class Triple {
 
   /** Parse decimal / scientific string into exact 159-bit Triple (up to ~47.8 digits). */
   static fromString(str: string): Triple {
+    const trimmed = needsTrim(str) ? str.trim() : str;
+    const special = parseSpecialFloat(trimmed);
+    if (special !== null) {
+      const dst = new Triple();
+      return Number.isNaN(special) ? dst.set(NaN, NaN, NaN) : dst.set(special, 0.0, 0.0);
+    }
+    const fast = tryParseTriplePlain(trimmed);
+    if (fast !== null) return fast;
+    if (!isDecimalString(trimmed)) invalidNumber('Triple.fromString', str);
     const dst = new Triple();
     const parsed = parseDecimalToBigIntFixed(str, 58);
     if (parsed.kind === 1) return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0);
     if (parsed.kind === 2) return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0);
-    if (parsed.kind === 3) return dst.set(NaN, NaN, NaN);
+    if (parsed.kind === 3) {
+      const special = parseSpecialFloat(str);
+      if (special !== null) return dst.set(special, special === special ? 0.0 : NaN, 0.0);
+      invalidNumber('Triple.fromString', str);
+    }
     Triple.fromBigIntFixed(parsed.bn, parsed.bits, dst);
     return dst;
   }
@@ -1272,11 +1752,12 @@ export class Triple {
     if (Number.isNaN(this.x0)) return 'NaN';
     if (!Number.isFinite(this.x0)) return this.x0 > 0 ? 'Infinity' : '-Infinity';
     if (this.x0 === 0.0 && this.x1 === 0.0 && this.x2 === 0.0) return '0';
-    const { bn, bits } = limbsToExactBigInt(this.x0, this.x1, this.x2, 0.0);
     const d = digits !== undefined
       ? Math.max(1, Math.min(48, digits | 0))
       : (this.x1 === 0.0 && this.x2 === 0.0 ? 16 : 47);
-    return formatExactBigInt(bn, bits, d, forceScientific);
+    const fast = formatTripleFast(this, d, forceScientific, digits !== undefined);
+    if (fast !== null) return fast;
+    return formatLimbsExact(this.x0, this.x1, this.x2, 0.0, d, forceScientific, digits !== undefined);
   }
 
   toScientific(digits?: int): string { return this.privateFormat(digits, true); }
@@ -1302,6 +1783,26 @@ export class Triple {
     else if (out !== X) { out.copy(X); }
   }
 
+  static sign(X: Triple): int {
+    if (X.x0 > 0.0) return 1;
+    if (X.x0 < 0.0) return -1;
+    if (X.x1 > 0.0 || (X.x1 === 0.0 && X.x2 > 0.0)) return 1;
+    if (X.x1 < 0.0 || (X.x1 === 0.0 && X.x2 < 0.0)) return -1;
+    return 0;
+  }
+
+  static max(X: Triple, Y: Triple, out: Triple): void {
+    if (Number.isNaN(X.x0) || Number.isNaN(Y.x0)) { out.set(NaN, NaN, NaN); return; }
+    const src = Triple.cmp(X, Y) >= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
+  static min(X: Triple, Y: Triple, out: Triple): void {
+    if (Number.isNaN(X.x0) || Number.isNaN(Y.x0)) { out.set(NaN, NaN, NaN); return; }
+    const src = Triple.cmp(X, Y) <= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
   static neg(X: Triple, out: Triple): void {
     out.x0 = -X.x0; out.x1 = -X.x1; out.x2 = -X.x2;
   }
@@ -1320,20 +1821,28 @@ export class Triple {
 
   static div(X: Triple, Y: Triple, out: Triple): void {
     const b0 = Y.x0, b1 = Y.x1, b2 = Y.x2;
-    const q0 = X.x0 / b0;
-    tdMul1(b0, b1, b2, q0, _tt1);
-    tdAdd(X.x0, X.x1, X.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
-
-    const q1 = _tt2.x0 / b0;
-    tdMul1(b0, b1, b2, q1, _tt1);
-    tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
-
-    const q2 = _tt2.x0 / b0;
-    tdMul1(b0, b1, b2, q2, _tt1);
-    tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
-
-    const q3 = _tt2.x0 / b0;
-    tdRenorm4(q0, q1, q2, q3, out);
+    const a0 = X.x0, a1 = X.x1, a2 = X.x2;
+    if (b0 === 0.0 || !Number.isFinite(a0) || !Number.isFinite(b0)) {
+      const q0 = a0 / b0;
+      tdMul1(b0, b1, b2, q0, _tt1);
+      tdAdd(a0, a1, a2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+      const q1 = _tt2.x0 / b0;
+      tdMul1(b0, b1, b2, q1, _tt1);
+      tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+      const q2 = _tt2.x0 / b0;
+      tdMul1(b0, b1, b2, q2, _tt1);
+      tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+      const q3 = _tt2.x0 / b0;
+      tdRenorm4(q0, q1, q2, q3, out);
+      return;
+    }
+    _ddInvA.hi = b0; _ddInvA.lo = b1;
+    Double.inv(_ddInvA, _ddInvB);
+    const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
+    tdMul2(b0, b1, b2, r0, r1, _tt1);
+    const e0 = (1.0 - _tt1.x0) - _tt1.x1 - _tt1.x2;
+    tdRenorm4(r0, r1, r0 * e0, 0.0, _tt2);
+    tdMul(a0, a1, a2, _tt2.x0, _tt2.x1, _tt2.x2, out);
   }
 
   static addNumber(X: Triple, f: float, out: Triple): void {
@@ -1375,6 +1884,12 @@ export class Triple {
       out.x0 *= 0.5; out.x1 *= 0.5; out.x2 *= 0.5;
     }
   }
+
+  static exp(X: Triple, out: Triple): void { realExp(tripleOps, X, out); }
+  static log(X: Triple, out: Triple): void { realLog(tripleOps, X, out); }
+  static sin(X: Triple, out: Triple): void { realSin(tripleOps, X, out); }
+  static cos(X: Triple, out: Triple): void { realCos(tripleOps, X, out); }
+  static pow(X: Triple, Y: Triple, out: Triple): void { realPow(tripleOps, X, Y, out); }
 
   /**
    * Fused zero-allocation register-only 159-bit Mandelbrot step:
@@ -1499,10 +2014,18 @@ export class Triple {
   mulNumber(f: float): this { Triple.mulNumber(this, f, this); return this; }
   divNumber(f: float): this { Triple.divNumber(this, f, this); return this; }
   abs(): this { Triple.abs(this, this); return this; }
+  sign(): int { return Triple.sign(this); }
+  max(y: Triple): this { Triple.max(this, y, this); return this; }
+  min(y: Triple): this { Triple.min(this, y, this); return this; }
   neg(): this { Triple.neg(this, this); return this; }
   inv(): this { Triple.inv(this, this); return this; }
   sqr(): this { Triple.sqr(this, this); return this; }
   sqrt(): this { Triple.sqrt(this, this); return this; }
+  exp(): this { Triple.exp(this, this); return this; }
+  log(): this { Triple.log(this, this); return this; }
+  sin(): this { Triple.sin(this, this); return this; }
+  cos(): this { Triple.cos(this, this); return this; }
+  pow(y: Triple): this { Triple.pow(this, y, this); return this; }
   cmp(y: Triple): int { return Triple.cmp(this, y); }
   eq(y: Triple): boolean { return Triple.eq(this, y); }
   ne(y: Triple): boolean { return Triple.ne(this, y); }
@@ -1516,7 +2039,7 @@ const _T_ZERO = Object.freeze(new Triple(0.0, 0.0, 0.0));
 const _T_ONE = Object.freeze(new Triple(1.0, 0.0, 0.0));
 const _T_PI = Object.freeze(new Triple(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33));
 const _T_E = Object.freeze(new Triple(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33));
-const _T_LOG2 = Object.freeze(new Triple(LOG2_HI, LOG2_LO, 5.707708438416212e-34));
+let _T_LOG2: Triple | undefined;
 
 const _tt1 = new Triple();
 const _tt2 = new Triple();
@@ -1656,6 +2179,11 @@ function qdMul1(a0: float, a1: float, a2: float, a3: float, b: float, out: Quad)
   return qdRenorm5(p0, s1, s2, s3, 0.0, out);
 }
 
+/** Quad * Double-length `(b0, b1)` skipping zero tail limbs. */
+function qdMul2(a0: float, a1: float, a2: float, a3: float, b0: float, b1: float, out: Quad): Quad {
+  return qdMul(a0, a1, a2, a3, b0, b1, 0.0, 0.0, out);
+}
+
 export class Quad {
   /** Safe decimal digit budget for Mandelbrot reference orbits (212 bits ~ 63.8 digits, >= 24 guard bits). */
   static get MAX_ORBIT_DIGITS(): int { return 56; }
@@ -1699,7 +2227,10 @@ export class Quad {
   static get One(): Quad { return _Q_ONE; }
   static get Pi(): Quad { return _Q_PI; }
   static get E(): Quad { return _Q_E; }
-  static get Log2(): Quad { return _Q_LOG2; }
+  static get Log2(): Quad {
+    if (_Q_LOG2 === undefined) _Q_LOG2 = Object.freeze(Quad.fromString(LN2_DECIMAL));
+    return _Q_LOG2;
+  }
 
   /* Static factories & conversions (return a new value) */
 
@@ -1757,6 +2288,11 @@ export class Quad {
 
   /** Write `from(v)` into `out` (internal zero-alloc helper). */
   static fromInto(v: any, out: Quad): Quad {
+    if (typeof v === 'number') return out.set(v, 0.0, 0.0, 0.0);
+    if (typeof v === 'string') {
+      const parsed = Quad.fromString(v);
+      return out.copy(parsed);
+    }
     if (typeof v === 'bigint') return Quad.fromBigIntFixed(v, 0, out);
     if (v instanceof Quad) return out.copy(v);
     if (v instanceof Triple) return Quad.fromTriple(v, out);
@@ -1764,11 +2300,6 @@ export class Quad {
     if (v instanceof Single) return out.set(v.x, 0.0, 0.0, 0.0);
     if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
       return Quad.fromBigIntFixed(v.bn, v.bits, out);
-    }
-    if (typeof v === 'number') return out.set(v, 0.0, 0.0, 0.0);
-    if (typeof v === 'string') {
-      const parsed = Quad.fromString(v);
-      return out.copy(parsed);
     }
     if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
       return Quad.fromParts(v.hi, v.lo, 0.0, 0.0, out);
@@ -1782,11 +2313,24 @@ export class Quad {
 
   /** Parse decimal / scientific string into exact 212-bit Quad (up to ~63.8 digits). */
   static fromString(str: string): Quad {
+    const trimmed = needsTrim(str) ? str.trim() : str;
+    const special = parseSpecialFloat(trimmed);
+    if (special !== null) {
+      const dst = new Quad();
+      return Number.isNaN(special) ? dst.set(NaN, NaN, NaN, NaN) : dst.set(special, 0.0, 0.0, 0.0);
+    }
+    const fast = tryParseQuadPlain(trimmed);
+    if (fast !== null) return fast;
+    if (!isDecimalString(trimmed)) invalidNumber('Quad.fromString', str);
     const dst = new Quad();
     const parsed = parseDecimalToBigIntFixed(str, 74);
     if (parsed.kind === 1) return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0, 0.0);
     if (parsed.kind === 2) return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0);
-    if (parsed.kind === 3) return dst.set(NaN, NaN, NaN, NaN);
+    if (parsed.kind === 3) {
+      const special = parseSpecialFloat(str);
+      if (special !== null) return dst.set(special, special === special ? 0.0 : NaN, 0.0, 0.0);
+      invalidNumber('Quad.fromString', str);
+    }
     Quad.fromBigIntFixed(parsed.bn, parsed.bits, dst);
     return dst;
   }
@@ -1842,11 +2386,12 @@ export class Quad {
     if (Number.isNaN(this.x0)) return 'NaN';
     if (!Number.isFinite(this.x0)) return this.x0 > 0 ? 'Infinity' : '-Infinity';
     if (this.x0 === 0.0 && this.x1 === 0.0 && this.x2 === 0.0 && this.x3 === 0.0) return '0';
-    const { bn, bits } = limbsToExactBigInt(this.x0, this.x1, this.x2, this.x3);
     const d = digits !== undefined
       ? Math.max(1, Math.min(64, digits | 0))
       : (this.x1 === 0.0 && this.x2 === 0.0 && this.x3 === 0.0 ? 16 : 63);
-    return formatExactBigInt(bn, bits, d, forceScientific);
+    const fast = formatQuadFast(this, d, forceScientific, digits !== undefined);
+    if (fast !== null) return fast;
+    return formatLimbsExact(this.x0, this.x1, this.x2, this.x3, d, forceScientific, digits !== undefined);
   }
 
   toScientific(digits?: int): string { return this.privateFormat(digits, true); }
@@ -1872,6 +2417,30 @@ export class Quad {
     else if (out !== X) { out.copy(X); }
   }
 
+  static sign(X: Quad): int {
+    if (X.x0 > 0.0) return 1;
+    if (X.x0 < 0.0) return -1;
+    if (X.x1 > 0.0) return 1;
+    if (X.x1 < 0.0) return -1;
+    if (X.x2 > 0.0) return 1;
+    if (X.x2 < 0.0) return -1;
+    if (X.x3 > 0.0) return 1;
+    if (X.x3 < 0.0) return -1;
+    return 0;
+  }
+
+  static max(X: Quad, Y: Quad, out: Quad): void {
+    if (Number.isNaN(X.x0) || Number.isNaN(Y.x0)) { out.set(NaN, NaN, NaN, NaN); return; }
+    const src = Quad.cmp(X, Y) >= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
+  static min(X: Quad, Y: Quad, out: Quad): void {
+    if (Number.isNaN(X.x0) || Number.isNaN(Y.x0)) { out.set(NaN, NaN, NaN, NaN); return; }
+    const src = Quad.cmp(X, Y) <= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
   static neg(X: Quad, out: Quad): void {
     out.x0 = -X.x0; out.x1 = -X.x1; out.x2 = -X.x2; out.x3 = -X.x3;
   }
@@ -1890,24 +2459,41 @@ export class Quad {
 
   static div(X: Quad, Y: Quad, out: Quad): void {
     const b0 = Y.x0, b1 = Y.x1, b2 = Y.x2, b3 = Y.x3;
-    const q0 = X.x0 / b0;
-    qdMul1(b0, b1, b2, b3, q0, _qt1);
-    qdAdd(X.x0, X.x1, X.x2, X.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
-
-    const q1 = _qt2.x0 / b0;
-    qdMul1(b0, b1, b2, b3, q1, _qt1);
-    qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
-
-    const q2 = _qt2.x0 / b0;
-    qdMul1(b0, b1, b2, b3, q2, _qt1);
-    qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
-
-    const q3 = _qt2.x0 / b0;
-    qdMul1(b0, b1, b2, b3, q3, _qt1);
-    qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
-
-    const q4 = _qt2.x0 / b0;
-    qdRenorm5(q0, q1, q2, q3, q4, out);
+    const a0 = X.x0, a1 = X.x1, a2 = X.x2, a3 = X.x3;
+    if (b0 === 0.0 || !Number.isFinite(a0) || !Number.isFinite(b0)) {
+      const q0 = a0 / b0;
+      qdMul1(b0, b1, b2, b3, q0, _qt1);
+      qdAdd(a0, a1, a2, a3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+      const q1 = _qt2.x0 / b0;
+      qdMul1(b0, b1, b2, b3, q1, _qt1);
+      qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+      const q2 = _qt2.x0 / b0;
+      qdMul1(b0, b1, b2, b3, q2, _qt1);
+      qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+      const q3 = _qt2.x0 / b0;
+      qdMul1(b0, b1, b2, b3, q3, _qt1);
+      qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+      const q4 = _qt2.x0 / b0;
+      qdRenorm5(q0, q1, q2, q3, q4, out);
+      return;
+    }
+    _ddInvA.hi = b0; _ddInvA.lo = b1;
+    Double.inv(_ddInvA, _ddInvB);
+    const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
+    qdMul2(b0, b1, b2, b3, r0, r1, _qt1);
+    const d0 = 1.0 - _qt1.x0;
+    const ny1 = -_qt1.x1;
+    const s1 = d0 + ny1;
+    const b1s = s1 - d0;
+    const e1 = (ny1 - b1s) + (d0 - (s1 - b1s));
+    const ny2 = -_qt1.x2;
+    const s2 = s1 + ny2;
+    const b2s = s2 - s1;
+    const e2 = (ny2 - b2s) + (s1 - (s2 - b2s)) + e1 - _qt1.x3;
+    _ddInvA.hi = s2; _ddInvA.lo = e2;
+    Double.mul(_ddInvB, _ddInvA, _ddInvC);
+    qdRenorm5(r0, r1, _ddInvC.hi, _ddInvC.lo, 0.0, _qt2);
+    qdMul(a0, a1, a2, a3, _qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, out);
   }
 
   static addNumber(X: Quad, f: float, out: Quad): void {
@@ -1949,6 +2535,12 @@ export class Quad {
       out.x0 *= 0.5; out.x1 *= 0.5; out.x2 *= 0.5; out.x3 *= 0.5;
     }
   }
+
+  static exp(X: Quad, out: Quad): void { realExp(quadOps, X, out); }
+  static log(X: Quad, out: Quad): void { realLog(quadOps, X, out); }
+  static sin(X: Quad, out: Quad): void { realSin(quadOps, X, out); }
+  static cos(X: Quad, out: Quad): void { realCos(quadOps, X, out); }
+  static pow(X: Quad, Y: Quad, out: Quad): void { realPow(quadOps, X, Y, out); }
 
   /**
    * Fused zero-allocation 212-bit Mandelbrot step `(zx, zy) = (zx + i*zy)^2 + (cx + i*cy)`.
@@ -1996,10 +2588,18 @@ export class Quad {
   mulNumber(f: float): this { Quad.mulNumber(this, f, this); return this; }
   divNumber(f: float): this { Quad.divNumber(this, f, this); return this; }
   abs(): this { Quad.abs(this, this); return this; }
+  sign(): int { return Quad.sign(this); }
+  max(y: Quad): this { Quad.max(this, y, this); return this; }
+  min(y: Quad): this { Quad.min(this, y, this); return this; }
   neg(): this { Quad.neg(this, this); return this; }
   inv(): this { Quad.inv(this, this); return this; }
   sqr(): this { Quad.sqr(this, this); return this; }
   sqrt(): this { Quad.sqrt(this, this); return this; }
+  exp(): this { Quad.exp(this, this); return this; }
+  log(): this { Quad.log(this, this); return this; }
+  sin(): this { Quad.sin(this, this); return this; }
+  cos(): this { Quad.cos(this, this); return this; }
+  pow(y: Quad): this { Quad.pow(this, y, this); return this; }
   cmp(y: Quad): int { return Quad.cmp(this, y); }
   eq(y: Quad): boolean { return Quad.eq(this, y); }
   ne(y: Quad): boolean { return Quad.ne(this, y); }
@@ -2013,7 +2613,7 @@ const _Q_ZERO = Object.freeze(new Quad(0.0, 0.0, 0.0, 0.0));
 const _Q_ONE = Object.freeze(new Quad(1.0, 0.0, 0.0, 0.0));
 const _Q_PI = Object.freeze(new Quad(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33, 1.1124542208633655e-49));
 const _Q_E = Object.freeze(new Quad(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33, 1.5156301598412191e-49));
-const _Q_LOG2 = Object.freeze(new Quad(LOG2_HI, LOG2_LO, 5.707708438416212e-34, -3.5824322106018114e-50));
+let _Q_LOG2: Quad | undefined;
 
 const _qt1 = new Quad();
 const _qt2 = new Quad();
@@ -2021,5 +2621,184 @@ const _qt3 = new Quad();
 const _qt4 = new Quad();
 const _qSqrtA = new Quad();
 const _qSqrtT = new Quad();
+
+function storeTriple(dst0: Float64Array, dst1: Float64Array, dst2: Float64Array, i: int, X: Triple): void {
+  dst0[i] = X.x0; dst1[i] = X.x1; dst2[i] = X.x2;
+}
+
+function storeQuad(dst0: Float64Array, dst1: Float64Array, dst2: Float64Array, dst3: Float64Array, i: int, X: Quad): void {
+  dst0[i] = X.x0; dst1[i] = X.x1; dst2[i] = X.x2; dst3[i] = X.x3;
+}
+
+function initPow10Tables(): void {
+  _p10D = new Double();
+  _fmtD = new Double();
+  _fmtT = new Triple();
+  _fmtQ = new Quad();
+  _powT = new Triple();
+  _powQ = new Quad();
+
+  const dTmp = new Double(1.0, 0.0);
+  const dBase = new Double(10.0, 0.0);
+  const dOne = new Double(1.0, 0.0);
+  const dInv = new Double();
+  P10_HI[308] = 1.0; P10_LO[308] = 0.0;
+  for (let e = 1; e <= 308; e++) {
+    Double.mul(dTmp, dBase, dTmp);
+    P10_HI[308 + e] = dTmp.hi; P10_LO[308 + e] = dTmp.lo;
+    Double.div(dOne, dTmp, dInv);
+    P10_HI[308 - e] = dInv.hi; P10_LO[308 - e] = dInv.lo;
+  }
+
+  const tTmp = new Triple(1.0, 0.0, 0.0);
+  const tBase = new Triple(10.0, 0.0, 0.0);
+  const tOne = new Triple(1.0, 0.0, 0.0);
+  const tInv = new Triple();
+  storeTriple(T10S_0, T10S_1, T10S_2, 0, tTmp);
+  storeTriple(T10SI_0, T10SI_1, T10SI_2, 0, tTmp);
+  for (let e = 1; e <= 15; e++) {
+    Triple.mul(tTmp, tBase, tTmp);
+    storeTriple(T10S_0, T10S_1, T10S_2, e, tTmp);
+    Triple.div(tOne, tTmp, tInv);
+    storeTriple(T10SI_0, T10SI_1, T10SI_2, e, tInv);
+  }
+  const tBlock = new Triple();
+  tBlock.x0 = T10S_0[15]; tBlock.x1 = T10S_1[15]; tBlock.x2 = T10S_2[15];
+  Triple.mul(tBlock, tBase, tBlock); // 10^16
+  const tPow = new Triple(1.0, 0.0, 0.0);
+  storeTriple(T10B_0, T10B_1, T10B_2, 19, tPow);
+  for (let k = 1; k <= 19; k++) {
+    Triple.mul(tPow, tBlock, tPow);
+    storeTriple(T10B_0, T10B_1, T10B_2, 19 + k, tPow);
+    Triple.div(tOne, tPow, tInv);
+    storeTriple(T10B_0, T10B_1, T10B_2, 19 - k, tInv);
+  }
+
+  const qTmp = new Quad(1.0, 0.0, 0.0, 0.0);
+  const qBase = new Quad(10.0, 0.0, 0.0, 0.0);
+  const qOne = new Quad(1.0, 0.0, 0.0, 0.0);
+  const qInv = new Quad();
+  storeQuad(Q10S_0, Q10S_1, Q10S_2, Q10S_3, 0, qTmp);
+  storeQuad(Q10SI_0, Q10SI_1, Q10SI_2, Q10SI_3, 0, qTmp);
+  for (let e = 1; e <= 15; e++) {
+    Quad.mul(qTmp, qBase, qTmp);
+    storeQuad(Q10S_0, Q10S_1, Q10S_2, Q10S_3, e, qTmp);
+    Quad.div(qOne, qTmp, qInv);
+    storeQuad(Q10SI_0, Q10SI_1, Q10SI_2, Q10SI_3, e, qInv);
+  }
+  const qBlock = new Quad();
+  qBlock.x0 = Q10S_0[15]; qBlock.x1 = Q10S_1[15]; qBlock.x2 = Q10S_2[15]; qBlock.x3 = Q10S_3[15];
+  Quad.mul(qBlock, qBase, qBlock);
+  const qPow = new Quad(1.0, 0.0, 0.0, 0.0);
+  storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19, qPow);
+  for (let k = 1; k <= 19; k++) {
+    Quad.mul(qPow, qBlock, qPow);
+    storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 + k, qPow);
+    Quad.div(qOne, qPow, qInv);
+    storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 - k, qInv);
+  }
+}
+
+initPow10Tables();
+
+function scalePow2(x: float, k: int): float {
+  if (x === 0.0 || k === 0 || !Number.isFinite(x)) return x;
+  let v = x;
+  let e = k;
+  while (e > 1000) { v *= 2 ** 1000; e -= 1000; }
+  while (e < -1000) { v *= 2 ** -1000; e += 1000; }
+  return v * (2 ** e);
+}
+
+function asSafeIntFromNumber(n: float): int | null {
+  if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER) return null;
+  return n;
+}
+
+const doubleOps: RealOps<Double> = {
+  alloc: () => new Double(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0); },
+  toNumber: (x) => x.hi + x.lo,
+  add: Double.add, sub: Double.sub, mul: Double.mul, div: Double.div,
+  abs: Double.abs, neg: Double.neg, cmp: Double.cmp, isZero: Double.isZero,
+  isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
+  isFinite: (x) => Number.isFinite(x.hi),
+  isNaN: (x) => Number.isNaN(x.hi),
+  mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
+  log2: () => Double.Log2,
+  pi: () => Double.Pi,
+  one: () => Double.One,
+  precisionBits: () => 106,
+  setNaN: (out) => { out.set(NaN, NaN); },
+  setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
+  roundToInt: (x) => Math.round(x.hi + x.lo),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
+    if (n === null) return null;
+    return Double.cmp(x, Double.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
+
+const tripleOps: RealOps<Triple> = {
+  alloc: () => new Triple(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
+  toNumber: (x) => x.x0,
+  add: Triple.add, sub: Triple.sub, mul: Triple.mul, div: Triple.div,
+  abs: Triple.abs, neg: Triple.neg, cmp: Triple.cmp, isZero: Triple.isZero,
+  isNeg: (x) => x.x0 < 0.0,
+  isFinite: (x) => Number.isFinite(x.x0),
+  isNaN: (x) => Number.isNaN(x.x0),
+  mulPow2: (a, k, out) => {
+    out.x0 = scalePow2(a.x0, k); out.x1 = scalePow2(a.x1, k); out.x2 = scalePow2(a.x2, k);
+  },
+  log2: () => Triple.Log2,
+  pi: () => Triple.Pi,
+  one: () => Triple.One,
+  precisionBits: () => 159,
+  setNaN: (out) => { out.set(NaN, NaN, NaN); },
+  setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
+  roundToInt: (x) => Math.round(x.x0),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.x0));
+    if (n === null) return null;
+    return Triple.cmp(x, Triple.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
+
+const quadOps: RealOps<Quad> = {
+  alloc: () => new Quad(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0, 0.0, 0.0); },
+  toNumber: (x) => x.x0,
+  add: Quad.add, sub: Quad.sub, mul: Quad.mul, div: Quad.div,
+  abs: Quad.abs, neg: Quad.neg, cmp: Quad.cmp, isZero: Quad.isZero,
+  isNeg: (x) => x.x0 < 0.0,
+  isFinite: (x) => Number.isFinite(x.x0),
+  isNaN: (x) => Number.isNaN(x.x0),
+  mulPow2: (a, k, out) => {
+    out.x0 = scalePow2(a.x0, k); out.x1 = scalePow2(a.x1, k);
+    out.x2 = scalePow2(a.x2, k); out.x3 = scalePow2(a.x3, k);
+  },
+  log2: () => Quad.Log2,
+  pi: () => Quad.Pi,
+  one: () => Quad.One,
+  precisionBits: () => 212,
+  setNaN: (out) => { out.set(NaN, NaN, NaN, NaN); },
+  setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0); },
+  roundToInt: (x) => Math.round(x.x0),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.x0));
+    if (n === null) return null;
+    return Quad.cmp(x, Quad.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
 
 export default Double;

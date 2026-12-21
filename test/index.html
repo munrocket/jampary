@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jampary tests</title>
+  <link rel="icon" href="data:;base64,iVBORwOKGO=" />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: 'Open Sans', sans-serif;
+      background: #fff;
+      color: #111;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+    .test-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 13px;
+      margin: 0;
+      padding: 12px 16px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .test-nav a {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 5px;
+      text-decoration: none;
+      color: #1f2937;
+      background: #f3f4f6;
+      border: 1px solid #e5e7eb;
+      line-height: 1.35;
+    }
+    .test-nav a:hover { background: #e5e7eb; color: #111; }
+    .test-nav a[aria-current="page"] {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+      font-weight: 600;
+    }
+    #frames {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+    #frames iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+      display: none;
+    }
+    #frames iframe.active {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <nav class="test-nav" aria-label="Test pages">
+    <a href="./pi.html" data-page="pi.html">Pi</a>
+    <a href="./pi-infinity.html" data-page="pi-infinity.html">Pi infinity</a>
+    <a href="./mandelbrot.html" data-page="mandelbrot.html">Mandelbrot</a>
+    <a href="./benchmark.html" data-page="benchmark.html">Ops benchmark</a>
+    <a href="./unit.html" data-page="unit.html">Unit tests</a>
+  </nav>
+  <div id="frames"></div>
+  <script>
+    (function () {
+      var frames = document.getElementById('frames');
+      var links = document.querySelectorAll('.test-nav a');
+      var cache = {};
+
+      function setCurrent(file) {
+        for (var i = 0; i < links.length; i++) {
+          if (links[i].getAttribute('data-page') === file) {
+            links[i].setAttribute('aria-current', 'page');
+          } else {
+            links[i].removeAttribute('aria-current');
+          }
+        }
+      }
+
+      function openPage(file) {
+        var frame = cache[file];
+        if (!frame) {
+          frame = document.createElement('iframe');
+          frame.title = 'Test page';
+          frame.src = './' + file;
+          frames.appendChild(frame);
+          cache[file] = frame;
+        }
+        var all = frames.querySelectorAll('iframe');
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] === frame) all[i].classList.add('active');
+          else all[i].classList.remove('active');
+        }
+        setCurrent(file);
+      }
+
+      for (var i = 0; i < links.length; i++) {
+        links[i].addEventListener('click', function (ev) {
+          ev.preventDefault();
+          openPage(this.getAttribute('data-page'));
+        });
+      }
+
+      openPage('pi.html');
+    })();
+  </script>
+</body>
+</html>

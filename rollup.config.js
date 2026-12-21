@@ -10,8 +10,9 @@ const tsconfig = {
     "removeComments": true,
     "preserveConstEnums": true,
     "outDir": "./dist",
+    "declarationDir": "./dist",
     "sourceMap": false,
-    "declaration": false,
+    "declaration": true,
     "lib": ["es2018", "esnext.bigint"]
   },
   "include": ["src/**/*.ts"],
@@ -19,7 +20,7 @@ const tsconfig = {
 }
 
 function tsPlugin() {
-  return typescript({ tsconfigOverride: tsconfig });
+  return typescript({ tsconfigOverride: tsconfig, useTsconfigDeclarationDir: true });
 }
 
 export default [
@@ -28,20 +29,6 @@ export default [
     output: [
       { file: pkg.main, name: 'Jampary', format: 'iife', exports: 'named' },
       { file: pkg.module, name: 'Jampary', format: 'esm', exports: 'named' },
-    ],
-    plugins: [ tsPlugin() ]
-  },
-  {
-    input: 'src/fixed.ts',
-    output: [
-      { file: 'dist/fixed-point.js', name: 'FixedPoint', format: 'iife', exports: 'named' },
-    ],
-    plugins: [ tsPlugin() ]
-  },
-  {
-    input: 'src/float.ts',
-    output: [
-      { file: 'dist/floating-point.js', name: 'Floating', format: 'iife', exports: 'named' },
     ],
     plugins: [ tsPlugin() ]
   }

@@ -47,32 +47,133 @@
       width: 100%;
       height: 360px;
     }
+    .digits-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin: 0 0 12px;
+      font-size: 13px;
+    }
+    .digits-bar button {
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      cursor: pointer;
+    }
+    .digits-bar button.active {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+    }
+    .digits-bar button.btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #1d4ed8;
+      margin-left: 8px;
+      padding: 4px 12px;
+    }
+    .digits-bar button.btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    .digits-bar button.btn-primary:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
     #bench-results {
       display: none;
+      overflow-x: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #fff;
+    }
+    #bench-results table {
+      width: 100%;
+      border-collapse: collapse;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       line-height: 1.45;
-      padding: 14px 16px;
+    }
+    #bench-results th,
+    #bench-results td {
+      padding: 6px 8px;
+      text-align: right;
+      white-space: nowrap;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    #bench-results th:first-child,
+    #bench-results td:first-child {
+      text-align: left;
+    }
+    #bench-results thead th {
       background: #f8fafc;
-      border: 1px solid #e5e7eb;
-      border-radius: 6px;
-      overflow-x: auto;
+      font-weight: 600;
+    }
+    #bench-results td.ops-geomean,
+    #bench-results th.ops-geomean {
+      background: #fef3c7;
+      color: #92400e;
+      font-weight: 700;
+    }
+    #bench-results td.conv-geomean,
+    #bench-results th.conv-geomean {
+      background: #dbeafe;
+      color: #1e40af;
+      font-weight: 700;
+    }
+    #bench-results td.fail {
+      color: #b91c1c;
+      font-weight: 700;
+    }
+    #bench-results .bench-foot {
+      padding: 8px 10px 10px;
+      font-size: 12px;
+      color: #4b5563;
+    }
+    .chart-card.ops-geomean {
+      border-color: #f59e0b;
+      background: #fffbeb;
+    }
+    .chart-card.conv-geomean {
+      border-color: #3b82f6;
+      background: #eff6ff;
     }
   </style>
 </head>
 <body>
   <script src="./nav.js"></script>
   <h1 id="title">Loading libraries...</h1>
-  <div class="bench-note">
-    Measuring <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, and <code>string &rarr; arb</code>
-    at 63 decimal digits (210 binary bits) over 64 deterministic 63-digit operands (<code>ns/op</code>, lower is faster).<br>
-    Notes: <code>DoubleJs</code> is fixed 106-bit (~31 digits); <code>BigFloat32</code> has no division (<code>n/a</code>);
-    <code>NaviaryBigDecimal</code> has no string parser (<code>n/a</code>); WASM libraries execute native batch loops inside WebAssembly.
+  <div class="digits-bar" id="digits-bar">
+    <span>Digits</span>
+    <button id="run" type="button" class="btn-primary" disabled>Run</button>
+  </div>
+  <div class="bench-note" id="bench-note">
+    Measuring <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>string &rarr; arb</code>, <code>arb &rarr; string</code>,
+    <code>sin</code>, <code>cos</code>, <code>exp</code>, and <code>log</code>
+    at the selected digits over 64 deterministic operands (<code>ns/op</code>, lower is faster).<br>
+    Notes: libraries below the selected digits show <code>-</code>; a missing native API also shows <code>-</code>;
+    a result that throws, does not converge, or is non-finite shows red <code>fail</code>;
+    <code>DoubleJs</code> is fixed 106-bit (~31 digits); <code>BigFloat32</code> has no division (<code>n/a</code>);
+    <code>NaviaryBigDecimal</code> has no native string parser, so <code>string &rarr; arb</code> uses a decimal-string adapter;
+    <code>sin</code>/<code>cos</code> use the mixed operand pool; <code>exp</code> uses arguments in <code>(-1, 1)</code>; <code>log</code> is natural log on positive arguments.
+    WASM libraries execute native batch loops inside WebAssembly.
+    <code>ops geomean</code> is the geometric mean of <code>+</code> <code>-</code> <code>*</code> <code>/</code>;
+    <code>conv geomean</code> is the geometric mean of <code>string &rarr; arb</code> and <code>arb &rarr; string</code>.
   </div>
 
-  <pre id="bench-results"></pre>
+  <div id="bench-results"></div>
 
   <div class="charts-grid" id="charts-grid" style="display: none;">
+    <div class="chart-card ops-geomean">
+      <h2>Ops geomean &mdash; ns/op</h2>
+      <div id="chart-ops-geomean" class="chart-box"></div>
+    </div>
+    <div class="chart-card conv-geomean">
+      <h2>Conv geomean &mdash; ns/op</h2>
+      <div id="chart-conv-geomean" class="chart-box"></div>
+    </div>
     <div class="chart-card">
       <h2>Addition (+) &mdash; ns/op</h2>
       <div id="chart-add" class="chart-box"></div>
@@ -93,11 +194,30 @@
       <h2>String &rarr; Arb &mdash; ns/op</h2>
       <div id="chart-parse" class="chart-box"></div>
     </div>
+    <div class="chart-card">
+      <h2>Arb &rarr; String &mdash; ns/op</h2>
+      <div id="chart-format" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>sin &mdash; ns/op</h2>
+      <div id="chart-sin" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>cos &mdash; ns/op</h2>
+      <div id="chart-cos" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>exp &mdash; ns/op</h2>
+      <div id="chart-exp" class="chart-box"></div>
+    </div>
+    <div class="chart-card">
+      <h2>log &mdash; ns/op</h2>
+      <div id="chart-log" class="chart-box"></div>
+    </div>
   </div>
 
+  <script src="./grades.js"></script>
   <script src="../dist/jampary.js"></script>
-  <script src="../dist/fixed-point.js"></script>
-  <script src="../dist/floating-point.js"></script>
   <script src="https://www.gstatic.com/charts/loader.js"></script>
   <script src="https://unpkg.com/decimal.js"></script>
   <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>

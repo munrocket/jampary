@@ -1,0 +1,12 @@
+.DS_Store
+.gitmodules
+.travis.yml
+.vscode
+npm-debug.log
+reference
+test
+src
+index.html
+rollup.config.js
+search.js
+*.tgz

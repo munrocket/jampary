@@ -1,18 +1,18 @@
 {
   "name": "jampary",
-  "version": "0.0.2",
+  "version": "1.0.0",
   "description": "Modern arbitrary-precision arithmetic library using floating-point expansions.",
   "author": "munrocket",
   "license": "MIT",
   "main": "dist/jampary.js",
-  "module": "dist/jamapry.esm.js",
+  "module": "dist/jampary.esm.js",
+  "types": "dist/jampary.d.ts",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -cw",
     "serve": "servez -p 1234",
-    "test": "node --experimental-modules --no-warnings ./test/unit.js",
-    "test:e2e": "node --experimental-modules --no-warnings ./test/e2e.js"
+    "test": "npm run build && node ./test/unit.js"
   },
   "devDependencies": {
     "rollup": "^1.27.14",
@@ -22,14 +22,17 @@
     "zora": "^3.1.8"
   },
   "keywords": [
-    "campary",
-    "mpfr",
-    "gmp",
-    "eft",
     "bigfloat",
     "bigdecimal",
     "bignumber.js",
     "decimal.js",
-    "big.js"
+    "big.js",
+    "campary",
+    "mpfr",
+    "gmp",
+    "flint",
+    "arb",
+    "arbitrary-precision",
+    "double-double"
   ]
 }

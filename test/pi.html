@@ -33,6 +33,19 @@
       padding: 4px 12px;
       cursor: pointer;
     }
+    button.btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border: 1px solid #1d4ed8;
+      border-radius: 5px;
+    }
+    button.btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    button.btn-primary:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
     #status { margin: 0 0 12px; }
     #pi-output {
       white-space: pre-wrap;
@@ -74,15 +87,16 @@
   <h1 id="title">Loading libraries...</h1>
   <div class="controls">
     <label for="digits">Decimal digits</label>
-    <input id="digits" type="number" min="10" max="2000" value="100">
-    <button id="compute" type="button" disabled>Compute</button>
+    <input id="digits" type="number" min="10" max="30000" value="1000" step="100">
+    <button id="compute" type="button" class="btn-primary" disabled>Compute</button>
   </div>
-  <p id="status">Chudnovsky series, arbitrary-precision libraries only.</p>
+  <p id="status">Chudnovsky series. Libraries below the requested digit count show -.</p>
   <pre id="pi-output"></pre>
   <table id="results" hidden>
     <thead>
       <tr>
         <th>Library</th>
+        <th>Digits</th>
         <th>Time</th>
         <th>Check</th>
         <th>Prefix</th>
@@ -92,10 +106,11 @@
   </table>
   <p class="note">
     Working precision is the requested digit count plus 16 guard digits.
-    Jampary runs on the Fixed backend with instance arithmetic.
-    Native Number, Double.js, expansion backends, BigFloat32, and Mandelbrot-only WASM modules are omitted.
+    Each library has a max digit count. If the requested digits exceed that count, the row shows -.
+    Jampary uses the backend for the requested digits and instance arithmetic.
   </p>
 
+  <script src="./grades.js"></script>
   <script src="../dist/jampary.js"></script>
   <script src="https://unpkg.com/decimal.js"></script>
   <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>

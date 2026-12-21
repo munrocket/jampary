@@ -28,6 +28,18 @@
       cursor: pointer;
     }
     button:disabled { cursor: default; }
+    button.btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border: 1px solid #1d4ed8;
+      border-radius: 5px;
+    }
+    button.btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    button.btn-primary:disabled {
+      opacity: 0.55;
+    }
     #stats {
       display: flex;
       gap: 18px;
@@ -59,7 +71,9 @@
   <script src="./nav.js"></script>
   <h1>Pi infinity</h1>
   <div class="controls">
-    <button id="start" type="button">Start</button>
+    <label for="library">Library</label>
+    <select id="library"></select>
+    <button id="start" type="button" class="btn-primary">Start</button>
     <button id="stop" type="button" disabled>Stop</button>
   </div>
   <p id="stats">
@@ -71,12 +85,17 @@
   </p>
   <pre id="pi-output"></pre>
   <p class="note">
-    Jampary computes π with the Chudnovsky series and climbs its precision ladder:
-    Double, then Triple, then Quad, then Fixed.
-    Displayed digits start at 16 and rise by 8 after each step so the backend switch is visible.
+    The selected library computes π with the Chudnovsky series.
+    Jampary climbs Double, then Triple, then Quad, then Fixed.
+    Other unbounded libraries keep growing. A capped library stops at its max digits.
+    Displayed digits start at 16 and rise by 8 after each step.
   </p>
 
+  <script src="./grades.js"></script>
   <script src="../dist/jampary.js"></script>
-  <script src="./pi-infinity.js"></script>
+  <script src="https://unpkg.com/decimal.js"></script>
+  <script src="https://unpkg.com/bignumber.js/dist/bignumber.js"></script>
+  <script src="https://unpkg.com/big.js"></script>
+  <script src="./pi-infinity.js" type="module"></script>
 </body>
 </html>

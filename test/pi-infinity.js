@@ -1,139 +1,374 @@
-(function () {
-  const START_DIGITS = 16;
-  const STEP_DIGITS = 8;
-  const GUARD_DIGITS = 8;
-  const FIXED_GUARD_DIGITS = 16;
-  const C3_OVER_24 = '10939058860032000';
-  const LINEAR = 545140134;
-  const LINEAR0 = 13591409;
-  const TIER_LABEL = {
-    double: 'Double',
-    triple: 'Triple',
-    quad: 'Quad',
-    fixed: 'Fixed'
+import { BigDecimal, BigFloat } from 'https://unpkg.com/@yaffle/bigdecimal/BigDecimal.js';
+import addMath from 'https://unpkg.com/@yaffle/bigdecimal/BigDecimalMath.js';
+import { Big as BigDecimalJs, MC } from 'https://cdn.jsdelivr.net/npm/bigdecimal.js/lib/bigdecimal.mjs';
+import {
+  setDefaultPrecision as naviarySetPrecision,
+  fromBigInt as naviaryFromBigInt,
+  add as naviaryAdd,
+  subtract as naviarySub,
+  multiply as naviaryMul,
+  divide as naviaryDiv,
+  sqrt as naviarySqrt,
+  toApproximateString as naviaryToString
+} from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
+import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
+import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
+import { loadAllWasm, runWasmPi } from './wasm-loader.js';
+
+addMath(BigDecimal, 10);
+addMath(BigFloat, 2);
+
+let wasmModules = null;
+
+const START_DIGITS = 16;
+const STEP_DIGITS = 8;
+const GUARD_DIGITS = 8;
+const FIXED_GUARD_DIGITS = 16;
+const C3_OVER_24 = '10939058860032000';
+const LINEAR = 545140134;
+const LINEAR0 = 13591409;
+const TIER_LABEL = {
+  number: 'Single',
+  double: 'Double',
+  triple: 'Triple',
+  quad: 'Quad',
+  fixed: 'Fixed'
+};
+
+const grades = window.JamparyGrades;
+
+let running = false;
+let timer = 0;
+let startedAt = 0;
+let digits = START_DIGITS;
+let libraryName = 'Jampary';
+
+function now() {
+  return (typeof performance !== 'undefined') ? performance.now() : Date.now();
+}
+
+function termCount(digitCount) {
+  return Math.ceil(digitCount / 14) + 2;
+}
+
+function expandSci(s) {
+  const m = /^([+-]?)(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/.exec(s);
+  if (!m) return s;
+  const sign = m[1] === '-' ? '-' : '';
+  const raw = m[2] + (m[3] || '');
+  const pos = m[2].length + parseInt(m[4], 10);
+  if (pos <= 0) return sign + '0.' + '0'.repeat(-pos) + raw;
+  if (pos >= raw.length) return sign + raw + '0'.repeat(pos - raw.length);
+  return sign + raw.slice(0, pos) + '.' + raw.slice(pos);
+}
+
+function formatPi(text, digitCount) {
+  let s = expandSci(String(text).trim());
+  if (s[0] === '+') s = s.slice(1);
+  const dot = s.indexOf('.');
+  const intPart = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '') || '0';
+  let frac = dot === -1 ? '' : s.slice(dot + 1).replace(/[^\d].*$/, '');
+  if (frac.length < digitCount) frac += '0'.repeat(digitCount - frac.length);
+  return intPart + '.' + frac.slice(0, digitCount);
+}
+
+function chudnovsky(ops, digitCount) {
+  const terms = termCount(digitCount);
+  let sum = ops.from(0);
+  let m = ops.from(1);
+  let l = ops.from(LINEAR0);
+  let x = ops.from(1);
+  const c = ops.from(C3_OVER_24);
+  for (let k = 0; k < terms; k++) {
+    const term = ops.div(ops.mul(m, l), x);
+    sum = (k === 0) ? term : ((k & 1) ? ops.sub(sum, term) : ops.add(sum, term));
+    const kk = k + 1;
+    const num = String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1));
+    const den = String(kk * kk * kk);
+    m = ops.div(ops.mul(m, ops.from(num)), ops.from(den));
+    l = ops.add(l, ops.from(LINEAR));
+    x = ops.mul(x, c);
+  }
+  return ops.div(ops.mul(ops.from(426880), ops.sqrt(ops.from(10005))), sum);
+}
+
+function jamparyTierOps(mode, work) {
+  Jampary.setMode(mode);
+  Jampary.setPrecision(mode === 'fixed' ? Math.max(work, 57) : Math.max(work, 2));
+  return {
+    from(v) { return Jampary.from(String(v)); },
+    add(a, b) { return Jampary.clone(a).add(b); },
+    sub(a, b) { return Jampary.clone(a).sub(b); },
+    mul(a, b) { return Jampary.clone(a).mul(b); },
+    div(a, b) { return Jampary.clone(a).div(b); },
+    sqrt(a) { return Jampary.clone(a).sqrt(); },
+    toString(v, digits) { return formatPi(v.toString(digits + FIXED_GUARD_DIGITS), digits); }
   };
+}
 
-  let running = false;
-  let timer = 0;
-  let startedAt = 0;
-  let digits = START_DIGITS;
+function doubleJsOps() {
+  const D = DoubleJs;
+  return {
+    from(v) { return D.fromString(String(v)); },
+    add(a, b) { return D.add22(D.clone(a), b); },
+    sub(a, b) { return D.sub22(D.clone(a), b); },
+    mul(a, b) { return D.mul22(D.clone(a), b); },
+    div(a, b) { return D.div22(D.clone(a), b); },
+    sqrt(a) { return D.sqrt2(D.clone(a)); },
+    toString(v, digits) { return formatPi(v.toExponential(), digits); }
+  };
+}
 
-  function now() {
-    return (typeof performance !== 'undefined') ? performance.now() : Date.now();
+function decimalOps(work) {
+  Decimal.set({ precision: work, rounding: Decimal.ROUND_HALF_EVEN });
+  return {
+    from(v) { return new Decimal(String(v)); },
+    add(a, b) { return a.plus(b); },
+    sub(a, b) { return a.minus(b); },
+    mul(a, b) { return a.times(b); },
+    div(a, b) { return a.div(b); },
+    sqrt(a) { return a.sqrt(); },
+    toString(v, digits) { return formatPi(v.toFixed(digits + FIXED_GUARD_DIGITS), digits); }
+  };
+}
+
+function bigNumberOps(work) {
+  BigNumber.set({ DECIMAL_PLACES: work, ROUNDING_MODE: BigNumber.ROUND_HALF_EVEN });
+  return {
+    from(v) { return new BigNumber(String(v)); },
+    add(a, b) { return a.plus(b); },
+    sub(a, b) { return a.minus(b); },
+    mul(a, b) { return a.times(b); },
+    div(a, b) { return a.div(b); },
+    sqrt(a) { return a.sqrt(); },
+    toString(v, digits) { return formatPi(v.toFixed(digits + FIXED_GUARD_DIGITS), digits); }
+  };
+}
+
+function bigJsOps(work) {
+  Big.DP = work;
+  Big.RM = Big.roundHalfEven;
+  return {
+    from(v) { return new Big(String(v)); },
+    add(a, b) { return a.plus(b); },
+    sub(a, b) { return a.minus(b); },
+    mul(a, b) { return a.times(b); },
+    div(a, b) { return a.div(b); },
+    sqrt(a) { return a.sqrt(); },
+    toString(v, digits) { return formatPi(v.toFixed(digits + FIXED_GUARD_DIGITS), digits); }
+  };
+}
+
+function yaffleOps(work) {
+  const bits = Math.ceil(work * Math.LOG2E * Math.LN10) + 16;
+  const rounding = { maximumSignificantDigits: bits, roundingMode: 'half-even' };
+  return {
+    from(v) { return BigFloat(BigInt(String(v))); },
+    add(a, b) { return BigFloat.add(a, b, rounding); },
+    sub(a, b) { return BigFloat.subtract(a, b, rounding); },
+    mul(a, b) { return BigFloat.multiply(a, b, rounding); },
+    div(a, b) { return BigFloat.divide(a, b, rounding); },
+    sqrt(a) { return BigFloat.sqrt(a, rounding); },
+    toString(v, digits) { return formatPi(v.toFixed(digits + FIXED_GUARD_DIGITS, 'half-even'), digits); }
+  };
+}
+
+function bigDecimalJsOps(work) {
+  const mc = MC(work);
+  return {
+    from(v) { return BigDecimalJs(String(v)); },
+    add(a, b) { return a.add(b); },
+    sub(a, b) { return a.subtract(b); },
+    mul(a, b) { return a.multiply(b); },
+    div(a, b) { return a.divideWithMathContext(b, mc); },
+    sqrt(a) { return a.sqrt(mc); },
+    toString(v, digits) { return formatPi(v.toFixed(digits + FIXED_GUARD_DIGITS), digits); }
+  };
+}
+
+function naviaryOps(work) {
+  const bits = Math.ceil(work * Math.LOG2E * Math.LN10) + 8;
+  naviarySetPrecision(bits);
+  return {
+    from(v) { return naviaryFromBigInt(BigInt(String(v)), bits); },
+    add(a, b) { return naviaryAdd(a, b); },
+    sub(a, b) { return naviarySub(a, b); },
+    mul(a, b) { return naviaryMul(a, b); },
+    div(a, b) { return naviaryDiv(a, b, bits); },
+    sqrt(a) { return naviarySqrt(a, bits); },
+    toString(v, digits) { return formatPi(naviaryToString(v), digits); }
+  };
+}
+
+function fixedPointSqrt(x) {
+  const two = new FixedPoint('2');
+  const asNumber = Number(x.toString());
+  let guess = new FixedPoint(Number.isFinite(asNumber) && asNumber > 0 ? String(Math.sqrt(asNumber)) : '1');
+  for (let i = 0; i < 32; i++) {
+    const next = guess.add(x.div(guess)).div(two);
+    if (next.toString() === guess.toString()) return next;
+    guess = next;
   }
+  return guess;
+}
 
-  function termCount(digitCount) {
-    return Math.ceil(digitCount / 14) + 2;
-  }
+function fixedPointOps(work) {
+  FixedPoint.setPrecision(work);
+  FixedPoint.setRounding('even');
+  return {
+    from(v) { return new FixedPoint(String(v)); },
+    add(a, b) { return a.add(b); },
+    sub(a, b) { return a.sub(b); },
+    mul(a, b) { return a.mul(b); },
+    div(a, b) { return a.div(b); },
+    sqrt(a) { return fixedPointSqrt(a); },
+    toString(v, digits) { return formatPi(v.toFixed(), digits); }
+  };
+}
 
-  function formatPi(text, digitCount) {
-    let s = String(text).trim();
-    if (s[0] === '+') s = s.slice(1);
-    const dot = s.indexOf('.');
-    const intPart = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '') || '0';
-    let frac = dot === -1 ? '' : s.slice(dot + 1).replace(/[^\d].*$/, '');
-    if (frac.length < digitCount) frac += '0'.repeat(digitCount - frac.length);
-    return intPart + '.' + frac.slice(0, digitCount);
-  }
+const LIBRARIES = [
+  { name: 'DoubleJs', setup: doubleJsOps },
+  { name: 'Jampary', setup: null },
+  { name: 'NaviaryBigDecimal', setup: naviaryOps },
+  { name: 'FixedPoint', setup: fixedPointOps },
+  { name: 'GmpWasm', wasmKey: 'mpfr' },
+  { name: 'LibbfWasm', wasmKey: 'libbf' },
+  { name: 'BigNumberJs', setup: bigNumberOps },
+  { name: 'YaffleBigDecimal', setup: yaffleOps },
+  { name: 'SrknzlBigDecimal', setup: bigDecimalJsOps },
+  { name: 'DecimalJs', setup: decimalOps },
+  { name: 'DashuWasm', wasmKey: 'dashu' },
+  { name: 'BigJs', setup: bigJsOps },
+  { name: 'BigFloat32', unsupported: true }
+];
 
-  function guardFor(tier) {
-    return tier === 'fixed' ? FIXED_GUARD_DIGITS : GUARD_DIGITS;
-  }
+function libraryByName(name) {
+  return LIBRARIES.find(lib => lib.name === name) || LIBRARIES[1];
+}
 
-  function workDigits(digitCount, tier) {
-    return digitCount + guardFor(tier);
-  }
+function guardForJampary(digitCount) {
+  const work = digitCount + GUARD_DIGITS;
+  if (work <= 26) return GUARD_DIGITS;
+  if (work <= 41) return GUARD_DIGITS;
+  if (work <= 56) return GUARD_DIGITS;
+  return FIXED_GUARD_DIGITS;
+}
 
-  /** Same thresholds as Jampary.backendTierFor, starting at Double. */
-  function tierForWork(work) {
-    if (work <= 26) return 'double';
-    if (work <= 41) return 'triple';
-    if (work <= 56) return 'quad';
-    return 'fixed';
-  }
-
-  function tierForDigits(digitCount) {
-    return tierForWork(digitCount + GUARD_DIGITS);
-  }
-
-  function chudnovsky(digitCount) {
-    const tier = tierForDigits(digitCount);
-    const guard = guardFor(tier);
-    const work = workDigits(digitCount, tier);
-    Jampary.setFloatMode(tier);
-    Jampary.setPrecision(tier === 'fixed' ? Math.max(work, 57) : work);
-
-    const from = (v) => Jampary.from(String(v));
-    const add = (a, b) => Jampary.clone(a).add(b);
-    const sub = (a, b) => Jampary.clone(a).sub(b);
-    const mul = (a, b) => Jampary.clone(a).mul(b);
-    const div = (a, b) => Jampary.clone(a).div(b);
-    const sqrt = (a) => Jampary.clone(a).sqrt();
-
-    const terms = termCount(work);
-    let sum = from(0);
-    let m = from(1);
-    let l = from(LINEAR0);
-    let x = from(1);
-    const c = from(C3_OVER_24);
-    for (let k = 0; k < terms; k++) {
-      const term = div(mul(m, l), x);
-      sum = (k === 0) ? term : ((k & 1) ? sub(sum, term) : add(sum, term));
-      const kk = k + 1;
-      const num = String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1));
-      const den = String(kk * kk * kk);
-      m = div(mul(m, from(num)), from(den));
-      l = add(l, from(LINEAR));
-      x = mul(x, c);
-    }
-    const pi = div(mul(from(426880), sqrt(from(10005))), sum);
+function computeStep(digitCount) {
+  if (libraryName === 'Jampary') {
+    const guard = guardForJampary(digitCount);
+    const work = digitCount + guard;
+    const mode = grades.jamparyModeFor(work);
+    const ops = jamparyTierOps(mode === 'number' ? 'double' : mode, work);
+    const value = chudnovsky(ops, work);
     return {
-      text: formatPi(pi.toString(digitCount + guard), digitCount),
-      tier,
-      work
+      text: ops.toString(value, digitCount),
+      work,
+      backend: TIER_LABEL[mode === 'number' ? 'double' : mode]
     };
   }
 
-  function setStats(digitCount, precision, backend, elapsedMs) {
-    document.getElementById('digit-count').textContent = String(digitCount);
-    document.getElementById('precision').textContent = String(precision);
-    document.getElementById('backend').textContent = backend;
-    document.getElementById('elapsed').textContent = (elapsedMs / 1000).toFixed(2) + ' s';
-    const speed = elapsedMs > 0 ? (digitCount / (elapsedMs / 1000)) : 0;
-    document.getElementById('speed').textContent = speed.toFixed(1);
+  const lib = libraryByName(libraryName);
+  const work = digitCount + FIXED_GUARD_DIGITS;
+  if (lib.wasmKey) {
+    const raw = runWasmPi(wasmModules[lib.wasmKey], digitCount, FIXED_GUARD_DIGITS);
+    return {
+      text: formatPi(raw, digitCount),
+      work,
+      backend: libraryName
+    };
   }
+  const ops = lib.setup(work);
+  const value = chudnovsky(ops, work);
+  return {
+    text: ops.toString(value, digitCount),
+    work,
+    backend: libraryName
+  };
+}
 
-  function step() {
-    if (!running) return;
-    const result = chudnovsky(digits);
-    document.getElementById('pi-output').textContent = result.text;
-    setStats(digits, result.work, TIER_LABEL[result.tier], now() - startedAt);
-    digits += STEP_DIGITS;
-    timer = setTimeout(step, result.tier === 'fixed' ? 0 : 80);
+function setStats(digitCount, precision, backend, elapsedMs) {
+  document.getElementById('digit-count').textContent = String(digitCount);
+  document.getElementById('precision').textContent = String(precision);
+  document.getElementById('backend').textContent = backend;
+  document.getElementById('elapsed').textContent = (elapsedMs / 1000).toFixed(2) + ' s';
+  const speed = elapsedMs > 0 ? (digitCount / (elapsedMs / 1000)) : 0;
+  document.getElementById('speed').textContent = speed.toFixed(1);
+}
+
+function startDigitsFor(name) {
+  const max = grades.maxDigits(name === 'Jampary' ? 'Jampary' : name);
+  return Math.min(START_DIGITS, Number.isFinite(max) ? max : START_DIGITS);
+}
+
+function step() {
+  if (!running) return;
+  const max = grades.maxDigits(libraryName === 'Jampary' ? 'Jampary Fixed' : libraryName);
+  const useDigits = Number.isFinite(max) ? Math.min(digits, max) : digits;
+  const result = computeStep(useDigits);
+  document.getElementById('pi-output').textContent = result.text;
+  setStats(useDigits, result.work, result.backend, now() - startedAt);
+  if (Number.isFinite(max) && useDigits >= max) {
+    stop();
+    return;
   }
+  digits = useDigits + STEP_DIGITS;
+  const delay = (libraryName === 'Jampary' && result.backend !== 'Fixed') ? 80 : 0;
+  timer = setTimeout(step, delay);
+}
 
-  function start() {
-    if (running) return;
-    running = true;
-    digits = START_DIGITS;
-    startedAt = now();
-    document.getElementById('start').disabled = true;
-    document.getElementById('stop').disabled = false;
-    document.getElementById('pi-output').textContent = '';
-    setStats(0, 0, '—', 0);
-    timer = setTimeout(step, 0);
+function start() {
+  if (running) return;
+  running = true;
+  digits = startDigitsFor(libraryName);
+  startedAt = now();
+  document.getElementById('start').disabled = true;
+  document.getElementById('stop').disabled = false;
+  document.getElementById('pi-output').textContent = '';
+  setStats(0, 0, '—', 0);
+  timer = setTimeout(step, 0);
+}
+
+function stop() {
+  running = false;
+  if (timer) {
+    clearTimeout(timer);
+    timer = 0;
   }
+  document.getElementById('start').disabled = false;
+  document.getElementById('stop').disabled = true;
+}
 
-  function stop() {
-    running = false;
-    if (timer) {
-      clearTimeout(timer);
-      timer = 0;
+function fillLibraries() {
+  const select = document.getElementById('library');
+  for (const lib of LIBRARIES) {
+    const opt = document.createElement('option');
+    opt.value = lib.name;
+    if (lib.unsupported) {
+      opt.textContent = lib.name + ' (n/a)';
+      opt.disabled = true;
+    } else {
+      opt.textContent = lib.name + ' (' + grades.gradeLabel(lib.name === 'Jampary' ? 'Jampary' : lib.name) + ')';
     }
-    document.getElementById('start').disabled = false;
-    document.getElementById('stop').disabled = true;
+    select.appendChild(opt);
   }
+  select.value = 'Jampary';
+  select.addEventListener('change', () => {
+    stop();
+    libraryName = select.value;
+  });
+}
 
-  document.getElementById('start').addEventListener('click', start);
-  document.getElementById('stop').addEventListener('click', stop);
-})();
+const startBtn = document.getElementById('start');
+startBtn.disabled = true;
+startBtn.addEventListener('click', start);
+document.getElementById('stop').addEventListener('click', stop);
+fillLibraries();
+loadAllWasm()
+  .then((mods) => {
+    wasmModules = mods;
+    startBtn.disabled = false;
+  })
+  .catch((err) => {
+    document.getElementById('pi-output').textContent = 'Failed to load WASM: ' + (err && err.message ? err.message : err);
+  });

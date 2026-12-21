@@ -11,10 +11,12 @@
 #define MAX_W 512
 #define MAX_H 512
 #define BENCH_N 64
-#define BENCH_STRIDE 128
+#define BENCH_STRIDE 1024
+#define PI_BUF_SIZE 36000
 
 static unsigned char pixel_buf[MAX_W * MAX_H * 4];
 static char bench_str_buf[BENCH_N * BENCH_STRIDE];
+static char pi_str_buf[PI_BUF_SIZE];
 static volatile long bench_sink;
 
 static int prec_bits(int decimal_places) {
@@ -34,6 +36,9 @@ unsigned char *pixels(void) { return pixel_buf; }
 
 __attribute__((export_name("str_buf")))
 char *str_buf(void) { return bench_str_buf; }
+
+__attribute__((export_name("pi_buf")))
+char *pi_buf(void) { return pi_str_buf; }
 
 #ifdef USE_LIBBF
 
@@ -128,8 +133,10 @@ void mandelbrot(int width, int height, int maxIter,
 
 static bf_t bench_pool[BENCH_N];
 static bf_t bench_out;
+static bf_t bench_zy, bench_t1, bench_t2;
 static int bench_ready;
 static int bench_count;
+static int bench_digits;
 static limb_t bench_prec;
 
 __attribute__((export_name("bench_init")))
@@ -141,10 +148,14 @@ void bench_init(int count, int decimal_places) {
   if (!bench_ready) {
     for (int i = 0; i < BENCH_N; i++) bf_init(&ctx, &bench_pool[i]);
     bf_init(&ctx, &bench_out);
+    bf_init(&ctx, &bench_zy);
+    bf_init(&ctx, &bench_t1);
+    bf_init(&ctx, &bench_t2);
     bench_ready = 1;
   }
   if (count > BENCH_N) count = BENCH_N;
   bench_count = count;
+  bench_digits = decimal_places;
   bench_prec = (limb_t)prec_bits(decimal_places);
   for (int i = 0; i < count; i++) {
     bf_atof(&bench_pool[i], &bench_str_buf[i * BENCH_STRIDE], 0, 10, bench_prec, BF_RNDN);
@@ -168,8 +179,23 @@ double bench_op(int op_id, int iters) {
       bf_mul(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
     } else if (op_id == 3) {
       bf_div(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
-    } else {
+    } else if (op_id == 4) {
       bf_atof(&bench_out, &bench_str_buf[i * BENCH_STRIDE], 0, 10, prec, flags);
+    } else if (op_id == 5) {
+      size_t len = 0;
+      char *text = bf_ftoa(&len, &bench_pool[i], 10, bench_digits, BF_FTOA_FORMAT_FRAC | BF_RNDN);
+      sink += text ? (long)len + (long)text[0] : 0;
+      free(text);
+    } else if (op_id == 6) {
+      bf_sin(&bench_out, &bench_pool[i], prec, flags);
+    } else if (op_id == 7) {
+      bf_cos(&bench_out, &bench_pool[i], prec, flags);
+    } else if (op_id == 8) {
+      bf_exp(&bench_out, &bench_pool[i], prec, flags);
+    } else if (op_id == 9) {
+      bf_log(&bench_out, &bench_pool[i], prec, flags);
+    } else {
+      bf_set(&bench_out, &bench_pool[i]);
     }
     sink += (long)bench_out.expn + (bench_out.len ? (long)bench_out.tab[0] : 0);
   }
@@ -177,6 +203,77 @@ double bench_op(int op_id, int iters) {
   double res = 0.0;
   bf_get_float64(&bench_out, &res, BF_RNDN);
   return res;
+}
+
+__attribute__((export_name("chudnovsky_pi")))
+int chudnovsky_pi(int digits, int guard) {
+  if (!ctx_ready) {
+    bf_context_init(&ctx, bf_realloc_fn, 0);
+    ctx_ready = 1;
+  }
+  if (digits < 1) digits = 1;
+  if (digits > PI_BUF_SIZE - 64) digits = PI_BUF_SIZE - 64;
+  int work = digits + guard;
+  limb_t prec = (limb_t)prec_bits(work) + 16;
+  bf_flags_t flags = BF_RNDN;
+  int terms = (digits + 13) / 14 + 2;
+
+  bf_t sum, m, l, xv, c, term, t1, den, pi;
+  bf_init(&ctx, &sum); bf_init(&ctx, &m); bf_init(&ctx, &l);
+  bf_init(&ctx, &xv); bf_init(&ctx, &c); bf_init(&ctx, &term);
+  bf_init(&ctx, &t1); bf_init(&ctx, &den); bf_init(&ctx, &pi);
+
+  bf_set_zero(&sum, 0);
+  bf_set_ui(&m, 1);
+  bf_set_ui(&l, 13591409ULL);
+  bf_set_ui(&xv, 1);
+  bf_set_ui(&c, 10939058860032000ULL);
+
+  for (int k = 0; k < terms; k++) {
+    bf_mul(&t1, &m, &l, prec, flags);
+    bf_div(&term, &t1, &xv, prec, flags);
+    if (k == 0) {
+      bf_set(&sum, &term);
+    } else if (k & 1) {
+      bf_sub(&t1, &sum, &term, prec, flags);
+      bf_set(&sum, &t1);
+    } else {
+      bf_add(&t1, &sum, &term, prec, flags);
+      bf_set(&sum, &t1);
+    }
+    uint64_t kk = (uint64_t)(k + 1);
+    uint64_t num = (6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1);
+    bf_mul_ui(&t1, &m, num, prec, flags);
+    bf_set_ui(&den, kk * kk * kk);
+    bf_div(&m, &t1, &den, prec, flags);
+    bf_add_si(&t1, &l, 545140134LL, prec, flags);
+    bf_set(&l, &t1);
+    bf_mul(&t1, &xv, &c, prec, flags);
+    bf_set(&xv, &t1);
+  }
+
+  bf_set_ui(&t1, 10005ULL);
+  bf_sqrt(&term, &t1, prec, flags);
+  bf_mul_ui(&t1, &term, 426880ULL, prec, flags);
+  bf_div(&pi, &t1, &sum, prec, flags);
+
+  size_t len = 0;
+  char *text = bf_ftoa(&len, &pi, 10, (size_t)(digits + 16), BF_FTOA_FORMAT_FRAC | BF_RNDN);
+  int out_len = 0;
+  if (text) {
+    out_len = (int)len;
+    if (out_len > PI_BUF_SIZE - 1) out_len = PI_BUF_SIZE - 1;
+    for (int i = 0; i < out_len; i++) pi_str_buf[i] = text[i];
+    pi_str_buf[out_len] = 0;
+    free(text);
+  } else {
+    pi_str_buf[0] = 0;
+  }
+
+  bf_delete(&sum); bf_delete(&m); bf_delete(&l);
+  bf_delete(&xv); bf_delete(&c); bf_delete(&term);
+  bf_delete(&t1); bf_delete(&den); bf_delete(&pi);
+  return out_len;
 }
 
 #else
@@ -259,8 +356,10 @@ void mandelbrot(int width, int height, int maxIter,
 
 static mpfr_t bench_pool[BENCH_N];
 static mpfr_t bench_out;
+static mpfr_t bench_zy, bench_t1, bench_t2;
 static int bench_ready;
 static int bench_count;
+static int bench_digits;
 static mpfr_prec_t bench_prec;
 
 __attribute__((export_name("bench_init")))
@@ -269,15 +368,22 @@ void bench_init(int count, int decimal_places) {
   if (!bench_ready) {
     for (int i = 0; i < BENCH_N; i++) mpfr_init2(bench_pool[i], prec);
     mpfr_init2(bench_out, prec);
+    mpfr_init2(bench_zy, prec);
+    mpfr_init2(bench_t1, prec);
+    mpfr_init2(bench_t2, prec);
     bench_ready = 1;
     bench_prec = prec;
   } else if (bench_prec != prec) {
     for (int i = 0; i < BENCH_N; i++) mpfr_set_prec(bench_pool[i], prec);
     mpfr_set_prec(bench_out, prec);
+    mpfr_set_prec(bench_zy, prec);
+    mpfr_set_prec(bench_t1, prec);
+    mpfr_set_prec(bench_t2, prec);
     bench_prec = prec;
   }
   if (count > BENCH_N) count = BENCH_N;
   bench_count = count;
+  bench_digits = decimal_places;
   for (int i = 0; i < count; i++) {
     mpfr_set_str(bench_pool[i], &bench_str_buf[i * BENCH_STRIDE], 10, MPFR_RNDN);
   }
@@ -298,13 +404,91 @@ double bench_op(int op_id, int iters) {
       mpfr_mul(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
     } else if (op_id == 3) {
       mpfr_div(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
-    } else {
+    } else if (op_id == 4) {
       mpfr_set_str(bench_out, &bench_str_buf[i * BENCH_STRIDE], 10, MPFR_RNDN);
+    } else if (op_id == 5) {
+      mpfr_exp_t exp = 0;
+      char *text = mpfr_get_str(0, &exp, 10, (size_t)bench_digits, bench_pool[i], MPFR_RNDN);
+      sink += text ? (long)text[0] + (long)exp : 0;
+      mpfr_free_str(text);
+    } else if (op_id == 6) {
+      mpfr_sin(bench_out, bench_pool[i], MPFR_RNDN);
+    } else if (op_id == 7) {
+      mpfr_cos(bench_out, bench_pool[i], MPFR_RNDN);
+    } else if (op_id == 8) {
+      mpfr_exp(bench_out, bench_pool[i], MPFR_RNDN);
+    } else if (op_id == 9) {
+      mpfr_log(bench_out, bench_pool[i], MPFR_RNDN);
+    } else {
+      mpfr_set(bench_out, bench_pool[i], MPFR_RNDN);
     }
     sink += (long)bench_out->_mpfr_exp;
   }
   bench_sink = sink;
   return mpfr_get_d(bench_out, MPFR_RNDN);
+}
+
+__attribute__((export_name("chudnovsky_pi")))
+int chudnovsky_pi(int digits, int guard) {
+  if (digits < 1) digits = 1;
+  if (digits > PI_BUF_SIZE - 64) digits = PI_BUF_SIZE - 64;
+  int work = digits + guard;
+  mpfr_prec_t prec = (mpfr_prec_t)prec_bits(work) + 16;
+  int terms = (digits + 13) / 14 + 2;
+
+  mpfr_t sum, m, l, xv, c, term, t1, pi;
+  mpfr_inits2(prec, sum, m, l, xv, c, term, t1, pi, (mpfr_ptr)0);
+
+  mpfr_set_ui(sum, 0, MPFR_RNDN);
+  mpfr_set_ui(m, 1, MPFR_RNDN);
+  mpfr_set_ui(l, 13591409UL, MPFR_RNDN);
+  mpfr_set_ui(xv, 1, MPFR_RNDN);
+  mpfr_set_str(c, "10939058860032000", 10, MPFR_RNDN);
+
+  for (int k = 0; k < terms; k++) {
+    mpfr_mul(t1, m, l, MPFR_RNDN);
+    mpfr_div(term, t1, xv, MPFR_RNDN);
+    if (k == 0) {
+      mpfr_set(sum, term, MPFR_RNDN);
+    } else if (k & 1) {
+      mpfr_sub(sum, sum, term, MPFR_RNDN);
+    } else {
+      mpfr_add(sum, sum, term, MPFR_RNDN);
+    }
+    unsigned long kk = (unsigned long)(k + 1);
+    mpfr_mul_ui(m, m, 6 * kk - 5, MPFR_RNDN);
+    mpfr_mul_ui(m, m, 2 * kk - 1, MPFR_RNDN);
+    mpfr_mul_ui(m, m, 6 * kk - 1, MPFR_RNDN);
+    mpfr_div_ui(m, m, kk, MPFR_RNDN);
+    mpfr_div_ui(m, m, kk, MPFR_RNDN);
+    mpfr_div_ui(m, m, kk, MPFR_RNDN);
+    mpfr_add_ui(l, l, 545140134UL, MPFR_RNDN);
+    mpfr_mul(xv, xv, c, MPFR_RNDN);
+  }
+
+  mpfr_sqrt_ui(t1, 10005UL, MPFR_RNDN);
+  mpfr_mul_ui(t1, t1, 426880UL, MPFR_RNDN);
+  mpfr_div(pi, t1, sum, MPFR_RNDN);
+
+  mpfr_exp_t exp = 0;
+  int req = digits + 16;
+  char *text = mpfr_get_str(0, &exp, 10, (size_t)req, pi, MPFR_RNDN);
+  int out_len = 0;
+  if (text && exp == 1) {
+    pi_str_buf[0] = text[0];
+    pi_str_buf[1] = '.';
+    out_len = 2;
+    for (int i = 1; text[i] && out_len < PI_BUF_SIZE - 1; i++) {
+      pi_str_buf[out_len++] = text[i];
+    }
+    pi_str_buf[out_len] = 0;
+  } else {
+    pi_str_buf[0] = 0;
+  }
+  if (text) mpfr_free_str(text);
+
+  mpfr_clears(sum, m, l, xv, c, term, t1, pi, (mpfr_ptr)0);
+  return out_len;
 }
 
 #endif

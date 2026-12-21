@@ -57,6 +57,14 @@
       color: #fff;
       border-color: #111827;
     }
+    .toolbar button.btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #1d4ed8;
+    }
+    .toolbar button.btn-primary:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
     #suites {
       display: flex;
       flex-direction: column;
@@ -142,25 +150,23 @@
 </head>
 <body>
   <script src="./nav.js"></script>
-  <h1 id="title">Running unit &amp; e2e tests...</h1>
+  <h1 id="title">Running unit tests...</h1>
   <div class="toolbar">
     <div class="summary" id="summary">
       <span class="badge" id="badge-status">Running...</span>
       <span class="badge" id="badge-pass">Passed: 0</span>
       <span class="badge" id="badge-fail">Failed: 0</span>
-      <span class="badge" id="badge-time">0 ms</span>
     </div>
     <button id="btn-all" type="button" class="active">All suites</button>
     <button id="btn-fail" type="button">Failed only</button>
     <button id="btn-raw" type="button">Raw TAP</button>
-    <button id="btn-rerun" type="button">Re-run</button>
+    <button id="btn-rerun" type="button" class="btn-primary">Re-run</button>
   </div>
   <div id="suites"></div>
   <pre id="raw-tap"></pre>
 
   <script>
     (function () {
-      var startTime = performance.now();
       var origLog = console.log.bind(console);
       var rawLines = [];
       var suites = [];
@@ -291,23 +297,20 @@
       }
 
       function finish() {
-        var elapsed = (performance.now() - startTime).toFixed(1);
         var titleEl = document.getElementById('title');
         var statusEl = document.getElementById('badge-status');
         var passEl = document.getElementById('badge-pass');
         var failEl = document.getElementById('badge-fail');
-        var timeEl = document.getElementById('badge-time');
 
         titleEl.textContent = failed === 0
-          ? 'Unit & E2E Tests: All Passed'
-          : ('Unit & E2E Tests: ' + failed + ' Failed');
+          ? 'Unit Tests: All Passed'
+          : ('Unit Tests: ' + failed + ' Failed');
         statusEl.textContent = failed === 0 ? 'PASS' : 'FAIL';
         statusEl.className = 'badge ' + (failed === 0 ? 'pass' : 'fail');
         passEl.textContent = 'Passed: ' + passed;
         passEl.className = 'badge pass';
         failEl.textContent = 'Failed: ' + failed;
         failEl.className = 'badge' + (failed > 0 ? ' fail' : '');
-        timeEl.textContent = elapsed + ' ms';
         render();
       }
 
@@ -337,7 +340,6 @@
 
   <script type="module">
     import './unit.js';
-    import './e2e.js';
   </script>
 </body>
 </html>

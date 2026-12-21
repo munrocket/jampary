@@ -1,8 +1,9 @@
 import { test } from '../node_modules/zora/dist/bundle/index.mjs';
 import {
   Single, Double, Triple, Quad, Fixed,
-  setPrecision, setFloatMode, from, backendFor, getPrecision,
-} from '../dist/jamapry.esm.js';
+  setPrecision, setMode, from, backendFor, getPrecision,
+  add, sub, mul, div, exp, log, sin, cos, pow,
+} from '../dist/jampary.esm.js';
 
 const BACKENDS = [
   { name: 'Single', Ctor: Single },
@@ -13,19 +14,23 @@ const BACKENDS = [
 ];
 
 const RETURNING = [
-  'clone', 'fromNumber', 'fromString', 'from', 'cmp', 'isZero',
+  'clone', 'fromNumber', 'fromString', 'from', 'cmp', 'isZero', 'sign',
   'roundToDigits', 'trimToDigits', 'deltaDivScale',
 ];
 const VOID_OUT = [
   'add', 'sub', 'mul', 'div',
   'addNumber', 'subNumber', 'mulNumber', 'divNumber',
   'abs', 'neg', 'inv', 'sqr', 'sqrt',
+  'max', 'min',
+  'exp', 'log', 'sin', 'cos', 'pow',
 ];
 const INSTANCE = [
   'add', 'sub', 'mul', 'div',
   'addFrom', 'subFrom', 'mulFrom', 'divFrom',
   'addNumber', 'subNumber', 'mulNumber', 'divNumber',
   'abs', 'neg', 'inv', 'sqr', 'sqrt',
+  'sign', 'max', 'min',
+  'exp', 'log', 'sin', 'cos', 'pow',
   'cmp', 'toNumber', 'toString', 'toScientific', 'toExponential',
   'frexp', 'log10Abs', 'negLog10Abs', 'toBigIntFixed', 'isZero',
 ];
@@ -45,6 +50,7 @@ test('shared static signatures', t => {
     t.equal(Ctor.from.length, 1, `${name}.from arity`);
     t.equal(Ctor.cmp.length, 2, `${name}.cmp arity`);
     t.equal(Ctor.isZero.length, 1, `${name}.isZero arity`);
+    t.equal(Ctor.sign.length, 1, `${name}.sign arity`);
     t.equal(Ctor.deltaDivScale.length, 4, `${name}.deltaDivScale arity`);
 
     for (const method of VOID_OUT) {
@@ -54,7 +60,11 @@ test('shared static signatures', t => {
     t.equal(Ctor.mul.length, 3, `${name}.mul arity`);
     t.equal(Ctor.addNumber.length, 3, `${name}.addNumber arity`);
     t.equal(Ctor.abs.length, 2, `${name}.abs arity`);
+    t.equal(Ctor.max.length, 3, `${name}.max arity`);
+    t.equal(Ctor.min.length, 3, `${name}.min arity`);
     t.equal(Ctor.sqr.length, 2, `${name}.sqr arity`);
+    t.equal(Ctor.exp.length, 2, `${name}.exp arity`);
+    t.equal(Ctor.pow.length, 3, `${name}.pow arity`);
     t.equal(typeof Ctor.csqrAdd, 'function', `${name}.csqrAdd exists`);
     t.equal(Ctor.csqrAdd.length, 4, `${name}.csqrAdd arity`);
   }
@@ -90,6 +100,9 @@ test('returning conversion and query methods', t => {
 
     t.equal(Ctor.cmp(Ctor.fromNumber(1), Ctor.fromNumber(2)), -1, `${name}.cmp`);
     t.equal(Ctor.isZero(Ctor.fromNumber(0)), true, `${name}.isZero`);
+    t.equal(Ctor.sign(Ctor.fromNumber(-4)), -1, `${name}.sign negative`);
+    t.equal(Ctor.sign(Ctor.fromNumber(0)), 0, `${name}.sign zero`);
+    t.equal(Ctor.sign(Ctor.fromNumber(4)), 1, `${name}.sign positive`);
     t.ok(Ctor.roundToDigits(x, 8) instanceof Ctor, `${name}.roundToDigits returns a value`);
     t.ok(Ctor.trimToDigits(x, 8) instanceof Ctor, `${name}.trimToDigits returns a value`);
     t.equal(typeof Ctor.deltaDivScale(Ctor.fromNumber(3), Ctor.fromNumber(1), 1, 0), 'number', `${name}.deltaDivScale`);
@@ -119,6 +132,12 @@ test('void arithmetic kernels require out', t => {
 
     t.equal(Ctor.abs(Ctor.fromNumber(-3), out), undefined, `${name}.abs returns void`);
     t.ok(near(out.toNumber(), 3), `${name}.abs writes out`);
+
+    t.equal(Ctor.max(Ctor.fromNumber(-2), Ctor.fromNumber(5), out), undefined, `${name}.max returns void`);
+    t.ok(near(out.toNumber(), 5), `${name}.max writes out`);
+
+    t.equal(Ctor.min(Ctor.fromNumber(-2), Ctor.fromNumber(5), out), undefined, `${name}.min returns void`);
+    t.ok(near(out.toNumber(), -2), `${name}.min writes out`);
 
     t.equal(Ctor.sqr(Ctor.fromNumber(3), out), undefined, `${name}.sqr returns void`);
     t.ok(near(out.toNumber(), 9), `${name}.sqr writes out`);
@@ -187,11 +206,52 @@ test('instance methods mutate this and return this', t => {
     const c = Ctor.fromNumber(-3);
     t.equal(c.abs(), c, `${name}#abs returns this`);
     t.ok(near(c.toNumber(), 3), `${name}#abs mutates this`);
+
+    const d = Ctor.fromNumber(-7);
+    t.equal(d.sign(), -1, `${name}#sign negative`);
+    t.ok(near(d.toNumber(), -7), `${name}#sign leaves this unchanged`);
+
+    const e = Ctor.fromNumber(2);
+    t.equal(e.max(Ctor.fromNumber(9)), e, `${name}#max returns this`);
+    t.ok(near(e.toNumber(), 9), `${name}#max mutates this`);
+
+    const f = Ctor.fromNumber(2);
+    t.equal(f.min(Ctor.fromNumber(-4)), f, `${name}#min returns this`);
+    t.ok(near(f.toNumber(), -4), `${name}#min mutates this`);
+  }
+});
+
+test('abs sign max min kernels and aliasing', t => {
+  for (const { name, Ctor } of BACKENDS) {
+    const out = Ctor.fromNumber(0);
+    Ctor.abs(Ctor.fromNumber(-1.5), out);
+    t.ok(near(out.toNumber(), 1.5), `${name}.abs(-1.5)`);
+
+    const same = Ctor.fromNumber(-8);
+    Ctor.abs(same, same);
+    t.ok(near(same.toNumber(), 8), `${name}.abs(x, x)`);
+
+    t.equal(Ctor.sign(Ctor.fromNumber(-0.25)), -1, `${name}.sign(-0.25)`);
+    t.equal(Ctor.fromNumber(0).sign(), 0, `${name}#sign(0)`);
+
+    const hi = Ctor.fromNumber(3.5);
+    const lo = Ctor.fromNumber(-1.25);
+    Ctor.max(hi, lo, hi);
+    t.ok(near(hi.toNumber(), 3.5), `${name}.max(x, y, x)`);
+    Ctor.min(lo, hi, lo);
+    t.ok(near(lo.toNumber(), -1.25), `${name}.min(x, y, x)`);
+
+    const a = Ctor.fromNumber(1);
+    const b = Ctor.fromNumber(1);
+    Ctor.max(a, b, out);
+    t.ok(near(out.toNumber(), 1), `${name}.max equal values`);
+    Ctor.min(a, b, out);
+    t.ok(near(out.toNumber(), 1), `${name}.min equal values`);
   }
 });
 
 test('Jampary setPrecision selects backend', t => {
-  setFloatMode('auto');
+  setMode('auto');
   setPrecision(15);
   t.equal(getPrecision(), 15, 'stores precision 15');
   t.equal(backendFor(), Single, 'setPrecision(15) yields Single');
@@ -209,7 +269,7 @@ test('Jampary setPrecision selects backend', t => {
 });
 
 test('Jampary from/add/addFrom/addNumber', t => {
-  setFloatMode('auto');
+  setMode('auto');
   setPrecision(15);
   const nx = from('1.25');
   const ny = from(0.75);
@@ -244,4 +304,491 @@ test('Jampary from/add/addFrom/addNumber', t => {
   t.ok(near(fx.toNumber(), 2.5), 'Fixed addFrom');
   fx.addNumber(0.5);
   t.ok(near(fx.toNumber(), 3), 'Fixed addNumber');
+});
+
+const abs = Math.abs;
+const eps = 1e-50;
+const piStr = '3.14159265358979323846264338327950288419716939937510';
+const eStr = '2.71828182845904523536028747135266249775724709369995';
+const pi2Str = '6.28318530717958647692528676655900576839433879875020';
+
+function diffOf(expected, actual) {
+  return abs(from(expected).sub(from(actual)).toNumber());
+}
+
+test('4-1 operations', t => {
+  setPrecision(63);
+  const pi = from(piStr);
+  const e = from(eStr);
+  const pi2 = from(pi2Str);
+  const x = 10000 * (Math.random() - 0.5);
+
+  t.ok(diffOf(0, from(piStr).sub(from(piStr))) < eps, 'diff');
+
+  t.ok(diffOf(pi, from(piStr).add(from(x)).add(from(-x))) < eps, 'add41');
+  t.ok(diffOf(pi, from(piStr).sub(from(x)).sub(from(-x))) < eps, 'sub41');
+  t.ok(diffOf(pi2, from(piStr).mul(from(2))) < eps, 'mul41');
+  t.ok(diffOf(pi, from(pi2Str).div(from(2))) < eps, 'div41');
+  t.ok(diffOf(pi, from(piStr).sub(from(x)).add(from(x))) < eps, 'additive inverse');
+  t.ok(diffOf(e, from(eStr).div(from(x)).mul(from(x))) < eps, 'multiplicative inverse');
+});
+
+test('1-4 operations', t => {
+  setPrecision(63);
+  const pi = from(piStr);
+  const e = from(eStr);
+  const pi2 = from(pi2Str);
+  const x = 10000 * (Math.random() - 0.5);
+
+  t.ok(diffOf(pi, from(-x).add(from(x)).add(from(piStr))) < eps, 'add14');
+  t.ok(diffOf(pi, from(x).sub(from(x).sub(from(piStr)))) < eps, 'sub14');
+  t.ok(diffOf(pi2, from(2).mul(from(piStr))) < eps, 'mul14');
+  t.ok(diffOf(from(1).div(from(piStr)), from(2).div(from(pi2Str))) < eps, 'div14');
+  t.ok(diffOf(from(piStr).mul(from(-1)), from(x).sub(from(x).add(from(piStr)))) < eps, 'additive inverse');
+  t.ok(diffOf(e, from(x).mul(from(eStr).div(from(x)))) < eps, 'multiplicative inverse');
+});
+
+test('4-4 operations', t => {
+  setPrecision(63);
+  const pi = from(piStr);
+  const e = from(eStr);
+  const pi2 = from(pi2Str);
+
+  t.ok(diffOf(pi2, from(piStr).add(from(piStr))) < eps, 'add');
+  t.ok(diffOf(pi, from(pi2Str).sub(from(piStr))) < eps, 'sub');
+  t.ok(diffOf(e, from(piStr).div(from(piStr).div(from(eStr)))) < eps, 'div');
+  t.ok(diffOf(pi, from(piStr).add(from(eStr)).sub(from(eStr))) < eps, 'additive inverse');
+  t.ok(diffOf(e, from(eStr).div(from(piStr)).mul(from(piStr))) < eps, 'multiplicative inverse');
+});
+
+test('toString keeps trailing zeros when digits requested', t => {
+  for (const { name, Ctor } of BACKENDS) {
+    t.equal(Ctor.fromNumber(1.5).toString(5), '1.5000', `${name} 1.5 -> 5 digits`);
+    t.equal(Ctor.fromNumber(-1.5).toString(5), '-1.5000', `${name} -1.5 -> 5 digits`);
+    t.equal(Ctor.fromNumber(2).toString(4), '2.000', `${name} 2 -> 4 digits`);
+    t.equal(Ctor.fromNumber(0.25).toString(5), '0.25000', `${name} 0.25 -> 5 digits`);
+    t.equal(Ctor.fromNumber(1.5).toString(), '1.5', `${name} 1.5 default trims trailing zeros`);
+    t.equal(Ctor.fromNumber(2).toString(), '2', `${name} 2 default trims trailing zeros`);
+  }
+  for (const { name, Ctor } of [
+    { name: 'Double', Ctor: Double },
+    { name: 'Triple', Ctor: Triple },
+    { name: 'Quad', Ctor: Quad },
+    { name: 'Fixed', Ctor: Fixed },
+  ]) {
+    t.equal(Ctor.fromString('1.5').toScientific(5), '1.5000e0', `${name} toScientific(5) keeps trailing zeros`);
+    t.equal(Ctor.fromString('1.5').toExponential(4), '1.5000e0', `${name} toExponential(4) keeps trailing zeros`);
+  }
+});
+
+test('expansion parse/format round-trips and scientific fallback', t => {
+  const cases = [
+    { Ctor: Double, digits: 26 },
+    { Ctor: Triple, digits: 41 },
+    { Ctor: Quad, digits: 56 },
+  ];
+  const samples = [
+    '3.5', '-3.5', '0.00', '0.0012300', '-0.00045', '.5', '5.', '+42',
+    '1.25e-3', '-2.5E+2', '  2.5  ', '999.999',
+  ];
+  for (const { Ctor, digits } of cases) {
+    for (const s of samples) {
+      const v = Ctor.fromString(s);
+      const back = Ctor.fromString(v.toString(digits));
+      t.ok(Math.abs(v.toNumber() - back.toNumber()) <= 1e-12, `${Ctor.name} round-trip ${JSON.stringify(s)}`);
+    }
+    t.equal(Ctor.fromString('-123.456').toString(digits)[0], '-', `${Ctor.name} keeps sign`);
+    t.ok(Ctor.fromString('0.0012300').toString(digits).startsWith('0.00123'), `${Ctor.name} leading zeros`);
+    t.equal(Ctor.fromString('1.25e-3').toNumber(), 0.00125, `${Ctor.name} scientific parse`);
+  }
+
+  const tie = Double.fromString('1.25');
+  t.equal(tie.toString(2), '1.2', 'Double half-even 1.25 -> 2 digits');
+  t.equal(Double.fromString('2.5').toString(1), '2', 'Double half-even 2.5 -> 1 digit');
+  t.equal(Triple.fromString('1.25').toString(2), '1.2', 'Triple half-even 1.25 -> 2 digits');
+  t.equal(Quad.fromString('2.5').toString(1), '2', 'Quad half-even 2.5 -> 1 digit');
+
+  const nines = '9.999999999999999999999999';
+  t.equal(Double.fromString(nines).toString(26), Fixed.fromString(nines, 256).toString(26), 'Double format 9.999.. at 26 digits');
+  t.equal(Triple.fromString(nines).toString(41), Fixed.fromString(nines, 256).toString(41), 'Triple format 9.999.. at 41 digits');
+  t.equal(Quad.fromString(nines).toString(56), Fixed.fromString(nines, 256).toString(56), 'Quad format 9.999.. at 56 digits');
+  t.equal(Double.fromString(nines).toString(26)[0], '9', 'Double format does not emit a leading zero');
+});
+
+test('Triple/Quad div matches high-precision Fixed and supports aliasing', t => {
+  const bits = 512;
+  const pairs = [
+    ['3.14159265358979323846264338327950288419716', '2.71828182845904523536028747135266249775724', Triple, 41],
+    ['1.41421356237309504880168872420969807856967', '1.73205080756887729352744634150587236694280', Triple, 41],
+    ['3.14159265358979323846264338327950288419716939937510582', '2.71828182845904523536028747135266249775724709369995957', Quad, 56],
+    ['0.69314718055994530941723212145817656807550013436025525', '1.41421356237309504880168872420969807856967187537694807', Quad, 56],
+  ];
+  for (const [as, bs, Ctor, digits] of pairs) {
+    const a = Ctor.fromString(as);
+    const b = Ctor.fromString(bs);
+    const out = new Ctor();
+    Ctor.div(a, b, out);
+    const ref = Fixed.fromString(as, bits);
+    const refB = Fixed.fromString(bs, bits);
+    const q = new Fixed(0n, bits, 0);
+    Fixed.div(ref, refB, q);
+    t.equal(out.toString(digits), q.toString(digits), `${Ctor.name} div ${digits} digits vs Fixed`);
+
+    const alias = Ctor.clone(a);
+    Ctor.div(alias, b, alias);
+    t.equal(alias.toString(digits), out.toString(digits), `${Ctor.name} div(x, y, x)`);
+
+    const self = Ctor.clone(b);
+    Ctor.div(self, self, self);
+    t.equal(self.toString(8), Ctor.fromNumber(1).toString(8), `${Ctor.name} div(x, x, x)`);
+  }
+});
+
+test('Fixed reciprocal parse matches exact division', t => {
+  function exactMag(str, bits) {
+    const s = str.trim();
+    const neg = s[0] === '-';
+    const body = (s[0] === '-' || s[0] === '+') ? s.slice(1) : s;
+    const dot = body.indexOf('.');
+    const intPart = dot === -1 ? body : body.slice(0, dot);
+    const fracPart = dot === -1 ? '' : body.slice(dot + 1);
+    const raw = (intPart + fracPart).replace(/^0+/, '') || '0';
+    const mag = Fixed.divRoundHalfEven(BigInt(raw) << BigInt(bits), 10n ** BigInt(fracPart.length));
+    return neg ? -mag : mag;
+  }
+  for (const digits of [63, 100, 200, 300]) {
+    const bits = Fixed.bitsForDigits(digits, true);
+    for (let i = 0; i < 12; i++) {
+      let raw = String(1 + (i % 9));
+      for (let d = 1; d < digits; d++) raw += String((i * 7 + d * 3) % 10);
+      const s = ((i & 1) ? '-' : '') + raw.slice(0, 1 + (i % 3)) + '.' + raw.slice(1 + (i % 3));
+      t.equal(Fixed.fromString(s, bits).bn, exactMag(s, bits), `Fixed parse ${digits}d sample ${i}`);
+    }
+    t.equal(Fixed.fromString('0.00', bits).bn, 0n, `Fixed parse zero ${digits}d`);
+    t.equal(Fixed.fromString('1.25e-3', bits).toString(8), Fixed.fromString('0.00125', bits).toString(8), `Fixed scientific ${digits}d`);
+  }
+});
+
+function termCount(digits) {
+  return Math.ceil(digits / 14) + 2;
+}
+
+function isqrt(n) {
+  if (n < 2n) return n;
+  let x = n;
+  let y = (x + 1n) >> 1n;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) >> 1n;
+  }
+  return x;
+}
+
+function referencePi(digits) {
+  const work = digits + 16;
+  const scale = 10n ** BigInt(work);
+  const terms = termCount(digits);
+  let sum = 0n;
+  let m = scale;
+  let l = 13591409n;
+  let x = 1n;
+  const c = 10939058860032000n;
+  for (let k = 0; k < terms; k++) {
+    const term = (m * l) / x;
+    sum += (k & 1) ? -term : term;
+    const kk = BigInt(k + 1);
+    m = (m * (6n * kk - 5n) * (2n * kk - 1n) * (6n * kk - 1n)) / (kk * kk * kk);
+    l += 545140134n;
+    x *= c;
+  }
+  const piScaled = (426880n * isqrt(10005n * scale * scale) * scale) / sum;
+  const raw = piScaled.toString();
+  let head = raw.slice(0, digits);
+  const next = raw.charCodeAt(digits) - 48;
+  const restNonZero = /[1-9]/.test(raw.slice(digits + 1));
+  if (next > 5 || (next === 5 && restNonZero) || (next === 5 && !restNonZero && ((head.charCodeAt(head.length - 1) - 48) & 1))) {
+    head = String(BigInt(head) + 1n);
+  }
+  return head;
+}
+
+function chudnovskyPi(digits) {
+  setMode('auto');
+  setPrecision(digits);
+  const terms = termCount(digits);
+  let sum = from(0);
+  let m = from(1);
+  let l = from(13591409);
+  let x = from(1);
+  const c = from('10939058860032000');
+  for (let k = 0; k < terms; k++) {
+    const term = div(mul(m, l), x);
+    sum = (k === 0) ? term : ((k & 1) ? sub(sum, term) : add(sum, term));
+    const kk = k + 1;
+    m = div(mul(m, from(String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1)))), from(String(kk * kk * kk)));
+    l = add(l, from(545140134));
+    x = mul(x, c);
+  }
+  const sqrt = from(10005);
+  sqrt.sqrt();
+  return div(mul(from(426880), sqrt), sum);
+}
+
+test('Chudnovsky Pi accuracy', t => {
+  for (const digits of [20, 50, 100, 1000]) {
+    const got = chudnovskyPi(digits).toString(digits).replace('.', '').slice(0, digits);
+    t.equal(got, referencePi(digits), `Pi ${digits} digits`);
+  }
+});
+
+function throwsInvalid(fn) {
+  try {
+    fn();
+    return false;
+  } catch (err) {
+    return /invalid number/.test(String(err && err.message));
+  }
+}
+
+test('invalid numeric strings throw', t => {
+  for (const { name, Ctor } of BACKENDS) {
+    t.ok(throwsInvalid(() => Ctor.fromString('hello')), `${name}.fromString('hello') throws`);
+    t.ok(throwsInvalid(() => Ctor.from('hello')), `${name}.from('hello') throws`);
+    t.ok(throwsInvalid(() => Ctor.fromString('')), `${name}.fromString('') throws`);
+  }
+  for (const digits of [15, 20, 40, 50, 80]) {
+    setMode('auto');
+    setPrecision(digits);
+    t.ok(throwsInvalid(() => from('hello')), `from('hello') throws at ${digits} digits`);
+  }
+});
+
+function digitPrefix(s, n) {
+  return String(s).replace('.', '').replace('-', '').slice(0, n);
+}
+
+const TRANS_BACKENDS = [
+  { name: 'Single', Ctor: Single, digits: 15 },
+  { name: 'Double', Ctor: Double, digits: 26 },
+  { name: 'Triple', Ctor: Triple, digits: 41 },
+  { name: 'Quad', Ctor: Quad, digits: 56 },
+  { name: 'Fixed', Ctor: Fixed, digits: 80 },
+];
+
+const E_DIGITS = '2718281828459045235360287471352662497757247093699959574966967627724076630353547594571382178525166427427466391932003059921817413596';
+const LN2_DIGITS = '0693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542001481020570685733685520235';
+const SIN1_DIGITS = '0841470984807896506652502321630298999622563060798371065672751709991910404391239668948639743543052695854349037907920674293259118920';
+const COS1_DIGITS = '0540302305868139717400936607442976603732310420617922227670097255381100394774471764517951856087183089343571731160030089097860633760';
+const SQRT2_DIGITS = '1414213562373095048801688724209698078569671875376948073176679737990732478462107038850387534327641572735013846230912297024924836055';
+const PI_DIGITS = '3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117068';
+
+function transBits(digits) {
+  return Fixed.bitsForDigits(digits, true);
+}
+
+function transFrom(Ctor, value, digits) {
+  if (Ctor === Fixed) return Fixed.fromString(String(value), transBits(digits));
+  return Ctor.fromString(String(value));
+}
+
+function transOut(Ctor, digits) {
+  return Ctor === Fixed ? new Fixed(0n, transBits(digits), 0) : new Ctor();
+}
+
+function transKeep(digits) {
+  return Math.max(10, digits - 2);
+}
+
+function transClose(actual, expected, digits) {
+  const scale = Math.max(1, Math.abs(expected));
+  return Math.abs(actual - expected) <= scale * Math.pow(10, -(digits - 2));
+}
+
+test('sin cos log exp pow kernels', t => {
+  for (const { name, Ctor, digits } of TRANS_BACKENDS) {
+    const keep = transKeep(digits);
+    const x = transFrom(Ctor, '1', digits);
+    const out = transOut(Ctor, digits);
+
+    t.equal(Ctor.exp(x, out), undefined, `${name}.exp returns void`);
+    t.equal(digitPrefix(out.toString(digits), keep), E_DIGITS.slice(0, keep), `${name}.exp(1)`);
+
+    t.equal(Ctor.log(transFrom(Ctor, '2', digits), out), undefined, `${name}.log returns void`);
+    t.equal(digitPrefix(out.toString(digits), keep), LN2_DIGITS.slice(0, keep), `${name}.log(2)`);
+
+    t.equal(Ctor.sin(x, out), undefined, `${name}.sin returns void`);
+    t.equal(digitPrefix(out.toString(digits), keep), SIN1_DIGITS.slice(0, keep), `${name}.sin(1)`);
+
+    t.equal(Ctor.cos(x, out), undefined, `${name}.cos returns void`);
+    t.equal(digitPrefix(out.toString(digits), keep), COS1_DIGITS.slice(0, keep), `${name}.cos(1)`);
+
+    t.equal(Ctor.pow(transFrom(Ctor, '2', digits), transFrom(Ctor, '0.5', digits), out), undefined, `${name}.pow returns void`);
+    t.equal(digitPrefix(out.toString(digits), keep), SQRT2_DIGITS.slice(0, keep), `${name}.pow(2,0.5)`);
+
+    Ctor.sin(transFrom(Ctor, '0', digits), out);
+    t.ok(near(out.toNumber(), 0, 1e-12), `${name}.sin(0)`);
+    Ctor.cos(transFrom(Ctor, '0', digits), out);
+    t.ok(near(out.toNumber(), 1, 1e-12), `${name}.cos(0)`);
+    Ctor.exp(transFrom(Ctor, '0', digits), out);
+    t.ok(near(out.toNumber(), 1, 1e-12), `${name}.exp(0)`);
+    Ctor.log(transFrom(Ctor, '1', digits), out);
+    t.ok(near(out.toNumber(), 0, 1e-12), `${name}.log(1)`);
+    Ctor.pow(transFrom(Ctor, '5', digits), transFrom(Ctor, '0', digits), out);
+    t.ok(near(out.toNumber(), 1, 1e-12), `${name}.pow(x,0)`);
+    Ctor.pow(transFrom(Ctor, '5', digits), transFrom(Ctor, '1', digits), out);
+    t.ok(near(out.toNumber(), 5, 1e-12), `${name}.pow(x,1)`);
+    Ctor.pow(transFrom(Ctor, '2', digits), transFrom(Ctor, '10', digits), out);
+    t.ok(near(out.toNumber(), 1024, 1e-9), `${name}.pow(2,10)`);
+    Ctor.pow(transFrom(Ctor, '2', digits), transFrom(Ctor, '-3', digits), out);
+    t.ok(near(out.toNumber(), 0.125, 1e-12), `${name}.pow(2,-3)`);
+  }
+});
+
+test('sin cos odd/even and argument reduction', t => {
+  const angles = ['-0.2', '-0.5', '-1', '-2', '-3', '2', '3', '7', '-7'];
+  for (const { name, Ctor, digits } of TRANS_BACKENDS) {
+    for (const angle of angles) {
+      const x = transFrom(Ctor, angle, digits);
+      const s = transOut(Ctor, digits);
+      const c = transOut(Ctor, digits);
+      Ctor.sin(x, s);
+      Ctor.cos(x, c);
+      const n = Number(angle);
+      t.ok(transClose(s.toNumber(), Math.sin(n), Math.min(digits, 15)), `${name}.sin(${angle})`);
+      t.ok(transClose(c.toNumber(), Math.cos(n), Math.min(digits, 15)), `${name}.cos(${angle})`);
+    }
+
+    const pos = transFrom(Ctor, '1.25', digits);
+    const neg = transFrom(Ctor, '-1.25', digits);
+    const sPos = transOut(Ctor, digits);
+    const sNeg = transOut(Ctor, digits);
+    const cPos = transOut(Ctor, digits);
+    const cNeg = transOut(Ctor, digits);
+    Ctor.sin(pos, sPos);
+    Ctor.sin(neg, sNeg);
+    Ctor.cos(pos, cPos);
+    Ctor.cos(neg, cNeg);
+    t.ok(near(sNeg.toNumber(), -sPos.toNumber(), 1e-12), `${name} sin is odd`);
+    t.ok(near(cNeg.toNumber(), cPos.toNumber(), 1e-12), `${name} cos is even`);
+
+    const s2 = Ctor.clone(sPos);
+    const c2 = Ctor.clone(cPos);
+    Ctor.mul(sPos, sPos, s2);
+    Ctor.mul(cPos, cPos, c2);
+    const sum = transOut(Ctor, digits);
+    Ctor.add(s2, c2, sum);
+    t.ok(near(sum.toNumber(), 1, 1e-12), `${name} sin^2+cos^2`);
+
+    const pi = Ctor === Fixed ? transFrom(Fixed, PI_DIGITS, digits) : Ctor.Pi;
+    const sPi = transOut(Ctor, digits);
+    const cPi = transOut(Ctor, digits);
+    Ctor.sin(pi, sPi);
+    Ctor.cos(pi, cPi);
+    t.ok(Math.abs(sPi.toNumber()) < Math.pow(10, -(Math.min(digits, 15) - 2)), `${name}.sin(pi)`);
+    t.ok(near(cPi.toNumber(), -1, 1e-12), `${name}.cos(pi)`);
+  }
+});
+
+test('exp log pow identities and aliasing', t => {
+  for (const { name, Ctor, digits } of TRANS_BACKENDS) {
+    const x = transFrom(Ctor, '0.75', digits);
+    const y = transOut(Ctor, digits);
+    Ctor.exp(x, y);
+    Ctor.log(y, y);
+    t.ok(transClose(y.toNumber(), 0.75, Math.min(digits, 15)), `${name} log(exp(0.75))`);
+
+    const z = transFrom(Ctor, '3.5', digits);
+    Ctor.log(z, y);
+    Ctor.exp(y, y);
+    t.ok(transClose(y.toNumber(), 3.5, Math.min(digits, 15)), `${name} exp(log(3.5))`);
+
+    const alias = transFrom(Ctor, '1', digits);
+    Ctor.sin(alias, alias);
+    t.ok(transClose(alias.toNumber(), Math.sin(1), Math.min(digits, 15)), `${name} sin(x, x)`);
+
+    const aliasCos = transFrom(Ctor, '1', digits);
+    Ctor.cos(aliasCos, aliasCos);
+    t.ok(transClose(aliasCos.toNumber(), Math.cos(1), Math.min(digits, 15)), `${name} cos(x, x)`);
+
+    const aliasExp = transFrom(Ctor, '1', digits);
+    Ctor.exp(aliasExp, aliasExp);
+    t.equal(digitPrefix(aliasExp.toString(digits), transKeep(digits)), E_DIGITS.slice(0, transKeep(digits)), `${name} exp(x, x)`);
+
+    const aliasLog = transFrom(Ctor, '2', digits);
+    Ctor.log(aliasLog, aliasLog);
+    t.equal(digitPrefix(aliasLog.toString(digits), transKeep(digits)), LN2_DIGITS.slice(0, transKeep(digits)), `${name} log(x, x)`);
+
+    const base = transFrom(Ctor, '3', digits);
+    Ctor.pow(base, transFrom(Ctor, '4', digits), base);
+    t.ok(near(base.toNumber(), 81, 1e-9), `${name} pow(x, y, x)`);
+
+    const inst = transFrom(Ctor, '1.25', digits);
+    t.equal(inst.sin(), inst, `${name}#sin returns this`);
+    t.ok(transClose(inst.toNumber(), Math.sin(1.25), Math.min(digits, 15)), `${name}#sin mutates this`);
+    const instCos = transFrom(Ctor, '1.25', digits);
+    t.equal(instCos.cos(), instCos, `${name}#cos returns this`);
+    t.ok(transClose(instCos.toNumber(), Math.cos(1.25), Math.min(digits, 15)), `${name}#cos mutates this`);
+    const instExp = transFrom(Ctor, '0.5', digits);
+    t.equal(instExp.exp(), instExp, `${name}#exp returns this`);
+    t.ok(transClose(instExp.toNumber(), Math.exp(0.5), Math.min(digits, 15)), `${name}#exp mutates this`);
+    const instLog = transFrom(Ctor, '2', digits);
+    t.equal(instLog.log(), instLog, `${name}#log returns this`);
+    t.ok(transClose(instLog.toNumber(), Math.log(2), Math.min(digits, 15)), `${name}#log mutates this`);
+    const instPow = transFrom(Ctor, '9', digits);
+    t.equal(instPow.pow(transFrom(Ctor, '0.5', digits)), instPow, `${name}#pow returns this`);
+    t.ok(near(instPow.toNumber(), 3, 1e-12), `${name}#pow mutates this`);
+  }
+});
+
+test('expansion transcendentals match Fixed', t => {
+  const samples = [
+    { Ctor: Double, digits: 26 },
+    { Ctor: Triple, digits: 41 },
+    { Ctor: Quad, digits: 56 },
+  ];
+  const bits = 512;
+  for (const { Ctor, digits } of samples) {
+    for (const [fn, arg] of [['exp', '1'], ['log', '2'], ['sin', '1'], ['cos', '1'], ['sin', '-2'], ['cos', '-1']]) {
+      const got = transOut(Ctor, digits);
+      Ctor[fn](Ctor.fromString(arg), got);
+      const ref = new Fixed(0n, bits, 0);
+      Fixed[fn](Fixed.fromString(arg, bits), ref);
+      t.equal(got.toString(digits), ref.toString(digits), `${Ctor.name}.${fn}(${arg}) vs Fixed`);
+    }
+    const got = transOut(Ctor, digits);
+    Ctor.pow(Ctor.fromString('2'), Ctor.fromString('0.5'), got);
+    const ref = new Fixed(0n, bits, 0);
+    Fixed.pow(Fixed.fromString('2', bits), Fixed.fromString('0.5', bits), ref);
+    t.equal(got.toString(digits), ref.toString(digits), `${Ctor.name}.pow(2,0.5) vs Fixed`);
+  }
+});
+
+test('exp log pow sin cos', t => {
+  for (const digits of [15, 26, 41, 56, 80, 120]) {
+    setMode('auto');
+    setPrecision(digits);
+    const keep = transKeep(digits);
+    t.equal(digitPrefix(exp(1).toString(digits), keep), E_DIGITS.slice(0, keep), `exp(1) at ${digits} digits`);
+    t.equal(digitPrefix(log(2).toString(digits), keep), LN2_DIGITS.slice(0, keep), `log(2) at ${digits} digits`);
+    t.equal(digitPrefix(sin(1).toString(digits), keep), SIN1_DIGITS.slice(0, keep), `sin(1) at ${digits} digits`);
+    t.equal(digitPrefix(cos(1).toString(digits), keep), COS1_DIGITS.slice(0, keep), `cos(1) at ${digits} digits`);
+    t.equal(digitPrefix(pow(2, '0.5').toString(digits), keep), SQRT2_DIGITS.slice(0, keep), `pow(2,0.5) at ${digits} digits`);
+    t.ok(near(pow(2, 10).toNumber(), 1024, 1e-9), `pow(2,10) at ${digits} digits`);
+    t.ok(near(pow(9, 0.5).toNumber(), 3, 1e-9), `pow(9,0.5) at ${digits} digits`);
+    t.ok(near(sin(-1).toNumber(), -Math.sin(1), 1e-12), `sin(-1) at ${digits} digits`);
+    t.ok(near(cos(-1).toNumber(), Math.cos(1), 1e-12), `cos(-1) at ${digits} digits`);
+    t.ok(near(sin(0).toNumber(), 0, 1e-12), `sin(0) at ${digits} digits`);
+    t.ok(near(cos(0).toNumber(), 1, 1e-12), `cos(0) at ${digits} digits`);
+    t.ok(near(exp(0).toNumber(), 1, 1e-12), `exp(0) at ${digits} digits`);
+    t.ok(near(log(1).toNumber(), 0, 1e-12), `log(1) at ${digits} digits`);
+  }
+
+  setPrecision(40);
+  const x = from('1.25');
+  const before = x.toString(20);
+  const y = from('1.25');
+  y.exp();
+  t.equal(x.toString(20), before, 'instance exp does not mutate other values');
+  t.ok(y !== x, 'instance exp returns receiver');
+  t.ok(near(log(exp(from('0.5'))).toNumber(), 0.5, 1e-12), 'log(exp(0.5)) roundtrip');
 });

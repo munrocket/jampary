@@ -13,6 +13,10 @@
  *     built directly in.
  */
 
+import {
+  realCos, realExp, realLog, realPow, realSin, RealOps,
+} from './transcendental';
+
 type float = number;
 type int = number;
 
@@ -48,10 +52,6 @@ const TWO_52: float = 2 ** 52;
 const TWO_54: float = 2 ** 54;
 const _frexpTmp: FrexpParts = { m: 0, e: 0 };
 
-// Reusable IEEE-754 bit-extraction buffer (zero per-call allocation).
-const _f64Buf = new Float64Array(1);
-const _u32Buf = new Uint32Array(_f64Buf.buffer);
-
 // Leading-bit length table for hex digits '0'..'f'.
 const HEX_LEAD = new Uint8Array(103);
 HEX_LEAD[49] = 1; // '1'
@@ -60,6 +60,10 @@ HEX_LEAD[52] = 3; HEX_LEAD[53] = 3; HEX_LEAD[54] = 3; HEX_LEAD[55] = 3; // '4'..
 HEX_LEAD[56] = 4; HEX_LEAD[57] = 4; // '8'..'9'
 HEX_LEAD[97] = 4; HEX_LEAD[98] = 4; HEX_LEAD[99] = 4; // 'a'..'c'
 HEX_LEAD[100] = 4; HEX_LEAD[101] = 4; HEX_LEAD[102] = 4; // 'd'..'f'
+
+// Reusable IEEE-754 bit-extraction buffer (zero per-call allocation).
+const _f64Buf = new Float64Array(1);
+const _u32Buf = new Uint32Array(_f64Buf.buffer);
 
 // Fast array + Map caches for BigInt shifts and powers of two (zero alloc in hot loops).
 const _shiftArr: bigint[] = new Array(4096);
@@ -131,14 +135,118 @@ const _pow10Cache = new Map<int, bigint>([
   [16, 10000000000000000n],
 ]);
 
-function pow10(n: int): bigint {
+export function pow10(n: int): bigint {
   if (n <= 0) return 1n;
   let v = _pow10Cache.get(n);
   if (v !== undefined) return v;
   const half = pow10(n >>> 1);
   v = (n & 1) ? half * half * 10n : half * half;
-  if (_pow10Cache.size < 256) _pow10Cache.set(n, v);
+  if (_pow10Cache.size < 2048) _pow10Cache.set(n, v);
   return v;
+}
+
+interface InvPow10Entry {
+  invR: bigint;
+  shift: int;
+  mask: bigint;
+  half: bigint;
+}
+
+const _invPow10Cache = new Map<int, InvPow10Entry>();
+
+function invPow10(fracDigits: int, bits: int): InvPow10Entry {
+  const key = bits * 65536 + fracDigits;
+  let hit = _invPow10Cache.get(key);
+  if (hit !== undefined) return hit;
+  const bk = Math.ceil(fracDigits * LOG2_10);
+  const shift = bk + 64;
+  const invR = (1n << shiftBig(bits + shift)) / pow10(fracDigits);
+  hit = {
+    invR,
+    shift,
+    mask: (1n << shiftBig(shift)) - 1n,
+    half: 1n << shiftBig(shift - 1),
+  };
+  if (_invPow10Cache.size >= 2048) {
+    const first = _invPow10Cache.keys().next().value;
+    if (first !== undefined) _invPow10Cache.delete(first);
+  }
+  _invPow10Cache.set(key, hit);
+  return hit;
+}
+
+function mulInvPow10(decInt: bigint, fracDigits: int, bits: int): bigint {
+  const { invR, shift, mask, half } = invPow10(fracDigits, bits);
+  const prod = decInt * invR;
+  let mag = prod >> shiftBig(shift);
+  const rem = prod & mask;
+  if (rem > half || (rem === half && (mag & 1n) === 1n)) mag += 1n;
+  return mag;
+}
+
+const PLAIN_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const SCI_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+$/;
+
+/** Fast decimal parse (`-12.34`, `.5`, `5.`, `1.25e-3`); `null` if invalid. */
+function tryParseFixedPlain(s: string, bits: int): Fixed | null {
+  const plain = PLAIN_DECIMAL.test(s);
+  if (!plain && !SCI_DECIMAL.test(s)) return null;
+  const n = s.length;
+  let i = 0;
+  const c0 = s.charCodeAt(0);
+  const neg = c0 === 45;
+  if (neg || c0 === 43) i = 1;
+  let expPos = -1;
+  if (!plain) {
+    expPos = s.indexOf('e', i);
+    if (expPos < 0) expPos = s.indexOf('E', i);
+  }
+  const bodyEnd = expPos >= 0 ? expPos : n;
+  const dot = s.indexOf('.', i);
+  const intStart = i;
+  const intEnd = dot < 0 || dot > bodyEnd ? bodyEnd : dot;
+  const fracStart = dot < 0 || dot > bodyEnd ? bodyEnd : dot + 1;
+  const fracLen = bodyEnd - fracStart;
+  const intLen = intEnd - intStart;
+  let p = intStart;
+  while (p < intEnd && s.charCodeAt(p) === 48) p++;
+  let raw: string;
+  if (p < intEnd) {
+    raw = fracStart < bodyEnd ? s.slice(p, intEnd) + s.slice(fracStart, bodyEnd) : s.slice(p, intEnd);
+  } else {
+    let q = fracStart;
+    while (q < bodyEnd && s.charCodeAt(q) === 48) q++;
+    if (q >= bodyEnd) return new Fixed(0n, bits > 0 ? bits : DEFAULT_BITS, 0);
+    raw = s.slice(q, bodyEnd);
+  }
+
+  let exp10 = 0;
+  if (expPos >= 0) {
+    let k = expPos + 1;
+    let expNeg = false;
+    const ec = s.charCodeAt(k);
+    if (ec === 45) { expNeg = true; k++; }
+    else if (ec === 43) k++;
+    for (; k < n; k++) exp10 = exp10 * 10 + (s.charCodeAt(k) - 48);
+    if (expNeg) exp10 = -exp10;
+  }
+
+  const inputSig = raw.length;
+  const decExp = exp10 - fracLen;
+  const mag10 = decExp + inputSig - 1;
+  const minSig = Math.max(inputSig, 18);
+  const need = Math.ceil((minSig - mag10) * LOG2_10) + GUARD_BITS;
+  const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63);
+  const decInt = BigInt(raw);
+  let mag: bigint;
+  if (decExp >= 0) {
+    mag = (decExp === 0 ? decInt : decInt * pow10(decExp)) << shiftBig(b);
+  } else if (expPos < 0 && bits > 0 && intLen <= 9) {
+    mag = mulInvPow10(decInt, -decExp, b);
+  } else {
+    mag = divRoundHalfEven(decInt << shiftBig(b), pow10(-decExp));
+  }
+  return new Fixed(neg ? -mag : mag, b, inputSig);
 }
 
 /** Exact bit length of a non-negative BigInt (`0n -> 0`, `1n -> 1`, `2n -> 2`). */
@@ -168,16 +276,43 @@ function ldexp(m: float, exp: int): float {
 /**
  * Signed right-shift by `shift > 0` bits with round-half-to-even.
  */
+const _halfBitArr: bigint[] = new Array(4096);
+const _stickyMaskArr: bigint[] = new Array(4096);
+
+function halfBitBig(shift: int): bigint {
+  if (shift > 0 && shift < 4096) {
+    let s = _halfBitArr[shift];
+    if (s === undefined) {
+      s = 1n << shiftBig(shift - 1);
+      _halfBitArr[shift] = s;
+    }
+    return s;
+  }
+  return 1n << shiftBig(shift - 1);
+}
+
+function stickyMaskBig(shift: int): bigint {
+  if (shift > 0 && shift < 4096) {
+    let s = _stickyMaskArr[shift];
+    if (s === undefined) {
+      s = halfBitBig(shift) - 1n;
+      _stickyMaskArr[shift] = s;
+    }
+    return s;
+  }
+  return halfBitBig(shift) - 1n;
+}
+
 export function shiftRightRoundHalfEven(k: bigint, shift: int): bigint {
   if (shift <= 0) return shift === 0 ? k : k << shiftBig(-shift);
   if (k === 0n) return 0n;
   const neg = k < 0n;
   const mag = neg ? -k : k;
-  const s1 = shiftBig(shift - 1);
-  const q2 = mag >> s1;
-  let r = q2 >> 1n;
-  if ((q2 & 1n) === 1n) {
-    if ((q2 & 2n) === 2n || (q2 << s1) !== mag) r += 1n;
+  let r = mag >> shiftBig(shift);
+  const roundBit = mag & halfBitBig(shift);
+  if (roundBit !== 0n) {
+    const sticky = mag & stickyMaskBig(shift);
+    if (sticky !== 0n || (r & 1n) === 1n) r += 1n;
   }
   return neg ? -r : r;
 }
@@ -339,62 +474,70 @@ function makeRounded(bn: bigint, bits: int, digits: int): Fixed {
   return new Fixed(bn, bits, d);
 }
 
+function computeScaledDigits(mag: bigint, bits: int, d: int, e10: int): bigint {
+  const p = d - 1 - e10;
+  if (p >= 0) return shiftRightRoundHalfEven(mag * pow10(p), bits);
+  return divRoundHalfEven(mag, pow10(-p) << shiftBig(bits));
+}
+
+function finishFormat(neg: boolean, exp10: int, scaled: bigint, d: int, forceScientific: boolean, keepTrailingZeros: boolean): string {
+  let rawDigits = scaled.toString();
+  if (keepTrailingZeros && rawDigits.length < d) rawDigits += '0'.repeat(d - rawDigits.length);
+  else if (!keepTrailingZeros) rawDigits = rawDigits.replace(/0+$/, '') || '0';
+  const sign = neg ? '-' : '';
+
+  if (forceScientific || exp10 < -300 || exp10 >= 300) {
+    const mant = rawDigits.length > 1 ? `${rawDigits[0]}.${rawDigits.slice(1)}` : rawDigits;
+    return `${sign}${mant}e${exp10}`;
+  }
+
+  const dotPos = exp10 + 1;
+  if (dotPos <= 0) return `${sign}0.${'0'.repeat(-dotPos)}${rawDigits}`;
+  if (dotPos >= rawDigits.length) return `${sign}${rawDigits}${'0'.repeat(dotPos - rawDigits.length)}`;
+  return `${sign}${rawDigits.slice(0, dotPos)}.${rawDigits.slice(dotPos)}`;
+}
+
 /** Format `bn * 2^-bits` to decimal or scientific string with `sig` significant digits. */
-function formatFixed(bn: bigint, bits: int, sig: int, forceScientific: boolean, keepTrailingZeros: boolean = false): string {
+export function formatFixed(bn: bigint, bits: int, sig: int, forceScientific: boolean, keepTrailingZeros: boolean = false): string {
   if (bn === 0n) return '0';
   const neg = bn < 0n;
   const mag = neg ? -bn : bn;
-  const bl = bitLength(mag);
   const d = Math.max(1, sig | 0);
 
-  let exp10 = Math.floor((bl - 1 - bits) * LOG10_2);
   const hiBound = pow10(d);
   const loBound = pow10(d - 1);
 
-  const computeScaled = (e10: int): bigint => {
-    const p = d - 1 - e10;
-    if (p >= 0) {
-      return shiftRightRoundHalfEven(mag * pow10(p), bits);
+  // Cheap float estimate first. If the scaled digits already sit in the
+  // requested window, skip the hex bit-length scan.
+  const approx = binToNumber(bn, bits);
+  if (approx !== 0 && Number.isFinite(approx)) {
+    let exp10 = Math.floor(Math.log10(Math.abs(approx)));
+    let scaled = computeScaledDigits(mag, bits, d, exp10);
+    if (scaled >= loBound && scaled < hiBound) {
+      return finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros);
     }
-    return divRoundHalfEven(mag, pow10(-p) << shiftBig(bits));
-  };
+  }
 
-  let scaled = computeScaled(exp10);
+  const bl = bitLength(mag);
+  let exp10 = Math.floor((bl - 1 - bits) * LOG10_2);
+  let scaled = computeScaledDigits(mag, bits, d, exp10);
   if (scaled >= hiBound) {
     exp10 += 1;
-    scaled = computeScaled(exp10);
+    scaled = computeScaledDigits(mag, bits, d, exp10);
     if (scaled >= hiBound) {
       exp10 += 1;
       scaled = loBound;
     }
   } else if (scaled < loBound) {
     exp10 -= 1;
-    scaled = computeScaled(exp10);
+    scaled = computeScaledDigits(mag, bits, d, exp10);
     if (scaled >= hiBound) {
       exp10 += 1;
       scaled = loBound;
     }
   }
 
-  const rawDigits = scaled.toString();
-  const trimmed = keepTrailingZeros
-    ? (rawDigits.length < d ? rawDigits + '0'.repeat(d - rawDigits.length) : rawDigits)
-    : (rawDigits.replace(/0+$/, '') || '0');
-  const sign = neg ? '-' : '';
-
-  if (forceScientific || exp10 < -300 || exp10 >= 300) {
-    const mant = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
-    return `${sign}${mant}e${exp10}`;
-  }
-
-  const dotPos = exp10 + 1;
-  if (dotPos <= 0) {
-    return `${sign}0.${'0'.repeat(-dotPos)}${trimmed}`;
-  }
-  if (dotPos >= trimmed.length) {
-    return `${sign}${trimmed}${'0'.repeat(dotPos - trimmed.length)}`;
-  }
-  return `${sign}${trimmed.slice(0, dotPos)}.${trimmed.slice(dotPos)}`;
+  return finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros);
 }
 
 // ============================================================================
@@ -520,21 +663,69 @@ export class Fixed {
    * into exact round-half-even binary fixed-point. Auto-selects `bits` when
    * omitted so ultra-deep values like `2.667e-1000` never underflow.
    */
-  static fromString(str: string): Fixed {
-    const s = str.trim();
-    const m = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(s);
-    if (!m) {
-      throw new Error(`Fixed.fromString: invalid number "${str}"`);
-    }
-    const neg = m[1] === '-';
-    const intPart = m[2] || '';
-    const fracPart = m[3] || m[4] || '';
-    const exp10 = m[5] ? parseInt(m[5], 10) : 0;
+  static fromString(str: string, bits: int = 0): Fixed {
+    const s = (str.length > 0 && str.charCodeAt(0) > 32 && str.charCodeAt(str.length - 1) > 32) ? str : str.trim();
+    const fast = tryParseFixedPlain(s, bits);
+    if (fast !== null) return fast;
+    const n = s.length;
+    if (n === 0) throw new Error(`Fixed.fromString: invalid number "${str}"`);
+    let i = 0;
+    let c = s.charCodeAt(0);
+    let neg = false;
+    if (c === 45) { neg = true; i = 1; }
+    else if (c === 43) i = 1;
+    if (i >= n) throw new Error(`Fixed.fromString: invalid number "${str}"`);
 
-    const rawDigits = (intPart + fracPart).replace(/^0+/, '');
-    if (!rawDigits) {
-      return new Fixed(0n, DEFAULT_BITS, 0);
+    let dot = -1;
+    let expPos = -1;
+    let seenDigit = false;
+    for (let j = i; j < n; j++) {
+      c = s.charCodeAt(j);
+      if (c >= 48 && c <= 57) {
+        seenDigit = true;
+      } else if (c === 46 && dot < 0 && expPos < 0) {
+        dot = j;
+      } else if ((c === 101 || c === 69) && seenDigit && expPos < 0) {
+        expPos = j;
+        break;
+      } else {
+        throw new Error(`Fixed.fromString: invalid number "${str}"`);
+      }
     }
+    if (!seenDigit) throw new Error(`Fixed.fromString: invalid number "${str}"`);
+
+    const intStart = i;
+    const intEnd = dot >= 0 ? dot : (expPos >= 0 ? expPos : n);
+    const fracStart = dot >= 0 ? dot + 1 : intEnd;
+    const fracEnd = expPos >= 0 ? expPos : n;
+    const intPart = s.slice(intStart, intEnd);
+    const fracPart = s.slice(fracStart, fracEnd);
+
+    let exp10 = 0;
+    if (expPos >= 0) {
+      let k = expPos + 1;
+      if (k >= n) throw new Error(`Fixed.fromString: invalid number "${str}"`);
+      let expNeg = false;
+      c = s.charCodeAt(k);
+      if (c === 45) { expNeg = true; k++; }
+      else if (c === 43) k++;
+      if (k >= n) throw new Error(`Fixed.fromString: invalid number "${str}"`);
+      let expVal = 0;
+      for (; k < n; k++) {
+        c = s.charCodeAt(k);
+        if (c < 48 || c > 57) throw new Error(`Fixed.fromString: invalid number "${str}"`);
+        expVal = expVal * 10 + (c - 48);
+      }
+      exp10 = expNeg ? -expVal : expVal;
+    }
+
+    let rawDigits = fracPart.length === 0 ? intPart : (intPart.length === 0 ? fracPart : intPart + fracPart);
+    let z = 0;
+    while (z < rawDigits.length && rawDigits.charCodeAt(z) === 48) z++;
+    if (z === rawDigits.length) {
+      return new Fixed(0n, bits > 0 ? bits : DEFAULT_BITS, 0);
+    }
+    if (z > 0) rawDigits = rawDigits.slice(z);
 
     const inputSig = rawDigits.length;
     const decExp = exp10 - fracPart.length;
@@ -542,12 +733,14 @@ export class Fixed {
 
     const minSig = Math.max(inputSig, 18);
     const need = Math.ceil((minSig - mag10) * LOG2_10) + GUARD_BITS;
-    const b = need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63;
+    const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63);
 
     const decInt = BigInt(rawDigits);
     let mag: bigint;
     if (decExp >= 0) {
       mag = (decInt * pow10(decExp)) << shiftBig(b);
+    } else if (expPos < 0 && bits > 0 && intPart.length <= 9) {
+      mag = mulInvPow10(decInt, -decExp, b);
     } else {
       mag = divRoundHalfEven(decInt << shiftBig(b), pow10(-decExp));
     }
@@ -611,7 +804,10 @@ export class Fixed {
 
   /** Coerce `bigint | Quad | Triple | Double | Fixed | number | string` into a `Fixed`. */
   static from(v: any): Fixed {
+    if (typeof v === 'number') return Fixed.fromNumber(v);
+    if (typeof v === 'string') return Fixed.fromString(v);
     if (typeof v === 'bigint') return Fixed.fromBigInt(v);
+    if (v instanceof Fixed) return Fixed.clone(v);
     if (v && typeof v.x0 === 'number' && typeof v.x1 === 'number' && typeof v.x2 === 'number' && typeof v.x3 === 'number') {
       return Fixed.fromQuad(v);
     }
@@ -624,9 +820,6 @@ export class Fixed {
     if (v && typeof v.x === 'number' && typeof v.hi !== 'number' && typeof v.x0 !== 'number' && typeof v.bn !== 'bigint') {
       return Fixed.fromNumber(v.x);
     }
-    if (v instanceof Fixed) return Fixed.clone(v);
-    if (typeof v === 'number') return Fixed.fromNumber(v);
-    if (typeof v === 'string') return Fixed.fromString(v);
     if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
       return Fixed.fromBigIntFixed(v.bn, v.bits, v.sig || 0);
     }
@@ -810,6 +1003,20 @@ export class Fixed {
     out.sig = X.sig;
   }
 
+  static sign(X: Fixed): int {
+    return X.bn < 0n ? -1 : (X.bn > 0n ? 1 : 0);
+  }
+
+  static max(X: Fixed, Y: Fixed, out: Fixed): void {
+    const src = Fixed.cmp(X, Y) >= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
+  static min(X: Fixed, Y: Fixed, out: Fixed): void {
+    const src = Fixed.cmp(X, Y) <= 0 ? X : Y;
+    if (out !== src) out.copy(src);
+  }
+
   static neg(X: Fixed, out: Fixed): void {
     out.bn = -X.bn;
     out.bits = X.bits;
@@ -860,7 +1067,7 @@ export class Fixed {
     if (Y.bn === 0n) throw new RangeError('Fixed.div: division by zero');
     const xBn = X.bn, xBits = X.bits;
     const yBn = Y.bn, yBits = Y.bits;
-    out.bn = divRoundHalfEven(xBn << shiftBig(yBits), yBn);
+    out.bn = (xBn << shiftBig(yBits)) / yBn;
     out.bits = xBits;
     out.sig = 0;
   }
@@ -950,6 +1157,22 @@ export class Fixed {
     out.sig = 0;
   }
 
+  static exp(X: Fixed, out: Fixed): void { withFixedGuard(X, out, (x, dst) => realExp(fixedOps(x.bits), x, dst)); }
+  static log(X: Fixed, out: Fixed): void { withFixedGuard(X, out, (x, dst) => realLog(fixedOps(x.bits), x, dst)); }
+  static sin(X: Fixed, out: Fixed): void { withFixedGuard(X, out, (x, dst) => realSin(fixedOps(x.bits), x, dst)); }
+  static cos(X: Fixed, out: Fixed): void { withFixedGuard(X, out, (x, dst) => realCos(fixedOps(x.bits), x, dst)); }
+  static pow(X: Fixed, Y: Fixed, out: Fixed): void {
+    const bits = Math.max(X.bits, Y.bits);
+    const x = Fixed.clone(X); if (x.bits !== bits) x.rescale(bits);
+    const y = Fixed.clone(Y); if (y.bits !== bits) y.rescale(bits);
+    const dst = new Fixed(0n, bits + 64, 0);
+    x.rescale(bits + 64);
+    y.rescale(bits + 64);
+    realPow(fixedOps(bits + 64), x, y, dst);
+    dst.rescale(X.bits);
+    out.copy(dst);
+  }
+
   /**
    * Fused Mandelbrot step `(zx, zy) = (zx + i*zy)^2 + (cx + i*cy)` in place.
    * Uses the 2-multiplication Karatsuba identity:
@@ -1019,10 +1242,18 @@ export class Fixed {
   mulNumber(f: float): this { Fixed.mulNumber(this, f, this); return this; }
   divNumber(f: float): this { Fixed.divNumber(this, f, this); return this; }
   abs(): this { Fixed.abs(this, this); return this; }
+  sign(): int { return Fixed.sign(this); }
+  max(y: Fixed): this { Fixed.max(this, y, this); return this; }
+  min(y: Fixed): this { Fixed.min(this, y, this); return this; }
   neg(): this { Fixed.neg(this, this); return this; }
   inv(): this { Fixed.inv(this, this); return this; }
   sqr(): this { Fixed.sqr(this, this); return this; }
   sqrt(): this { Fixed.sqrt(this, this); return this; }
+  exp(): this { Fixed.exp(this, this); return this; }
+  log(): this { Fixed.log(this, this); return this; }
+  sin(): this { Fixed.sin(this, this); return this; }
+  cos(): this { Fixed.cos(this, this); return this; }
+  pow(y: Fixed): this { Fixed.pow(this, y, this); return this; }
 
   cmp(y: Fixed): int { return Fixed.cmp(this, y); }
   eq(y: Fixed): boolean { return Fixed.eq(this, y); }
@@ -1031,6 +1262,114 @@ export class Fixed {
   lt(y: Fixed): boolean { return Fixed.lt(this, y); }
   ge(y: Fixed): boolean { return Fixed.ge(this, y); }
   le(y: Fixed): boolean { return Fixed.le(this, y); }
+}
+
+const _ln2Cache = new Map<int, Fixed>();
+const _piCache = new Map<int, Fixed>();
+
+function withFixedGuard(X: Fixed, out: Fixed, fn: (x: Fixed, dst: Fixed) => void): void {
+  const bits = X.bits;
+  const work = bits + 64;
+  const x = Fixed.clone(X);
+  if (x.bits !== work) x.rescale(work);
+  const dst = new Fixed(0n, work, 0);
+  fn(x, dst);
+  dst.rescale(bits);
+  out.copy(dst);
+}
+
+function atanInv(n: int, bits: int): Fixed {
+  // atan(1/n) = sum (-1)^k / ((2k+1) n^{2k+1})
+  const nn = BigInt(n);
+  const n2 = nn * nn;
+  let power = nn; // n^{2k+1}
+  let sum = new Fixed(0n, bits, 0);
+  const term = new Fixed(0n, bits, 0);
+  for (let k = 0; k < bits + 8; k++) {
+    const den = power * BigInt(2 * k + 1);
+    term.bn = divRoundHalfEven(1n << shiftBig(bits), den);
+    term.bits = bits;
+    if (term.bn === 0n) break;
+    if (k & 1) Fixed.sub(sum, term, sum);
+    else Fixed.add(sum, term, sum);
+    power *= n2;
+  }
+  return sum;
+}
+
+function ln2At(bits: int): Fixed {
+  const hit = _ln2Cache.get(bits);
+  if (hit !== undefined) return hit;
+  // ln2 = 2 * artanh(1/3) = 2 * sum_{k>=0} 1/((2k+1) 3^{2k+1})
+  let power = 3n;
+  const sum = new Fixed(0n, bits, 0);
+  const term = new Fixed(0n, bits, 0);
+  for (let k = 0; k < bits + 8; k++) {
+    const den = power * BigInt(2 * k + 1);
+    term.bn = divRoundHalfEven(1n << shiftBig(bits), den);
+    term.bits = bits;
+    if (term.bn === 0n) break;
+    Fixed.add(sum, term, sum);
+    power *= 9n;
+  }
+  sum.bn <<= 1n;
+  _ln2Cache.set(bits, sum);
+  return sum;
+}
+
+function piAt(bits: int): Fixed {
+  const hit = _piCache.get(bits);
+  if (hit !== undefined) return hit;
+  const a = atanInv(5, bits);
+  const b = atanInv(239, bits);
+  a.bn = (a.bn << 4n) - (b.bn << 2n); // 16 atan(1/5) - 4 atan(1/239)
+  _piCache.set(bits, a);
+  return a;
+}
+
+function fixedOps(bits: int): RealOps<Fixed> {
+  return {
+    alloc: () => new Fixed(0n, bits, 0),
+    copy: (src, dst) => { dst.copy(src); dst.bits = src.bits; },
+    setNumber: (dst, n) => {
+      const v = Fixed.fromNumber(n);
+      if (v.bits !== bits) v.rescale(bits);
+      dst.copy(v);
+    },
+    toNumber: (x) => x.toNumber(),
+    add: Fixed.add, sub: Fixed.sub, mul: Fixed.mul, div: Fixed.div,
+    abs: Fixed.abs, neg: Fixed.neg, cmp: Fixed.cmp, isZero: Fixed.isZero,
+    isNeg: (x) => x.bn < 0n,
+    isFinite: () => true,
+    isNaN: () => false,
+    mulPow2: (a, k, out) => {
+      out.bits = a.bits;
+      out.sig = 0;
+      out.bn = k >= 0 ? a.bn << shiftBig(k) : shiftRightRoundHalfEven(a.bn, -k);
+    },
+    log2: () => ln2At(bits),
+    pi: () => piAt(bits),
+    one: () => {
+      const o = new Fixed(1n << shiftBig(bits), bits, 1);
+      return o;
+    },
+    precisionBits: () => bits,
+    setNaN: () => { throw new RangeError('Fixed: undefined result'); },
+    setInf: () => { throw new RangeError('Fixed: overflow'); },
+    roundToInt: (x) => {
+      const n = shiftRightRoundHalfEven(x.bn, x.bits);
+      return Number(n);
+    },
+    asSafeInt: (x) => {
+      const mask = (1n << shiftBig(x.bits)) - 1n;
+      if ((x.bn & mask) !== 0n) return null;
+      const n = x.bn >> shiftBig(x.bits);
+      if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(-Number.MAX_SAFE_INTEGER)) return null;
+      return Number(n);
+    },
+    onNegativeLog: () => { throw new RangeError('Fixed.log: non-positive input'); },
+    onNegativePow: () => { throw new RangeError('Fixed.pow: negative base with non-integer exponent'); },
+  };
 }
 
 export default Fixed;
