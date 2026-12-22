@@ -1,10 +1,10 @@
 ## JAMPARY: JAvascript Multiple Precision Arithmetic libraRY
 
-Modern multiple-precision arithmetic in JavaScript/WGSL across any precision range.
+Fastest arbitrary-precision arithmetic in JavaScript/WGSL across any precision range.
 
-Most arbitrary-precision libraries use one representation for everything, which makes precision <56 digits slow. JAMPARY puts five backends behind one `Real` API. You pick precision at construction: native `float64` up to 15 digits, floating-point expansions (`F64x2`, `F64x3`, `F64x4`) up to 56 digits, and limb-aligned binary (`Fixed`) with `BigInt` for unbounded precision.
+Most arbitrary-precision libraries use one representation for everything, which makes precision less than 56 digits dramatically slow. JAMPARY puts five backends behind one `Real` API. You pick precision at construction: native `float64` up to 15 digits, floating-point expansions (`F64x2`, `F64x3`, `F64x4`) up to 56 digits, and limb-aligned binary (`Fixed`) with `BigInt` for unbounded precision. Also no one support GPU.
 
-Use it whenever you need fast numeric computation across changing or wide precision ranges: fractal rendering, scientific computing, numerical solvers. Don't use it for money calculations.
+Use it whenever you need fast numeric computation across changing or wide precision ranges: fractal rendering, scientific computing, numerical solvers. Don't use it for money calculations, it's not focused on rounding yet.
 
 ```mermaid
 flowchart LR
@@ -131,10 +131,10 @@ See [docs/](docs/README.md) for mutation rules, precision model and how to write
 
 ## 2do
 
-- [x] Five-tier ladder: `f64` / `F64x2` / `F64x3` / `F64x4` / `Fixed`
+- [x] Five-tier ladder: `f64` / `f64x2` / `f64x3` / `f64x4` / `fixed`
 - [x] Pi / mandelbrot / ops testing page
 - [x] Further arithmetic and parse performance work
-- [x] WebGPU `Real` library (`f32`, `f32x2`, `f32x3`, `f32x4`, fixed limbs)
+- [x] WebGPU `Real` library (`f32`, `f32x2`, `f32x3`, `f32x4`, `fixed`)
 - [x] Publish the current sources to npm
 
 ## References
