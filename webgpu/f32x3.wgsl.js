@@ -1,25 +1,27 @@
 // Triple-single (Float32x3) arithmetic for WebGPU.
-// Algorithms: MultiFloats.jl (MIT, David K. Zhang).
-// Every +, -, *, / goes through add/sub/mul/div. twoProd uses native fma.
+// In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
 
-fn add(a: f32, b: f32) -> f32 { return select(a, a + b, b != 0.); }
-fn sub(a: f32, b: f32) -> f32 { return select(a, a - b, b != 0.); }
-fn mul(a: f32, b: f32) -> f32 { return select(a, a * b, b != 1.); }
-fn div(a: f32, b: f32) -> f32 { return select(a, a / b, b != 1.); }
+import { expansionUnary } from './unary.wgsl.js';
+
+export const wgslF32x3 = /* wgsl */ `
+fn add11(a: f32, b: f32) -> f32 { return select(a, a + b, b != 0.); }
+fn sub11(a: f32, b: f32) -> f32 { return select(a, a - b, b != 0.); }
+fn mul11(a: f32, b: f32) -> f32 { return select(a, a * b, b != 1.); }
+fn div11(a: f32, b: f32) -> f32 { return select(a, a / b, b != 1.); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
-  let s = add(a, b);
-  return vec2f(s, sub(b, sub(s, a)));
+  let s = add11(a, b);
+  return vec2f(s, sub11(b, sub11(s, a)));
 }
 
 fn twoSum(a: f32, b: f32) -> vec2f {
-  let s = add(a, b);
-  let b1 = sub(s, a);
-  return vec2f(s, add(sub(b, b1), sub(a, sub(s, b1))));
+  let s = add11(a, b);
+  let b1 = sub11(s, a);
+  return vec2f(s, add11(sub11(b, b1), sub11(a, sub11(s, b1))));
 }
 
 fn twoProd(a: f32, b: f32) -> vec2f {
-  let ab = mul(a, b);
+  let ab = mul11(a, b);
   return vec2f(ab, fma(a, b, -ab));
 }
 
@@ -36,7 +38,7 @@ fn add33(X: vec3f, Y: vec3f) -> vec3f {
   t = fastTwoSum(a, c);
   a = t[0];
   c = t[1];
-  b = add(b, f);
+  b = add11(b, f);
   t = twoSum(d, e);
   d = t[0];
   e = t[1];
@@ -46,7 +48,7 @@ fn add33(X: vec3f, Y: vec3f) -> vec3f {
   t = twoSum(b, c);
   b = t[0];
   c = t[1];
-  c = add(c, e);
+  c = add11(c, e);
   t = twoSum(c, d);
   c = t[0];
   d = t[1];
@@ -56,7 +58,7 @@ fn add33(X: vec3f, Y: vec3f) -> vec3f {
   t = fastTwoSum(a, b);
   a = t[0];
   b = t[1];
-  c = add(c, d);
+  c = add11(c, d);
   t = fastTwoSum(b, c);
   b = t[0];
   c = t[1];
@@ -82,18 +84,18 @@ fn mul33(X: vec3f, Y: vec3f) -> vec3f {
   var s = twoSum(p01, t[0]);
   p01 = s[0];
   var p10 = s[1];
-  e01 = add(e01, t[1]);
-  var p02 = add(mul(X[0], Y[2]), mul(X[2], Y[0]));
+  e01 = add11(e01, t[1]);
+  var p02 = add11(mul11(X[0], Y[2]), mul11(X[2], Y[0]));
   s = twoSum(e00, p01);
   e00 = s[0];
   p01 = s[1];
-  p02 = add(p02, mul(X[1], Y[1]));
+  p02 = add11(p02, mul11(X[1], Y[1]));
   t = fastTwoSum(p00, e00);
   p00 = t[0];
   e00 = t[1];
-  p01 = add(p01, p10);
-  e01 = add(e01, p02);
-  p01 = add(p01, e01);
+  p01 = add11(p01, p10);
+  e01 = add11(e01, p02);
+  p01 = add11(p01, e01);
   s = twoSum(e00, p01);
   e00 = s[0];
   p01 = s[1];
@@ -108,15 +110,16 @@ fn mul33(X: vec3f, Y: vec3f) -> vec3f {
 }
 
 fn div22(X: vec2f, Y: vec2f) -> vec2f {
-  let w = div(1., Y[0]);
-  let z = mul(X[0], w);
-  let r = add(fma(-Y[0], z, X[0]), fma(-Y[1], z, X[1]));
-  return fastTwoSum(z, mul(r, w));
+  let w = div11(1., Y[0]);
+  let z = mul11(X[0], w);
+  let r = add11(fma(-Y[0], z, X[0]), fma(-Y[1], z, X[1]));
+  return fastTwoSum(z, mul11(r, w));
 }
 
 fn div33(X: vec3f, Y: vec3f) -> vec3f {
   let u2 = div22(X.xy, Y.xy);
   let U = vec3f(u2, 0.);
   let R = add33(X, -mul33(Y, U));
-  return add33(U, vec3f(div(R[0], Y[0]), 0., 0.));
+  return add33(U, vec3f(div11(R[0], Y[0]), 0., 0.));
 }
+` + expansionUnary(3);

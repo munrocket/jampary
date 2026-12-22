@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Jampary tests</title>
-  <link rel="icon" href="data:;base64,iVBORwOKGO=" />
+  <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
   <style>
     html, body {
@@ -95,7 +95,7 @@
         if (!frame) {
           frame = document.createElement('iframe');
           frame.title = 'Test page';
-          frame.src = './' + file;
+          frame.src = './' + file + (file === 'benchmark.html' ? '?digits=26' : '');
           frames.appendChild(frame);
           cache[file] = frame;
         }
@@ -114,7 +114,7 @@
         });
       }
 
-      openPage('pi.html');
+      openPage('benchmark.html');
     })();
   </script>
 </body>

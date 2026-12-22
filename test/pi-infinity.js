@@ -12,7 +12,6 @@ import {
   toApproximateString as naviaryToString
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
 import { loadAllWasm, runWasmPi } from './wasm-loader.js';
 
 addMath(BigDecimal, 10);
@@ -28,10 +27,10 @@ const C3_OVER_24 = '10939058860032000';
 const LINEAR = 545140134;
 const LINEAR0 = 13591409;
 const TIER_LABEL = {
-  number: 'Single',
-  double: 'Double',
-  triple: 'Triple',
-  quad: 'Quad',
+  f64: 'F64',
+  f64x2: 'F64x2',
+  f64x3: 'F64x3',
+  f64x4: 'F64x4',
   fixed: 'Fixed'
 };
 
@@ -103,19 +102,6 @@ function jamparyTierOps(mode, work) {
     div(a, b) { return Jampary.clone(a).div(b); },
     sqrt(a) { return Jampary.clone(a).sqrt(); },
     toString(v, digits) { return formatPi(v.toString(digits + FIXED_GUARD_DIGITS), digits); }
-  };
-}
-
-function doubleJsOps() {
-  const D = DoubleJs;
-  return {
-    from(v) { return D.fromString(String(v)); },
-    add(a, b) { return D.add22(D.clone(a), b); },
-    sub(a, b) { return D.sub22(D.clone(a), b); },
-    mul(a, b) { return D.mul22(D.clone(a), b); },
-    div(a, b) { return D.div22(D.clone(a), b); },
-    sqrt(a) { return D.sqrt2(D.clone(a)); },
-    toString(v, digits) { return formatPi(v.toExponential(), digits); }
   };
 }
 
@@ -227,7 +213,6 @@ function fixedPointOps(work) {
 }
 
 const LIBRARIES = [
-  { name: 'DoubleJs', setup: doubleJsOps },
   { name: 'Jampary', setup: null },
   { name: 'NaviaryBigDecimal', setup: naviaryOps },
   { name: 'FixedPoint', setup: fixedPointOps },
@@ -243,7 +228,7 @@ const LIBRARIES = [
 ];
 
 function libraryByName(name) {
-  return LIBRARIES.find(lib => lib.name === name) || LIBRARIES[1];
+  return LIBRARIES.find(lib => lib.name === name) || LIBRARIES[0];
 }
 
 function guardForJampary(digitCount) {
@@ -259,12 +244,12 @@ function computeStep(digitCount) {
     const guard = guardForJampary(digitCount);
     const work = digitCount + guard;
     const mode = grades.jamparyModeFor(work);
-    const ops = jamparyTierOps(mode === 'number' ? 'double' : mode, work);
+    const ops = jamparyTierOps(mode === 'f64' ? 'f64x2' : mode, work);
     const value = chudnovsky(ops, work);
     return {
       text: ops.toString(value, digitCount),
       work,
-      backend: TIER_LABEL[mode === 'number' ? 'double' : mode]
+      backend: TIER_LABEL[mode === 'f64' ? 'f64x2' : mode]
     };
   }
 

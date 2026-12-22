@@ -51,3 +51,5 @@ npm test
 ```
 
 `npm test` runs the Node unit suite in `test/unit.js`. Browser demos live under `test/`.
+
+For hot loops, reuse objects and mutate them. See [Fastest code](performance.md).

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="ie=edge">
   <title>Unit Tests</title>
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
   <style>
     body {
@@ -65,11 +65,20 @@
     .toolbar button.btn-primary:hover:not(:disabled) {
       background: #1d4ed8;
     }
+    .columns {
+      display: flex;
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 28px;
+    }
+    .col {
+      flex: 1 1 0;
+      min-width: 0;
+    }
     #suites {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-width: 960px;
     }
     details.suite {
       border: 1px solid #e5e7eb;
@@ -133,9 +142,17 @@
       font-size: 12px;
       color: #7f1d1d;
     }
+    .wgsl-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+    .wgsl-table th, .wgsl-table td {
+      text-align: left;
+      padding: 4px 12px 4px 0;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .wgsl-table td.pass { color: #047857; }
+    .wgsl-table td.fail { color: #b91c1c; }
+    #status { font-size: 13px; }
     #raw-tap {
       display: none;
-      max-width: 960px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12.5px;
       line-height: 1.45;
@@ -150,20 +167,35 @@
 </head>
 <body>
   <script src="./nav.js"></script>
-  <h1 id="title">Running unit tests...</h1>
-  <div class="toolbar">
-    <div class="summary" id="summary">
-      <span class="badge" id="badge-status">Running...</span>
-      <span class="badge" id="badge-pass">Passed: 0</span>
-      <span class="badge" id="badge-fail">Failed: 0</span>
-    </div>
-    <button id="btn-all" type="button" class="active">All suites</button>
-    <button id="btn-fail" type="button">Failed only</button>
-    <button id="btn-raw" type="button">Raw TAP</button>
-    <button id="btn-rerun" type="button" class="btn-primary">Re-run</button>
+  <div class="columns">
+    <section class="col">
+      <h1 id="title">Running unit tests...</h1>
+      <div class="toolbar">
+        <div class="summary" id="summary">
+          <span class="badge" id="badge-status">Running...</span>
+          <span class="badge" id="badge-pass">Passed: 0</span>
+          <span class="badge" id="badge-fail">Failed: 0</span>
+        </div>
+        <button id="btn-all" type="button" class="active">All suites</button>
+        <button id="btn-fail" type="button">Failed only</button>
+        <button id="btn-raw" type="button">Raw TAP</button>
+        <button id="btn-rerun" type="button" class="btn-primary">Re-run</button>
+      </div>
+      <div id="suites"></div>
+      <pre id="raw-tap"></pre>
+    </section>
+    <section class="col">
+      <h1>WGSL Unit Tests</h1>
+      <div class="toolbar">
+        <div id="status">Waiting for WebGPU...</div>
+        <button id="run" type="button" class="btn-primary">Re-run</button>
+      </div>
+      <table class="wgsl-table">
+        <thead><tr><th>Test</th><th>Result</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
   </div>
-  <div id="suites"></div>
-  <pre id="raw-tap"></pre>
 
   <script>
     (function () {
@@ -340,6 +372,7 @@
 
   <script type="module">
     import './unit.js';
+    import './webgpu-unit.js';
   </script>
 </body>
 </html>

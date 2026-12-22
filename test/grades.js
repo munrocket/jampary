@@ -2,7 +2,6 @@
   var UNBOUNDED = Infinity;
   var OPS_GRADES = [15, 26, 41, 56, 100, 300, 500, 1000];
   var LIBRARY_ORDER = [
-    'DoubleJs',
     'Jampary',
     'NaviaryBigDecimal',
     'FixedPoint',
@@ -19,13 +18,11 @@
 
   var LIBRARIES = {
     Number: { maxDigits: 15, grade: '15' },
-    Single: { maxDigits: 15, grade: '15' },
-    'Jampary Single': { maxDigits: 15, grade: '15' },
-    'Jampary Double': { maxDigits: 26, grade: '26' },
-    DoubleJs: { maxDigits: 31, grade: '31' },
-    'double.js': { maxDigits: 31, grade: '31' },
-    'Jampary Triple': { maxDigits: 41, grade: '41' },
-    'Jampary Quad': { maxDigits: 56, grade: '56' },
+    F64: { maxDigits: 15, grade: '15' },
+    'Jampary F64': { maxDigits: 15, grade: '15' },
+    'Jampary F64x2': { maxDigits: 26, grade: '26' },
+    'Jampary F64x3': { maxDigits: 41, grade: '41' },
+    'Jampary F64x4': { maxDigits: 56, grade: '56' },
     Jampary: { maxDigits: UNBOUNDED, grade: '∞' },
     'Jampary Fixed': { maxDigits: UNBOUNDED, grade: '∞' },
     DecimalJs: { maxDigits: UNBOUNDED, grade: '∞' },
@@ -65,11 +62,27 @@
   }
 
   function jamparyModeFor(digits) {
-    if (digits <= 15) return 'number';
-    if (digits <= 26) return 'double';
-    if (digits <= 41) return 'triple';
-    if (digits <= 56) return 'quad';
+    if (digits <= 15) return 'f64';
+    if (digits <= 26) return 'f64x2';
+    if (digits <= 41) return 'f64x3';
+    if (digits <= 56) return 'f64x4';
     return 'fixed';
+  }
+
+  var CLASS_LABEL = {
+    f64: 'F64',
+    f64x2: 'F64x2',
+    f64x3: 'F64x3',
+    f64x4: 'F64x4',
+    fixed: 'Fixed'
+  };
+
+  function classLabel(digits) {
+    return CLASS_LABEL[jamparyModeFor(digits)];
+  }
+
+  function digitsClassLabel(digits) {
+    return digits + ' | ' + classLabel(digits);
   }
 
   root.JamparyGrades = {
@@ -81,6 +94,8 @@
     maxDigits: maxDigits,
     gradeLabel: gradeLabel,
     supports: supports,
-    jamparyModeFor: jamparyModeFor
+    jamparyModeFor: jamparyModeFor,
+    classLabel: classLabel,
+    digitsClassLabel: digitsClassLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

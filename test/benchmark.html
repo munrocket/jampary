@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="ie=edge">
   <title>Ops &amp; String Conversion Benchmark</title>
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
   <style>
     body {
@@ -160,18 +160,7 @@
     <button id="run" type="button" class="btn-primary" disabled>Run</button>
   </div>
   <div class="bench-note" id="bench-note">
-    Measuring <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>string &rarr; arb</code>, <code>arb &rarr; string</code>,
-    <code>sin</code>, <code>cos</code>, <code>exp</code>, and <code>log</code>
-    at the selected digits over 64 deterministic operands (<code>ns/op</code>, lower is faster).<br>
-    Notes: libraries below the selected digits show <code>-</code>; a missing native API also shows <code>-</code>;
-    a result that throws, does not converge, or is non-finite shows red <code>fail</code>;
-    <code>DoubleJs</code> is fixed 106-bit (~31 digits); <code>BigFloat32</code> has no division (<code>n/a</code>);
-    <code>NaviaryBigDecimal</code> has no native string parser, so <code>string &rarr; arb</code> uses a decimal-string adapter;
-    <code>sin</code>/<code>cos</code> use the mixed operand pool; <code>exp</code> uses arguments in <code>(-1, 1)</code>; <code>log</code> is natural log on positive arguments.
-    WASM libraries execute native batch loops inside WebAssembly.
-    <code>ops geomean</code> is the geometric mean of <code>+</code> <code>-</code> <code>*</code> <code>/</code>;
-    <code>trigs geomean</code> is the geometric mean of <code>sin</code> <code>cos</code> <code>exp</code> <code>log</code>;
-    <code>conv geomean</code> is the geometric mean of <code>string &rarr; arb</code> and <code>arb &rarr; string</code>.
+    ns/op over 64 operands, lower is faster. <code>-</code> is unsupported. <code>fail</code> is a bad result.
   </div>
 
   <div id="bench-results"></div>
@@ -206,11 +195,11 @@
       <div id="chart-div" class="chart-box"></div>
     </div>
     <div class="chart-card">
-      <h2>String &rarr; Arb &mdash; ns/op</h2>
+      <h2>String &rarr; Real &mdash; ns/op</h2>
       <div id="chart-parse" class="chart-box"></div>
     </div>
     <div class="chart-card">
-      <h2>Arb &rarr; String &mdash; ns/op</h2>
+      <h2>Real &rarr; String &mdash; ns/op</h2>
       <div id="chart-format" class="chart-box"></div>
     </div>
     <div class="chart-card">

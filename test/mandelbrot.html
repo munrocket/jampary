@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="ie=edge">
   <title>Mandelbrot Benchmark</title>
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
   <style>
     body {
@@ -49,7 +49,6 @@
     JS and WASM paths render a full frame per call (hoisted constants / whole-kernel WASM); thumbnails are 15×10. Jampary’s orbit uses fused <code>csqrAdd</code>. The split test caps Jampary at 100 digits.
   </div>
   <div style="padding-top: 10px">
-    <span><canvas id="withDoubleJs" width="15" height="10"></canvas></span>
     <span><canvas id="withJampary" width="15" height="10"></canvas></span>
     <span><canvas id="withNaviaryBigDecimal" width="15" height="10"></canvas></span>
     <span><canvas id="withFixedPoint" width="15" height="10"></canvas></span>

@@ -49,18 +49,20 @@ They are the safer default for ordinary application code.
 ## 3. Static kernels write to `out`
 
 ```js
-const out = new Double();
-Double.add(x, y, out);   // out = x + y
-Double.add(x, y, x);     // in-place
+const out = new F64x2();
+F64x2.add(x, y, out);   // out = x + y
+F64x2.add(x, y, x);     // in-place
 ```
 
-Kernels exist for hot loops. They do not allocate except inside the callee’s scratch space. `out` may alias an input.
+Read a kernel as reverse Polish notation: inputs first, destination last. `F64x2.add(x, y, out)` means “`x` `y` add, store in `out`.” The same operation is `add22` in the monomorphic dispatch and in the WGSL `f32x2` shader. `F64` uses `add11`, `F64x3` uses `add33`, and `F64x4` uses `add44`. `sub`, `mul`, and `div` follow the same numbering.
+
+Kernels exist for hot loops. They do not allocate except inside the callee’s scratch space. `out` may alias an input. The loop recipe is in [Fastest code](performance.md).
 
 In-place unified helpers (`addInPlace`, `mulInPlace`, `sqrInPlace`, `clone`) follow the same `out` convention.
 
 ## Constants
 
-`ZERO`, `ONE`, and backend constants such as `Double.Pi` are frozen. Mutating them throws. Clone a constant before using an instance method:
+`ZERO`, `ONE`, and backend constants such as `F64x2.Pi` are frozen. Mutating them throws. Clone a constant before using an instance method:
 
 ```js
 clone(ONE).add(from(2));

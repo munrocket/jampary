@@ -9,6 +9,9 @@ export interface RealOps<T> {
     sub(a: T, b: T, out: T): void;
     mul(a: T, b: T, out: T): void;
     div(a: T, b: T, out: T): void;
+    sqr(a: T, out: T): void;
+    mulNumber(a: T, f: float, out: T): void;
+    divNumber(a: T, f: float, out: T): void;
     abs(a: T, out: T): void;
     neg(a: T, out: T): void;
     cmp(a: T, b: T): int;

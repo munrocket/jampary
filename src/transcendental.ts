@@ -1,6 +1,6 @@
 /**
- * Shared exp / log / pow / sin / cos kernels for expansion and Fixed backends.
- * Single uses native Math.*; this module is the multi-precision path.
+ * Shared exp / log / pow / sin / cos kernels for expansion backends (F64x2 / F64x3 / F64x4).
+ * F64 uses native Math.*; Fixed uses dedicated BigInt kernels in fixed.ts.
  */
 
 type float = number;
@@ -15,6 +15,9 @@ export interface RealOps<T> {
   sub(a: T, b: T, out: T): void;
   mul(a: T, b: T, out: T): void;
   div(a: T, b: T, out: T): void;
+  sqr(a: T, out: T): void;
+  mulNumber(a: T, f: float, out: T): void;
+  divNumber(a: T, f: float, out: T): void;
   abs(a: T, out: T): void;
   neg(a: T, out: T): void;
   cmp(a: T, b: T): int;
@@ -38,21 +41,119 @@ export interface RealOps<T> {
 }
 
 const LN2 = 0.6931471805599453;
+const INV_LN2 = Math.LOG2E;
 const PI = 3.141592653589793;
+const INV_HALF_PI = 2.0 / Math.PI;
 
-function seriesLimit(bits: int): int {
-  return Math.max(12, Math.ceil(bits / 3) + 8);
+interface OpsCache<T> {
+  bits: int;
+  expS: int;
+  expInvF: T[];       // 1/k! for k = 1..K_exp
+  cosS: int;
+  cosInvEven: T[];    // 1/(2k)! for k = 1..K_cos
+  sinM: int;
+  invPow3: T;         // 1 / 3^sinM
+  sinInvOdd: T[];     // 1/(2k+1)! for k = 0..K_sin
+  halfPi: T;
+  quarterPi: T;
+  twoThirds: T;
+  // Reusable scratch registers per ops tier (avoids per-call allocations).
+  t0: T; t1: T; t2: T; t3: T; t4: T;
 }
 
-function tinyThreshold(bits: int): float {
-  return Math.pow(2, -Math.max(20, bits - 4));
+const _opsCache = new WeakMap<RealOps<any>, OpsCache<any>>();
+
+function getOpsCache<T>(ops: RealOps<T>, X: T): OpsCache<T> {
+  let c = _opsCache.get(ops) as OpsCache<T> | undefined;
+  if (c !== undefined) return c;
+  const bits = ops.precisionBits(X);
+  const one = ops.one();
+
+  // exp(u) - 1 = u * sum_{k=1}^K u^{k-1} / k!  with |u| <= ln2 / 2^(expS+1)
+  const expS = bits <= 106 ? 6 : 8;
+  const expMinBits = expS + 1;
+  const expInvF: T[] = [];
+  const kTmp = ops.alloc();
+  let cur = ops.alloc();
+  ops.copy(one, cur);
+  let logFact = 0;
+  for (let k = 1; ; k++) {
+    if (k > 1) {
+      ops.setNumber(kTmp, k);
+      ops.div(cur, kTmp, cur);
+      logFact += Math.log2(k);
+    }
+    const entry = ops.alloc();
+    ops.copy(cur, entry);
+    expInvF.push(entry);
+    if (k * expMinBits + logFact >= bits + 12) break;
+  }
+
+  // 1 - cos(u) = u^2 * sum_{k=1}^K (-u^2)^{k-1} / (2k)!  with |u| <= (pi/4) / 2^cosS
+  const cosS = bits <= 106 ? 5 : 6;
+  const cosMinBits = 2 * cosS;
+  const cosInvEven: T[] = [];
+  ops.copy(one, cur);
+  logFact = 0;
+  for (let k = 1; ; k++) {
+    ops.setNumber(kTmp, (2 * k - 1) * (2 * k));
+    ops.div(cur, kTmp, cur);
+    logFact += Math.log2((2 * k - 1) * (2 * k));
+    const entry = ops.alloc();
+    ops.copy(cur, entry);
+    cosInvEven.push(entry);
+    if (k * cosMinBits + logFact >= bits + 12) break;
+  }
+
+  // sin(u) = u * sum_{k=0}^K (-u^2)^k / (2k+1)!  with |u| <= (pi/4) / 3^sinM
+  const sinM = bits <= 106 ? 3 : 4;
+  const pow3 = Math.pow(3, sinM);
+  const invPow3 = ops.alloc();
+  ops.setNumber(kTmp, pow3);
+  ops.div(one, kTmp, invPow3);
+  const sinMinBits = Math.floor(sinM * 3.1699); // log2(9^sinM)
+  const sinInvOdd: T[] = [];
+  ops.copy(one, cur);
+  logFact = 0;
+  for (let k = 0; ; k++) {
+    if (k > 0) {
+      ops.setNumber(kTmp, (2 * k) * (2 * k + 1));
+      ops.div(cur, kTmp, cur);
+      logFact += Math.log2((2 * k) * (2 * k + 1));
+    }
+    const entry = ops.alloc();
+    ops.copy(cur, entry);
+    sinInvOdd.push(entry);
+    if (k * sinMinBits + logFact >= bits + 12) break;
+  }
+
+  const halfPi = ops.alloc();
+  ops.mulPow2(ops.pi(), -1, halfPi);
+  const quarterPi = ops.alloc();
+  ops.mulPow2(ops.pi(), -2, quarterPi);
+
+  const twoThirds = ops.alloc();
+  ops.setNumber(kTmp, 3);
+  ops.div(one, kTmp, twoThirds);
+  ops.mulPow2(twoThirds, 1, twoThirds);
+
+  c = {
+    bits,
+    expS, expInvF,
+    cosS, cosInvEven,
+    sinM, invPow3, sinInvOdd,
+    halfPi, quarterPi, twoThirds,
+    t0: ops.alloc(), t1: ops.alloc(), t2: ops.alloc(), t3: ops.alloc(), t4: ops.alloc(),
+  };
+  _opsCache.set(ops, c);
+  return c;
 }
 
 function copyIfNeeded<T>(ops: RealOps<T>, src: T, dst: T): void {
   if (src !== dst) ops.copy(src, dst);
 }
 
-/** exp(x) via range reduction `x = n ln2 + r` and Taylor series on `r`. */
+/** exp(x) via range reduction `x = n ln2 + r`, halving `u = r * 2^-s`, zero-div Horner `expm1`, and `s` doublings `y <- 2y + y^2`. */
 export function realExp<T>(ops: RealOps<T>, X: T, out: T): void {
   if (ops.isNaN(X)) { ops.setNaN(out); return; }
   if (!ops.isFinite(X)) {
@@ -62,38 +163,47 @@ export function realExp<T>(ops: RealOps<T>, X: T, out: T): void {
   }
   if (ops.isZero(X)) { ops.copy(ops.one(), out); return; }
 
-  const bits = ops.precisionBits(X);
-  const n = ops.roundToInt(divToTemp(ops, X, ops.log2()));
-  const r = ops.alloc();
-  const nLog2 = ops.alloc();
-  ops.setNumber(nLog2, n);
-  ops.mul(nLog2, ops.log2(), nLog2);
-  ops.sub(X, nLog2, r);
+  const xf = ops.toNumber(X);
+  if (xf > 710.0) { ops.setInf(out, 1); return; }
+  if (xf < -750.0) { ops.setNumber(out, 0); return; }
 
-  const sum = ops.alloc();
-  const term = ops.alloc();
-  const kVal = ops.alloc();
-  ops.copy(ops.one(), sum);
-  ops.copy(ops.one(), term);
-  const maxK = seriesLimit(bits) + 12;
-  const eps = tinyThreshold(bits);
-  for (let k = 1; k <= maxK; k++) {
-    ops.mul(term, r, term);
-    ops.setNumber(kVal, k);
-    ops.div(term, kVal, term);
-    ops.add(sum, term, sum);
-    if (Math.abs(ops.toNumber(term)) < eps && k > 6) break;
+  const c = getOpsCache(ops, X);
+  const r = c.t0;
+  const u = c.t1;
+  const sum = c.t2;
+  const tmp = c.t3;
+
+  const n = Math.round(xf * INV_LN2);
+  if (n !== 0) {
+    ops.mulNumber(ops.log2(), n, tmp);
+    ops.sub(X, tmp, r);
+  } else {
+    ops.copy(X, r);
   }
+
+  // Halve r by expS bits so |u| <= 2^-(expS+1), evaluate y = expm1(u) via zero-div Horner.
+  const s = c.expS;
+  ops.mulPow2(r, -s, u);
+  const invF = c.expInvF;
+  const K = invF.length - 1;
+  ops.copy(invF[K], sum);
+  for (let k = K - 1; k >= 0; k--) {
+    ops.mul(sum, u, sum);
+    ops.add(sum, invF[k], sum);
+  }
+  ops.mul(sum, u, sum); // sum = expm1(u)
+
+  // Double s times: expm1(2t) = 2*y + y^2 (preserves all bits without 1+y cancellation).
+  for (let i = 0; i < s; i++) {
+    ops.sqr(sum, tmp);
+    ops.mulPow2(sum, 1, sum);
+    ops.add(sum, tmp, sum);
+  }
+  ops.add(sum, ops.one(), sum);
   ops.mulPow2(sum, n, out);
 }
 
-function divToTemp<T>(ops: RealOps<T>, a: T, b: T): T {
-  const q = ops.alloc();
-  ops.div(a, b, q);
-  return q;
-}
-
-/** Natural log. Non-positive inputs follow the backend sqrt convention. */
+/** Natural log via 53-bit seed + quintic Halley `r = (x - e^y)/(x + e^y)`, `y += 2r + (2/3)r^3`. */
 export function realLog<T>(ops: RealOps<T>, X: T, out: T): void {
   if (ops.isNaN(X)) { ops.setNaN(out); return; }
   if (ops.isZero(X) || ops.isNeg(X)) {
@@ -104,22 +214,48 @@ export function realLog<T>(ops: RealOps<T>, X: T, out: T): void {
   }
   if (!ops.isFinite(X)) { ops.setInf(out, 1); return; }
 
-  const bits = ops.precisionBits(X);
+  const c = getOpsCache(ops, X);
+  // Keep own locals because realExp uses c.t0..c.t3.
+  const xCopy = ops.alloc();
+  ops.copy(X, xCopy);
   const y = ops.alloc();
-  const seed = Math.log(ops.toNumber(X));
-  ops.setNumber(y, Number.isFinite(seed) ? seed : 0);
+  const ey = ops.alloc();
+  const num = ops.alloc();
+  const den = ops.alloc();
+  const r = ops.alloc();
+  const r2 = ops.alloc();
 
-  // Newton: y <- y - 1 + x * exp(-y). Each step roughly doubles digits.
-  const expNeg = ops.alloc();
-  const prod = ops.alloc();
-  const one = ops.one();
-  const steps = bits <= 53 ? 1 : bits <= 106 ? 2 : bits <= 159 ? 3 : bits <= 212 ? 4 : Math.ceil(Math.log2(bits / 53)) + 2;
-  for (let i = 0; i < steps; i++) {
-    ops.neg(y, expNeg);
-    realExp(ops, expNeg, expNeg);
-    ops.mul(X, expNeg, prod);
-    ops.sub(y, one, y);
-    ops.add(y, prod, y);
+  const xf = ops.toNumber(xCopy);
+  let seed: float;
+  if (Math.abs(xf - 1.0) < 1e-6) {
+    // Preserve full 53 significant bits near x = 1.
+    ops.sub(xCopy, ops.one(), num);
+    seed = Math.log1p(ops.toNumber(num));
+  } else {
+    seed = Math.log(xf);
+  }
+  ops.setNumber(y, Number.isFinite(seed) ? seed : 0.0);
+
+  // Quintic step: 52 bits -> ~260 bits in 1 step (covers F64x2/F64x3/F64x4 in a single exp!).
+  const maxSteps = c.bits <= 240 ? 2 : Math.ceil(Math.log(c.bits / 50) / Math.log(5)) + 1;
+  for (let i = 0; i < maxSteps; i++) {
+    realExp(ops, y, ey);
+    ops.sub(xCopy, ey, num);
+    ops.add(xCopy, ey, den);
+    ops.div(num, den, r);
+    const rf = Math.abs(ops.toNumber(r));
+    // y += 2*r + (2/3)*r^3
+    ops.mulPow2(r, 1, num);
+    if (rf > 1e-22) {
+      ops.sqr(r, r2);
+      ops.mul(r2, r, r2);
+      ops.mul(r2, c.twoThirds, r2);
+      ops.add(num, r2, num);
+    }
+    ops.add(y, num, y);
+    // If |r| < 2^-50 on step 0, quintic residual is < 2^-250 > 212 bits: done!
+    if (c.bits <= 220 && rf < 1e-14) break;
+    if (rf === 0.0) break;
   }
   ops.copy(y, out);
 }
@@ -133,8 +269,8 @@ function integerPow<T>(ops: RealOps<T>, base: T, exp: int, out: T): void {
   if (n < 0) n = -n;
   while (n > 0) {
     if (n & 1) ops.mul(result, b, result);
-    n >>= 1;
-    if (n > 0) ops.mul(b, b, b);
+    n = Math.floor(n / 2);
+    if (n > 0) ops.sqr(b, b);
   }
   if (exp < 0) ops.div(ops.one(), result, out);
   else ops.copy(result, out);
@@ -169,107 +305,111 @@ export function realPow<T>(ops: RealOps<T>, X: T, Y: T, out: T): void {
   realExp(ops, prod, out);
 }
 
-function reduceAngle<T>(ops: RealOps<T>, X: T, r: T): void {
-  const twoPi = ops.alloc();
-  ops.mulPow2(ops.pi(), 1, twoPi);
-  const k = ops.roundToInt(divToTemp(ops, X, twoPi));
-  const kTwoPi = ops.alloc();
-  ops.setNumber(kTwoPi, k);
-  ops.mul(kTwoPi, twoPi, kTwoPi);
-  ops.sub(X, kTwoPi, r);
+function evalCosReduced<T>(ops: RealOps<T>, c: OpsCache<T>, r: T, out: T): void {
+  const u = c.t1;
+  const u2 = c.t2;
+  const v = c.t3;
+  const tmp = c.t4;
 
-  // Fold into [-pi/2, pi/2] later via caller flags; keep r in [-pi, pi].
-  const pi = ops.pi();
-  if (ops.cmp(r, pi) > 0) ops.sub(r, twoPi, r);
-  else {
-    const negPi = ops.alloc();
-    ops.neg(pi, negPi);
-    if (ops.cmp(r, negPi) < 0) ops.add(r, twoPi, r);
+  // Halve by cosS bits, evaluate v = 1 - cos(u) = u^2 * sum_{k=1}^K (-u^2)^{k-1}/(2k)!.
+  ops.mulPow2(r, -c.cosS, u);
+  ops.sqr(u, u2);
+  const invE = c.cosInvEven;
+  const K = invE.length - 1;
+  ops.copy(invE[K], v);
+  for (let k = K - 1; k >= 0; k--) {
+    ops.mul(v, u2, v);
+    ops.sub(invE[k], v, v);
   }
+  ops.mul(v, u2, v); // v = 1 - cos(u)
+
+  // Double cosS times: v(2t) = 4v - 2v^2.
+  for (let i = 0; i < c.cosS; i++) {
+    ops.sqr(v, tmp);
+    ops.mulPow2(tmp, 1, tmp);
+    ops.mulPow2(v, 2, v);
+    ops.sub(v, tmp, v);
+  }
+  ops.sub(ops.one(), v, out);
 }
 
-function taylorSinCos<T>(ops: RealOps<T>, r: T, sinOut: T, cosOut: T): void {
-  const bits = ops.precisionBits(r);
-  const x2 = ops.alloc();
-  const termS = ops.alloc();
-  const termC = ops.alloc();
-  const kVal = ops.alloc();
-  ops.mul(r, r, x2);
-  ops.copy(r, termS);
-  ops.copy(ops.one(), termC);
-  ops.copy(r, sinOut);
-  ops.copy(ops.one(), cosOut);
-  const maxK = seriesLimit(bits) + 16;
-  const eps = tinyThreshold(bits);
-  for (let k = 1; k <= maxK; k++) {
-    // cos term: multiply by -x^2 / ((2k-1)*2k)
-    ops.mul(termC, x2, termC);
-    ops.setNumber(kVal, (2 * k - 1) * (2 * k));
-    ops.div(termC, kVal, termC);
-    ops.neg(termC, termC);
-    ops.add(cosOut, termC, cosOut);
+function evalSinReduced<T>(ops: RealOps<T>, c: OpsCache<T>, r: T, out: T): void {
+  const u = c.t1;
+  const u2 = c.t2;
+  const s = c.t3;
+  const tmp = c.t4;
 
-    // sin term: multiply by -x^2 / (2k*(2k+1))
-    ops.mul(termS, x2, termS);
-    ops.setNumber(kVal, (2 * k) * (2 * k + 1));
-    ops.div(termS, kVal, termS);
-    ops.neg(termS, termS);
-    ops.add(sinOut, termS, sinOut);
-
-    if (Math.abs(ops.toNumber(termS)) < eps && Math.abs(ops.toNumber(termC)) < eps && k > 4) break;
+  // Divide by 3^sinM, evaluate sin(u) = u * sum_{k=0}^K (-u^2)^k/(2k+1)!.
+  ops.mul(r, c.invPow3, u);
+  ops.sqr(u, u2);
+  const invO = c.sinInvOdd;
+  const K = invO.length - 1;
+  ops.copy(invO[K], s);
+  for (let k = K - 1; k >= 0; k--) {
+    ops.mul(s, u2, s);
+    ops.sub(invO[k], s, s);
   }
+  ops.mul(s, u, s);
+
+  // Triple sinM times: sin(3t) = 3s - 4s^3.
+  for (let i = 0; i < c.sinM; i++) {
+    ops.sqr(s, tmp);
+    ops.mul(tmp, s, tmp);
+    ops.mulPow2(tmp, 2, tmp);
+    ops.mulNumber(s, 3.0, s);
+    ops.sub(s, tmp, s);
+  }
+  ops.copy(s, out);
 }
 
-function sinCos<T>(ops: RealOps<T>, X: T, sinOut: T | null, cosOut: T | null): void {
-  const dstSin = sinOut !== null ? sinOut : ops.alloc();
-  const dstCos = cosOut !== null ? cosOut : ops.alloc();
-  if (ops.isNaN(X) || !ops.isFinite(X)) {
-    ops.setNaN(dstSin);
-    ops.setNaN(dstCos);
-    return;
-  }
+function trigCore<T>(ops: RealOps<T>, X: T, out: T, wantCos: boolean): void {
+  if (ops.isNaN(X) || !ops.isFinite(X)) { ops.setNaN(out); return; }
   if (ops.isZero(X)) {
-    ops.setNumber(dstSin, 0);
-    ops.copy(ops.one(), dstCos);
+    if (wantCos) ops.copy(ops.one(), out);
+    else ops.setNumber(out, 0);
     return;
   }
 
-  const r = ops.alloc();
-  reduceAngle(ops, X, r);
-  const neg = ops.isNeg(r);
-  const x = ops.alloc();
-  ops.abs(r, x);
-  const pi = ops.pi();
-  const halfPi = ops.alloc();
-  ops.mulPow2(pi, -1, halfPi);
-  let cosSign = 1;
-  if (ops.cmp(x, halfPi) > 0) {
-    ops.sub(pi, x, x);
-    cosSign = -1;
-  }
-  const quarterPi = ops.alloc();
-  ops.mulPow2(pi, -2, quarterPi);
-  if (ops.cmp(x, quarterPi) > 0) {
-    const u = ops.alloc();
-    ops.sub(halfPi, x, u);
-    const s = ops.alloc();
-    const c = ops.alloc();
-    taylorSinCos(ops, u, s, c);
-    ops.copy(c, dstSin);
-    ops.copy(s, dstCos);
+  const c = getOpsCache(ops, X);
+  const r = c.t0;
+  const tmp = c.t4;
+
+  // Reduce modulo pi/2: x = q*(pi/2) + r with |r| <= pi/4.
+  const xf = ops.toNumber(X);
+  let q: float;
+  if (Math.abs(xf) < 1e13) {
+    q = Math.round(xf * INV_HALF_PI);
   } else {
-    taylorSinCos(ops, x, dstSin, dstCos);
+    ops.div(X, c.halfPi, tmp);
+    q = ops.roundToInt(tmp);
   }
-  if (cosSign < 0) ops.neg(dstCos, dstCos);
-  if (neg) ops.neg(dstSin, dstSin);
+  if (q !== 0) {
+    ops.mulNumber(c.halfPi, q, tmp);
+    ops.sub(X, tmp, r);
+  } else {
+    ops.copy(X, r);
+  }
+  // Fine adjustment in case xf rounding landed just outside [-pi/4, pi/4].
+  while (ops.cmp(r, c.quarterPi) > 0) { ops.sub(r, c.halfPi, r); q += 1; }
+  ops.neg(c.quarterPi, tmp);
+  while (ops.cmp(r, tmp) < 0) { ops.add(r, c.halfPi, r); q -= 1; }
+
+  const quad = ((q % 4) + 4) & 3;
+  const eff = wantCos ? ((quad + 1) & 3) : quad;
+  if ((eff & 1) !== 0) {
+    evalCosReduced(ops, c, r, out);
+  } else {
+    evalSinReduced(ops, c, r, out);
+  }
+  if ((eff & 2) !== 0) ops.neg(out, out);
 }
 
 export function realSin<T>(ops: RealOps<T>, X: T, out: T): void {
-  sinCos(ops, X, out, null);
+  trigCore(ops, X, out, false);
 }
 
 export function realCos<T>(ops: RealOps<T>, X: T, out: T): void {
-  sinCos(ops, X, null, out);
+  trigCore(ops, X, out, true);
 }
 
 export function parseSpecialFloat(s: string): float | null {

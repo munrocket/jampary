@@ -4,21 +4,21 @@
 
 | Mode | Type | Width | Safe digits |
 | --- | --- | --- | --- |
-| `'number'` | `Single` | 53-bit `float64` | 15 |
-| `'double'` | `Double` | 106-bit double-double | 26 |
-| `'triple'` | `Triple` | 159-bit triple-double | 41 |
-| `'quad'` | `Quad` | 212-bit quad-double | 56 |
+| `'f64'` | `F64` | 53-bit `float64` | 15 |
+| `'f64x2'` | `F64x2` | 106-bit double-double | 26 |
+| `'f64x3'` | `F64x3` | 159-bit triple-double | 41 |
+| `'f64x4'` | `F64x4` | 212-bit quad-double | 56 |
 | `'fixed'` | `Fixed` | binary `BigInt` | unbounded |
 
 `'auto'` (default) selects the backend from `setPrecision(digits)`:
 
-- `<= 15` → `Single`
-- `<= 26` → `Double`
-- `<= 41` → `Triple`
-- `<= 56` → `Quad`
+- `<= 15` → `F64`
+- `<= 26` → `F64x2`
+- `<= 41` → `F64x3`
+- `<= 56` → `F64x4`
 - `> 56` → `Fixed`
 
-Default precision is 16, so a fresh import starts on `Double`.
+Default precision is 16, so a fresh import starts on `F64x2`.
 
 ## Setting precision
 
@@ -26,11 +26,11 @@ Default precision is 16, so a fresh import starts on `Double`.
 import { setMode, setPrecision, getPrecision, backendTierFor } from 'jampary';
 
 setMode('auto');
-setPrecision(40);          // Triple
+setPrecision(40);          // F64x3
 console.log(getPrecision());
-console.log(backendTierFor(40)); // 'triple'
+console.log(backendTierFor(40)); // 'f64x3'
 
-setMode('quad');           // force Quad regardless of digit budget
+setMode('f64x4');          // force F64x4 regardless of digit budget
 ```
 
 `createFloat(mode, digits?)` returns an isolated handle with the same ops bound to one backend. Use it when two parts of a program need different modes.

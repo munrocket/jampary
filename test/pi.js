@@ -12,7 +12,6 @@ import {
   toApproximateString as naviaryToString
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
 import { loadAllWasm, runWasmPi } from './wasm-loader.js';
 
 addMath(BigDecimal, 10);
@@ -123,10 +122,10 @@ function chudnovsky(ops, digits) {
 
 function jamparyBackendName() {
   const sample = Jampary.from('1');
-  if (sample instanceof Jampary.Single) return 'Single';
-  if (sample instanceof Jampary.Double) return 'Double';
-  if (sample instanceof Jampary.Triple) return 'Triple';
-  if (sample instanceof Jampary.Quad) return 'Quad';
+  if (sample instanceof Jampary.F64) return 'F64';
+  if (sample instanceof Jampary.F64x2) return 'F64x2';
+  if (sample instanceof Jampary.F64x3) return 'F64x3';
+  if (sample instanceof Jampary.F64x4) return 'F64x4';
   return 'Fixed';
 }
 
@@ -251,21 +250,7 @@ function fixedPointOps(work) {
   };
 }
 
-function doubleJsOps() {
-  const D = DoubleJs;
-  return {
-    from(v) { return D.fromString(String(v)); },
-    add(a, b) { return D.add22(D.clone(a), b); },
-    sub(a, b) { return D.sub22(D.clone(a), b); },
-    mul(a, b) { return D.mul22(D.clone(a), b); },
-    div(a, b) { return D.div22(D.clone(a), b); },
-    sqrt(a) { return D.sqrt2(D.clone(a)); },
-    toString(v, digits) { return formatPi(v.toExponential(), digits); }
-  };
-}
-
 const LIBRARIES = [
-  { name: 'DoubleJs', setup: doubleJsOps },
   { name: 'Jampary', setup: jamparyOps },
   { name: 'NaviaryBigDecimal', setup: naviaryOps },
   { name: 'FixedPoint', setup: fixedPointOps },

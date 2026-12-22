@@ -1,15 +1,15 @@
 import { test } from '../node_modules/zora/dist/bundle/index.mjs';
 import {
-  Single, Double, Triple, Quad, Fixed,
+  F64, F64x2, F64x3, F64x4, Fixed,
   setPrecision, setMode, from, float, backendFor, getPrecision,
   add, sub, mul, div, exp, log, sin, cos, pow, toNumber, csqrAdd,
 } from '../dist/jampary.esm.js';
 
 const BACKENDS = [
-  { name: 'Single', Ctor: Single },
-  { name: 'Double', Ctor: Double },
-  { name: 'Triple', Ctor: Triple },
-  { name: 'Quad', Ctor: Quad },
+  { name: 'F64', Ctor: F64 },
+  { name: 'F64x2', Ctor: F64x2 },
+  { name: 'F64x3', Ctor: F64x3 },
+  { name: 'F64x4', Ctor: F64x4 },
   { name: 'Fixed', Ctor: Fixed },
 ];
 
@@ -162,10 +162,10 @@ test('in-place static kernels are safe', t => {
 });
 
 test('from(v) check order and same-type copy', t => {
-  const q = Quad.fromNumber(1.25);
-  const tr = Triple.fromNumber(1.25);
-  const d = Double.fromNumber(1.25);
-  const s = Single.fromNumber(1.25);
+  const q = F64x4.fromNumber(1.25);
+  const tr = F64x3.fromNumber(1.25);
+  const d = F64x2.fromNumber(1.25);
+  const s = F64.fromNumber(1.25);
   const f = Fixed.fromNumber(1.25);
 
   for (const { name, Ctor } of BACKENDS) {
@@ -173,10 +173,10 @@ test('from(v) check order and same-type copy', t => {
     t.ok(fromBig instanceof Ctor, `${name}.from bigint`);
     t.ok(near(fromBig.toNumber(), 5), `${name}.from bigint value`);
 
-    t.ok(near(Ctor.from(q).toNumber(), 1.25), `${name}.from Quad`);
-    t.ok(near(Ctor.from(tr).toNumber(), 1.25), `${name}.from Triple`);
-    t.ok(near(Ctor.from(d).toNumber(), 1.25), `${name}.from Double`);
-    t.ok(near(Ctor.from(s).toNumber(), 1.25), `${name}.from Single`);
+    t.ok(near(Ctor.from(q).toNumber(), 1.25), `${name}.from F64x4`);
+    t.ok(near(Ctor.from(tr).toNumber(), 1.25), `${name}.from F64x3`);
+    t.ok(near(Ctor.from(d).toNumber(), 1.25), `${name}.from F64x2`);
+    t.ok(near(Ctor.from(s).toNumber(), 1.25), `${name}.from F64`);
     t.ok(near(Ctor.from(f).toNumber(), 1.25), `${name}.from Fixed`);
     t.ok(near(Ctor.from(1.25).toNumber(), 1.25), `${name}.from number`);
     t.ok(near(Ctor.from('1.25').toNumber(), 1.25), `${name}.from string`);
@@ -254,13 +254,13 @@ test('Jampary setPrecision selects backend', t => {
   setMode('auto');
   setPrecision(15);
   t.equal(getPrecision(), 15, 'stores precision 15');
-  t.equal(backendFor(), Single, 'setPrecision(15) yields Single');
-  t.ok(from('1.25') instanceof Single, 'from() at 15 digits is Single');
+  t.equal(backendFor(), F64, 'setPrecision(15) yields F64');
+  t.ok(from('1.25') instanceof F64, 'from() at 15 digits is F64');
 
   setPrecision(20);
   t.equal(getPrecision(), 20, 'stores precision 20');
-  t.equal(backendFor(), Double, 'setPrecision(20) yields Double');
-  t.ok(from('1.25') instanceof Double, 'from() at 20 digits is Double');
+  t.equal(backendFor(), F64x2, 'setPrecision(20) yields F64x2');
+  t.ok(from('1.25') instanceof F64x2, 'from() at 20 digits is F64x2');
 
   setPrecision(63);
   t.equal(getPrecision(), 63, 'stores precision 63');
@@ -273,13 +273,13 @@ test('Jampary from/add/addFrom/addNumber', t => {
   setPrecision(15);
   const nx = from('1.25');
   const ny = from(0.75);
-  t.ok(nx instanceof Single, 'number backend from()');
-  t.equal(nx.add(ny), nx, 'Single add returns this');
-  t.ok(near(nx.toNumber(), 2), 'Single add');
+  t.ok(nx instanceof F64, 'number backend from()');
+  t.equal(nx.add(ny), nx, 'F64 add returns this');
+  t.ok(near(nx.toNumber(), 2), 'F64 add');
   nx.addFrom('0.5');
-  t.ok(near(nx.toNumber(), 2.5), 'Single addFrom');
+  t.ok(near(nx.toNumber(), 2.5), 'F64 addFrom');
   nx.addNumber(0.5);
-  t.ok(near(nx.toNumber(), 3), 'Single addNumber');
+  t.ok(near(nx.toNumber(), 3), 'F64 addNumber');
 
   setPrecision(20);
   const x = from('1.25');
@@ -371,9 +371,9 @@ test('toString keeps trailing zeros when digits requested', t => {
     t.equal(Ctor.fromNumber(2).toString(), '2', `${name} 2 default trims trailing zeros`);
   }
   for (const { name, Ctor } of [
-    { name: 'Double', Ctor: Double },
-    { name: 'Triple', Ctor: Triple },
-    { name: 'Quad', Ctor: Quad },
+    { name: 'F64x2', Ctor: F64x2 },
+    { name: 'F64x3', Ctor: F64x3 },
+    { name: 'F64x4', Ctor: F64x4 },
     { name: 'Fixed', Ctor: Fixed },
   ]) {
     t.equal(Ctor.fromString('1.5').toScientific(5), '1.5000e0', `${name} toScientific(5) keeps trailing zeros`);
@@ -383,9 +383,9 @@ test('toString keeps trailing zeros when digits requested', t => {
 
 test('expansion parse/format round-trips and scientific fallback', t => {
   const cases = [
-    { Ctor: Double, digits: 26 },
-    { Ctor: Triple, digits: 41 },
-    { Ctor: Quad, digits: 56 },
+    { Ctor: F64x2, digits: 26 },
+    { Ctor: F64x3, digits: 41 },
+    { Ctor: F64x4, digits: 56 },
   ];
   const samples = [
     '3.5', '-3.5', '0.00', '0.0012300', '-0.00045', '.5', '5.', '+42',
@@ -402,26 +402,26 @@ test('expansion parse/format round-trips and scientific fallback', t => {
     t.equal(Ctor.fromString('1.25e-3').toNumber(), 0.00125, `${Ctor.name} scientific parse`);
   }
 
-  const tie = Double.fromString('1.25');
-  t.equal(tie.toString(2), '1.2', 'Double half-even 1.25 -> 2 digits');
-  t.equal(Double.fromString('2.5').toString(1), '2', 'Double half-even 2.5 -> 1 digit');
-  t.equal(Triple.fromString('1.25').toString(2), '1.2', 'Triple half-even 1.25 -> 2 digits');
-  t.equal(Quad.fromString('2.5').toString(1), '2', 'Quad half-even 2.5 -> 1 digit');
+  const tie = F64x2.fromString('1.25');
+  t.equal(tie.toString(2), '1.2', 'F64x2 half-even 1.25 -> 2 digits');
+  t.equal(F64x2.fromString('2.5').toString(1), '2', 'F64x2 half-even 2.5 -> 1 digit');
+  t.equal(F64x3.fromString('1.25').toString(2), '1.2', 'F64x3 half-even 1.25 -> 2 digits');
+  t.equal(F64x4.fromString('2.5').toString(1), '2', 'F64x4 half-even 2.5 -> 1 digit');
 
   const nines = '9.999999999999999999999999';
-  t.equal(Double.fromString(nines).toString(26), Fixed.fromString(nines, 256).toString(26), 'Double format 9.999.. at 26 digits');
-  t.equal(Triple.fromString(nines).toString(41), Fixed.fromString(nines, 256).toString(41), 'Triple format 9.999.. at 41 digits');
-  t.equal(Quad.fromString(nines).toString(56), Fixed.fromString(nines, 256).toString(56), 'Quad format 9.999.. at 56 digits');
-  t.equal(Double.fromString(nines).toString(26)[0], '9', 'Double format does not emit a leading zero');
+  t.equal(F64x2.fromString(nines).toString(26), Fixed.fromString(nines, 256).toString(26), 'F64x2 format 9.999.. at 26 digits');
+  t.equal(F64x3.fromString(nines).toString(41), Fixed.fromString(nines, 256).toString(41), 'F64x3 format 9.999.. at 41 digits');
+  t.equal(F64x4.fromString(nines).toString(56), Fixed.fromString(nines, 256).toString(56), 'F64x4 format 9.999.. at 56 digits');
+  t.equal(F64x2.fromString(nines).toString(26)[0], '9', 'F64x2 format does not emit a leading zero');
 });
 
-test('Triple/Quad div matches high-precision Fixed and supports aliasing', t => {
+test('F64x3/F64x4 div matches high-precision Fixed and supports aliasing', t => {
   const bits = 512;
   const pairs = [
-    ['3.14159265358979323846264338327950288419716', '2.71828182845904523536028747135266249775724', Triple, 41],
-    ['1.41421356237309504880168872420969807856967', '1.73205080756887729352744634150587236694280', Triple, 41],
-    ['3.14159265358979323846264338327950288419716939937510582', '2.71828182845904523536028747135266249775724709369995957', Quad, 56],
-    ['0.69314718055994530941723212145817656807550013436025525', '1.41421356237309504880168872420969807856967187537694807', Quad, 56],
+    ['3.14159265358979323846264338327950288419716', '2.71828182845904523536028747135266249775724', F64x3, 41],
+    ['1.41421356237309504880168872420969807856967', '1.73205080756887729352744634150587236694280', F64x3, 41],
+    ['3.14159265358979323846264338327950288419716939937510582', '2.71828182845904523536028747135266249775724709369995957', F64x4, 56],
+    ['0.69314718055994530941723212145817656807550013436025525', '1.41421356237309504880168872420969807856967187537694807', F64x4, 56],
   ];
   for (const [as, bs, Ctor, digits] of pairs) {
     const a = Ctor.fromString(as);
@@ -568,10 +568,10 @@ function digitPrefix(s, n) {
 }
 
 const TRANS_BACKENDS = [
-  { name: 'Single', Ctor: Single, digits: 15 },
-  { name: 'Double', Ctor: Double, digits: 26 },
-  { name: 'Triple', Ctor: Triple, digits: 41 },
-  { name: 'Quad', Ctor: Quad, digits: 56 },
+  { name: 'F64', Ctor: F64, digits: 15 },
+  { name: 'F64x2', Ctor: F64x2, digits: 26 },
+  { name: 'F64x3', Ctor: F64x3, digits: 41 },
+  { name: 'F64x4', Ctor: F64x4, digits: 56 },
   { name: 'Fixed', Ctor: Fixed, digits: 80 },
 ];
 
@@ -742,9 +742,9 @@ test('exp log pow identities and aliasing', t => {
 
 test('expansion transcendentals match Fixed', t => {
   const samples = [
-    { Ctor: Double, digits: 26 },
-    { Ctor: Triple, digits: 41 },
-    { Ctor: Quad, digits: 56 },
+    { Ctor: F64x2, digits: 26 },
+    { Ctor: F64x3, digits: 41 },
+    { Ctor: F64x4, digits: 56 },
   ];
   const bits = 512;
   for (const { Ctor, digits } of samples) {
@@ -813,7 +813,7 @@ test('binToNumber / toNumber fast paths and csqrAdd across precisions', t => {
     const v = float(-1.7490863748149415);
     t.ok(near(toNumber(v), -1.7490863748149415, 1e-14), `toNumber active tier at ${digits}d`);
     t.ok(near(toNumber(-1e-25), -1e-25, 1e-14), `toNumber(number) at ${digits}d`);
-    t.ok(near(toNumber(Double.fromNumber(3.25)), 3.25, 1e-14), `toNumber(Double) cross-tier at ${digits}d`);
+    t.ok(near(toNumber(F64x2.fromNumber(3.25)), 3.25, 1e-14), `toNumber(F64x2) cross-tier at ${digits}d`);
     t.ok(near(toNumber(Fixed.fromNumber(-2.5).rescale(384)), -2.5, 1e-14), `toNumber(Fixed) cross-tier at ${digits}d`);
 
     const zx = float(0.75), zy = float(-0.5), cx = float(-1.25), cy = float(0.25);
@@ -828,4 +828,69 @@ test('binToNumber / toNumber fast paths and csqrAdd across precisions', t => {
   Fixed.csqrAdd(ix, iy, icx, icy);
   t.equal(ix.bn, 6n, 'Fixed.csqrAdd bits=0 real (3^2 - 2^2 + 1 = 6)');
   t.equal(iy.bn, 8n, 'Fixed.csqrAdd bits=0 imag (2*3*2 - 4 = 8)');
+});
+
+test('high-precision transcendentals, edge cases, and aliasing', t => {
+  // Identities at 100, 300, 500 digits (exercises direct & progressive Horner paths).
+  for (const digits of [100, 300, 500]) {
+    setMode('auto');
+    setPrecision(digits);
+    const keep = digits - 2;
+    const oneStr = from('1').toString(keep);
+    for (const s of ['0.37', '-2.718281828459045', '1000000.5']) {
+      const x = from(s);
+      const sv = sin(x);
+      const cv = cos(x);
+      const s2c2 = add(mul(sv, sv), mul(cv, cv));
+      t.equal(s2c2.toString(keep), oneStr, `sin^2+cos^2=1 for ${s} at ${digits}d`);
+    }
+    for (const s of ['0.5', '-1.25', '10.123456789']) {
+      const x = from(s);
+      const rt = log(exp(x));
+      t.equal(rt.toString(keep), x.toString(keep), `log(exp(${s})) at ${digits}d`);
+    }
+    for (const s of ['1.00000000000000000001', '0.99999999999999999999', '7.89']) {
+      const x = from(s);
+      const rt = exp(log(x));
+      t.equal(rt.toString(keep), x.toString(keep), `exp(log(${s})) at ${digits}d`);
+    }
+  }
+
+  // Small-bit Fixed (bits = 64 triggers w = bits + 32 guard path).
+  for (const bits of [64, 128]) {
+    const refBits = 384;
+    const digits = bits === 64 ? 16 : 34;
+    for (const [fn, arg] of [['sin', '1.23'], ['cos', '-2.34'], ['exp', '0.75'], ['log', '3.5']]) {
+      const x = Fixed.fromString(arg, bits);
+      const y = new Fixed(0n, bits);
+      Fixed[fn](x, y);
+      const ry = new Fixed(0n, refBits);
+      Fixed[fn](Fixed.fromString(arg, refBits), ry);
+      t.equal(y.toString(digits), ry.toString(digits), `Fixed(${bits}).${fn}(${arg})`);
+    }
+  }
+
+  // In-place aliasing Backend.op(x, x) across expansion backends and Fixed.
+  for (const [Ctor, digits] of [[F64x2, 26], [F64x3, 41], [F64x4, 56]]) {
+    for (const [fn, arg] of [['sin', '1.5'], ['cos', '-2.5'], ['exp', '0.6'], ['log', '1.000001']]) {
+      const a = Ctor.fromString(arg);
+      const out = transOut(Ctor, digits);
+      Ctor[fn](a, out);
+      const aliased = Ctor.fromString(arg);
+      Ctor[fn](aliased, aliased);
+      t.equal(aliased.toString(digits), out.toString(digits), `${Ctor.name}.${fn} aliasing`);
+    }
+  }
+  for (const [fn, arg] of [['sin', '1.5'], ['cos', '-2.5'], ['exp', '0.6'], ['log', '2.5']]) {
+    const a = Fixed.fromString(arg, 384);
+    const out = new Fixed(0n, 384);
+    Fixed[fn](a, out);
+    const aliased = Fixed.fromString(arg, 384);
+    Fixed[fn](aliased, aliased);
+    t.equal(aliased.bn, out.bn, `Fixed.${fn} aliasing`);
+  }
+
+  // Fixed.log throws on non-positive inputs.
+  t.throws(() => Fixed.log(Fixed.fromString('0', 384), new Fixed(0n, 384)), 'Fixed.log(0) throws');
+  t.throws(() => Fixed.log(Fixed.fromString('-1', 384), new Fixed(0n, 384)), 'Fixed.log(-1) throws');
 });

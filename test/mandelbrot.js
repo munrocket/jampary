@@ -10,7 +10,6 @@ import {
   compare as naviaryCompare
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
 /* initialization */
 
 let DECIMAL_PLACES = 63;
@@ -132,7 +131,7 @@ function renderDigitsButtons(active) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.digits = String(digits);
-    btn.textContent = String(digits);
+    btn.textContent = window.JamparyGrades.digitsClassLabel(digits);
     btn.style.fontSize = '13px';
     btn.style.padding = '4px 10px';
     if (digits === active) {
@@ -181,7 +180,7 @@ async function runMandelbrotBenchmark(maxIter, target) {
 
   const now = () => (typeof performance != 'undefined') ? performance.now() : Date.now();
   const calculators = [
-    withDoubleJs, withJampary,
+    withJampary,
     withNaviaryBigDecimal, withFixedPoint,
     withGmpWasm, withLibbfWasm,
     withBigNumberJs, withYaffleBigDecimal, withSrknzlBigDecimal,
@@ -291,80 +290,6 @@ withJampary.render = function(maxIter, target, buffer) {
         J.csqrAdd(x, y, cx, cy);
       }
       colorizer(maxIter, iter, buffer, pixel);
-    }
-  }
-};
-
-function withDoubleJs(maxIter, target, buffer, pixel) {
-  const D = DoubleJs;
-  const cx = new D(target.x), cy = new D(target.y);
-  const tdx = new D(target.dx), tdy = new D(target.dy);
-  D.sub22(cx, tdx);
-  D.add22(cx, D.div21(D.mul21(D.clone(tdx), 2 * pixel.i), buffer.width));
-  D.add22(cy, tdy);
-  D.sub22(cy, D.div21(D.mul21(D.clone(tdy), 2 * pixel.j), buffer.height));
-  const x = new D(0), y = new D(0);
-  const xx = new D(0), xy = new D(0), yy = new D(0);
-  let iter = 0;
-  while (iter++ < maxIter && (xx.hi + yy.hi) < 4) {
-    x.hi = xx.hi; x.lo = xx.lo;
-    D.sub22(x, yy);
-    D.add22(x, cx);
-    y.hi = xy.hi; y.lo = xy.lo;
-    D.add22(y, xy);
-    D.add22(y, cy);
-    xx.hi = x.hi; xx.lo = x.lo;
-    D.sqr2(xx);
-    yy.hi = y.hi; yy.lo = y.lo;
-    D.sqr2(yy);
-    xy.hi = x.hi; xy.lo = x.lo;
-    D.mul22(xy, y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
-withDoubleJs.render = function(maxIter, target, buffer) {
-  const D = DoubleJs;
-  const w = buffer.width, h = buffer.height;
-  const tx0 = D.sub22(new D(target.x), new D(target.dx));
-  const ty0 = D.add22(new D(target.y), new D(target.dy));
-  const tdx = new D(target.dx), tdy = new D(target.dy);
-  const cx = new D(0), cy = new D(0), tmp = new D(0);
-  const x = new D(0), y = new D(0);
-  const xx = new D(0), xy = new D(0), yy = new D(0);
-  const pixel = { id: 0 };
-  for (let j = 0; j < h; j++) {
-    tmp.hi = tdy.hi; tmp.lo = tdy.lo;
-    D.mul21(tmp, 2 * j);
-    D.div21(tmp, h);
-    cy.hi = ty0.hi; cy.lo = ty0.lo;
-    D.sub22(cy, tmp);
-    for (let i = 0; i < w; i++) {
-      tmp.hi = tdx.hi; tmp.lo = tdx.lo;
-      D.mul21(tmp, 2 * i);
-      D.div21(tmp, w);
-      cx.hi = tx0.hi; cx.lo = tx0.lo;
-      D.add22(cx, tmp);
-      x.hi = 0; x.lo = 0;
-      y.hi = 0; y.lo = 0;
-      xx.hi = 0; xx.lo = 0;
-      xy.hi = 0; xy.lo = 0;
-      yy.hi = 0; yy.lo = 0;
-      let iter = 0;
-      while (iter++ < maxIter && (xx.hi + yy.hi) < 4) {
-        x.hi = xx.hi; x.lo = xx.lo;
-        D.sub22(x, yy);
-        D.add22(x, cx);
-        y.hi = xy.hi; y.lo = xy.lo;
-        D.add22(y, xy);
-        D.add22(y, cy);
-        xx.hi = x.hi; xx.lo = x.lo;
-        D.sqr2(xx);
-        yy.hi = y.hi; yy.lo = y.lo;
-        D.sqr2(yy);
-        xy.hi = x.hi; xy.lo = x.lo;
-        D.mul22(xy, y);
-      }
-      colorizer(maxIter, iter - 1, buffer, pixel);
     }
   }
 };
@@ -672,16 +597,16 @@ withYaffleBigDecimal.render = function(maxIter, target, buffer) {
 };
 
 function withSrknzlBigDecimal(maxIter, target, buffer, pixel) {
-  let BD = BigDecimalJs;
+  let Real = BigDecimalJs;
   let mc = bigDecimalMc;
   let iter = 0;
-  let x = BD(0), y = BD(0);
-  let xx = BD(0), xy = BD(0), yy = BD(0);
-  let tx = BD(target.x), ty = BD(target.y);
-  let tdx = BD(target.dx), tdy = BD(target.dy);
+  let x = Real(0), y = Real(0);
+  let xx = Real(0), xy = Real(0), yy = Real(0);
+  let tx = Real(target.x), ty = Real(target.y);
+  let tdx = Real(target.dx), tdy = Real(target.dy);
   let cx = tx.subtract(tdx).add(tdx.multiply(2 * pixel.i, mc).divideWithMathContext(buffer.width, mc));
   let cy = ty.add(tdy).subtract(tdy.multiply(2 * pixel.j, mc).divideWithMathContext(buffer.height, mc));
-  let four = BD(4);
+  let four = Real(4);
   while (iter++ < maxIter && xx.add(yy).compareTo(four) < 0) {
     x = xx.subtract(yy).add(cx);
     y = xy.add(xy).add(cy);
@@ -692,14 +617,14 @@ function withSrknzlBigDecimal(maxIter, target, buffer, pixel) {
   colorizer(maxIter, iter - 1, buffer, pixel);
 }
 withSrknzlBigDecimal.render = function(maxIter, target, buffer) {
-  const BD = BigDecimalJs;
+  const Real = BigDecimalJs;
   const mc = bigDecimalMc;
   const w = buffer.width, h = buffer.height;
-  const tx = BD(target.x), ty = BD(target.y);
-  const tdx = BD(target.dx), tdy = BD(target.dy);
+  const tx = Real(target.x), ty = Real(target.y);
+  const tdx = Real(target.dx), tdy = Real(target.dy);
   const tx0 = tx.subtract(tdx), ty0 = ty.add(tdy);
-  const four = BD(4);
-  const zero = BD(0);
+  const four = Real(4);
+  const zero = Real(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.subtract(tdy.multiply(2 * j, mc).divideWithMathContext(h, mc));

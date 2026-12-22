@@ -4,16 +4,16 @@
  * Unifies a 5-tier CPU precision ladder behind one API with zero-branch ES
  * live-binding dispatch switched only when `setMode(mode)` runs:
  *   - `'auto'`   (default):
- *       - `digits <= 15` → `Single`     (53-bit IEEE float64, 1 × f64)
- *       - `digits <= 26` → `Double`     (106-bit IEEE double-double, 2 × f64)
- *       - `digits <= 41` → `Triple`     (159-bit IEEE triple-double, 3 × f64)
- *       - `digits <= 56` → `Quad`       (212-bit IEEE quad-double,   4 × f64)
+ *       - `digits <= 15` → `F64`     (53-bit IEEE float64, 1 × f64)
+ *       - `digits <= 26` → `F64x2`     (106-bit IEEE double-double, 2 × f64)
+ *       - `digits <= 41` → `F64x3`     (159-bit IEEE triple-double, 3 × f64)
+ *       - `digits <= 56` → `F64x4`       (212-bit IEEE quad-double,   4 × f64)
  *       - `digits >  56` → `Fixed`      (64-bit limb-aligned binary `BigInt`)
- *   - `'number'`: force 53-bit `Single` across orbits, Newton, loops, and view math.
- *   - `'double'`: force 106-bit `Double` across orbits, Newton, loops, and view math.
- *   - `'triple'`: force 159-bit `Triple` across orbits, Newton, loops, and view math.
- *   - `'quad'`:   force 212-bit `Quad` across orbits, Newton, loops, and view math.
- *   - `'fixed'`:  force binary `Fixed` across orbits, Newton, loops, and view math.
+ *   - `'f64'`: force 53-bit `F64`.
+ *   - `'f64x2'`: force 106-bit `F64x2`.
+ *   - `'f64x3'`: force 159-bit `F64x3`.
+ *   - `'f64x4'`:   force 212-bit `F64x4`.
+ *   - `'fixed'`:  force binary `Fixed`.
  *
  * Exports:
  *   - Rounded ops: `add`, `sub`, `mul`, `div`, `exp`, `log`, `pow`, `sin`, `cos`, `cmp`,
@@ -21,24 +21,27 @@
  *   - Zero-alloc in-place hot-loop ops: `csqrAdd`, `addInPlace`, `subInPlace`,
  *     `mulInPlace`, `sqrInPlace`, `clone`.
  *   - `createFloat(mode, digits?)`: isolated pre-bound handle (supports `'auto'`
- *     with `digits` to pick `Single` vs `Double` vs `Triple` vs `Quad` vs `Fixed`).
+ *     with `digits` to pick `F64` vs `F64x2` vs `F64x3` vs `F64x4` vs `Fixed`).
  */
-import { Single, Double, Triple, Quad } from './float';
+import { F64 } from './f64';
+import { F64x2 } from './f64x2';
+import { F64x3 } from './f64x3';
+import { F64x4 } from './f64x4';
 import { Fixed, FrexpParts, binToNumber } from './fixed';
 
-export { Single, Double, Triple, Quad, Fixed, FrexpParts };
+export { F64, F64x2, F64x3, F64x4, Fixed, FrexpParts };
 
 type float = number;
 type int = number;
 
 /** CPU float mode, including `'auto'` tier selection by digit budget. */
-export type FloatMode = 'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed';
+export type FloatMode = 'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed';
 
 /** Concrete CPU precision tier (never `'auto'`). */
-export type BackendTier = 'number' | 'double' | 'triple' | 'quad' | 'fixed';
+export type BackendTier = 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed';
 
 /** Any high-precision scalar produced by the unified API. */
-export type FloatValue = Single | Double | Triple | Quad | Fixed;
+export type FloatValue = F64 | F64x2 | F64x3 | F64x4 | Fixed;
 
 /** Values accepted by `float` and the rounded arithmetic ops. */
 export type FloatInput =
@@ -57,7 +60,7 @@ export interface Rounding {
 export type RoundingArg = int | Rounding;
 
 /** Scalar class used by a precision tier. */
-export type FloatBackend = typeof Single | typeof Double | typeof Triple | typeof Quad | typeof Fixed;
+export type FloatBackend = typeof F64 | typeof F64x2 | typeof F64x3 | typeof F64x4 | typeof Fixed;
 
 export type FloatFrom = (v: FloatInput) => FloatValue;
 export type FloatBinOp = (a: FloatInput, b: FloatInput, r?: RoundingArg) => FloatValue;
@@ -109,10 +112,10 @@ export interface FloatHandle<
   negLog10Abs: (hx: FloatInput) => float | null;
 }
 
-export const NUM_MAX_DIGITS = Single.MAX_ORBIT_DIGITS;
-export const DD_MAX_DIGITS = Double.MAX_ORBIT_DIGITS;
-export const TD_MAX_DIGITS = Triple.MAX_ORBIT_DIGITS;
-export const QD_MAX_DIGITS = Quad.MAX_ORBIT_DIGITS;
+export const NUM_MAX_DIGITS = F64.MAX_ORBIT_DIGITS;
+export const DD_MAX_DIGITS = F64x2.MAX_ORBIT_DIGITS;
+export const TD_MAX_DIGITS = F64x3.MAX_ORBIT_DIGITS;
+export const QD_MAX_DIGITS = F64x4.MAX_ORBIT_DIGITS;
 
 function roundingDigits(r: RoundingArg | undefined): int {
   return r === undefined ? _precision : (typeof r === 'number' ? r : r.digits);
@@ -306,446 +309,466 @@ function fpToNumber(a: FloatInput): float {
   return genericToNumber(a);
 }
 
-// ---- Fast monomorphic Single ops (53-bit, zero mode checks) ---------------
+// ---- Fast monomorphic F64 ops (53-bit, zero mode checks) ---------------
 
-function numFrom(v: FloatInput): Single {
-  if (v instanceof Single) return v;
+function numFrom(v: FloatInput): F64 {
+  if (v instanceof F64) return v;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error(`Invalid number: ${v}`);
-    return new Single(v);
+    return new F64(v);
   }
-  return Single.from(v);
+  return F64.from(v);
 }
 
 function numClone(X: FloatValue, out?: FloatValue): FloatValue {
-  if (out instanceof Single) return out.copy(X as Single);
-  return Single.clone(X as Single);
+  if (out instanceof F64) return out.copy(X as F64);
+  return F64.clone(X as F64);
 }
 
-function numAdd(a: FloatInput, b: FloatInput): Single {
-  const x = a instanceof Single ? a : numFrom(a);
-  const y = b instanceof Single ? b : numFrom(b);
-  return new Single(x.x + y.x);
+function add11(a: FloatInput, b: FloatInput): F64 {
+  const x = a instanceof F64 ? a : numFrom(a);
+  const y = b instanceof F64 ? b : numFrom(b);
+  return new F64(x.x + y.x);
 }
 
-function numSub(a: FloatInput, b: FloatInput): Single {
-  const x = a instanceof Single ? a : numFrom(a);
-  const y = b instanceof Single ? b : numFrom(b);
-  return new Single(x.x - y.x);
+function sub11(a: FloatInput, b: FloatInput): F64 {
+  const x = a instanceof F64 ? a : numFrom(a);
+  const y = b instanceof F64 ? b : numFrom(b);
+  return new F64(x.x - y.x);
 }
 
-function numMul(a: FloatInput, b: FloatInput): Single {
-  const x = a instanceof Single ? a : numFrom(a);
-  const y = b instanceof Single ? b : numFrom(b);
-  return new Single(x.x * y.x);
+function mul11(a: FloatInput, b: FloatInput): F64 {
+  const x = a instanceof F64 ? a : numFrom(a);
+  const y = b instanceof F64 ? b : numFrom(b);
+  return new F64(x.x * y.x);
 }
 
-function numDiv(a: FloatInput, b: FloatInput): Single {
-  const x = a instanceof Single ? a : numFrom(a);
-  const y = b instanceof Single ? b : numFrom(b);
-  return new Single(x.x / y.x);
+function div11(a: FloatInput, b: FloatInput): F64 {
+  const x = a instanceof F64 ? a : numFrom(a);
+  const y = b instanceof F64 ? b : numFrom(b);
+  return new F64(x.x / y.x);
 }
 
 function numCmp(a: FloatInput, b: FloatInput): int {
-  return Single.cmp(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b));
+  return F64.cmp(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b));
 }
 
-function numTrim(v: FloatInput, digits: int): Single {
-  return Single.trimToDigits(v instanceof Single ? v : numFrom(v), digits);
+function numTrim(v: FloatInput, digits: int): F64 {
+  return F64.trimToDigits(v instanceof F64 ? v : numFrom(v), digits);
 }
 
 function numDeltaDivScale(a: FloatInput, b: FloatInput, scaleM: float, scaleE: int): float {
-  return Single.deltaDivScale(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b), scaleM, scaleE);
+  return F64.deltaDivScale(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b), scaleM, scaleE);
 }
 
 function numCsqrAdd(zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: FloatValue): void {
-  Single.csqrAdd(zx as Single, zy as Single, cx as Single, cy as Single);
+  F64.csqrAdd(zx as F64, zy as F64, cx as F64, cy as F64);
 }
 
 function numAddInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Single;
-  Single.add(X as Single, Y as Single, dst);
+  const dst = (out !== undefined ? out : X) as F64;
+  F64.add(X as F64, Y as F64, dst);
   return dst;
 }
 
 function numSubInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Single;
-  Single.sub(X as Single, Y as Single, dst);
+  const dst = (out !== undefined ? out : X) as F64;
+  F64.sub(X as F64, Y as F64, dst);
   return dst;
 }
 
 function numMulInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Single;
-  Single.mul(X as Single, Y as Single, dst);
+  const dst = (out !== undefined ? out : X) as F64;
+  F64.mul(X as F64, Y as F64, dst);
   return dst;
 }
 
 function numSqrInPlace(X: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Single;
-  Single.sqr(X as Single, dst);
+  const dst = (out !== undefined ? out : X) as F64;
+  F64.sqr(X as F64, dst);
   return dst;
 }
 
-// ---- Fast monomorphic Double ops (106-bit, zero mode checks) --------------
+// ---- Fast monomorphic F64x2 ops (106-bit, zero mode checks) --------------
 
-function ddFrom(v: FloatInput): Double {
-  if (v instanceof Double) return v;
+function ddFrom(v: FloatInput): F64x2 {
+  if (v instanceof F64x2) return v;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error(`Invalid number: ${v}`);
-    return new Double(v, 0.0);
+    return new F64x2(v, 0.0);
   }
-  return Double.from(v);
+  return F64x2.from(v);
 }
 
 function ddClone(X: FloatValue, out?: FloatValue): FloatValue {
-  if (out instanceof Double) return out.copy(X as Double);
-  return Double.clone(X as Double);
+  if (out instanceof F64x2) return out.copy(X as F64x2);
+  return F64x2.clone(X as F64x2);
 }
 
-function ddAdd(a: FloatInput, b: FloatInput): Double {
-  const out = new Double();
-  Double.add(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function add22(a: FloatInput, b: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.add(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
   return out;
 }
 
-function ddSub(a: FloatInput, b: FloatInput): Double {
-  const out = new Double();
-  Double.sub(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function sub22(a: FloatInput, b: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.sub(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
   return out;
 }
 
-function ddMul(a: FloatInput, b: FloatInput): Double {
-  const out = new Double();
-  Double.mul(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function mul22(a: FloatInput, b: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.mul(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
   return out;
 }
 
-function ddDiv(a: FloatInput, b: FloatInput): Double {
-  const out = new Double();
-  Double.div(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function div22(a: FloatInput, b: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.div(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
   return out;
 }
 
 function ddCmp(a: FloatInput, b: FloatInput): int {
-  return Double.cmp(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b));
+  return F64x2.cmp(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b));
 }
 
-function ddTrim(v: FloatInput, digits: int): Double {
-  return Double.trimToDigits(v instanceof Double ? v : ddFrom(v), digits);
+function ddTrim(v: FloatInput, digits: int): F64x2 {
+  return F64x2.trimToDigits(v instanceof F64x2 ? v : ddFrom(v), digits);
 }
 
 function ddDeltaDivScale(a: FloatInput, b: FloatInput, scaleM: float, scaleE: int): float {
-  return Double.deltaDivScale(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), scaleM, scaleE);
+  return F64x2.deltaDivScale(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), scaleM, scaleE);
 }
 
 function ddCsqrAdd(zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: FloatValue): void {
-  Double.csqrAdd(zx as Double, zy as Double, cx as Double, cy as Double);
+  F64x2.csqrAdd(zx as F64x2, zy as F64x2, cx as F64x2, cy as F64x2);
 }
 
 function ddAddInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Double;
-  Double.add(X as Double, Y as Double, dst);
+  const dst = (out !== undefined ? out : X) as F64x2;
+  F64x2.add(X as F64x2, Y as F64x2, dst);
   return dst;
 }
 
 function ddSubInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Double;
-  Double.sub(X as Double, Y as Double, dst);
+  const dst = (out !== undefined ? out : X) as F64x2;
+  F64x2.sub(X as F64x2, Y as F64x2, dst);
   return dst;
 }
 
 function ddMulInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Double;
-  Double.mul(X as Double, Y as Double, dst);
+  const dst = (out !== undefined ? out : X) as F64x2;
+  F64x2.mul(X as F64x2, Y as F64x2, dst);
   return dst;
 }
 
 function ddSqrInPlace(X: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Double;
-  Double.sqr(X as Double, dst);
+  const dst = (out !== undefined ? out : X) as F64x2;
+  F64x2.sqr(X as F64x2, dst);
   return dst;
 }
 
-// ---- Fast monomorphic Triple ops (159-bit, zero mode checks) --------------
+// ---- Fast monomorphic F64x3 ops (159-bit, zero mode checks) --------------
 
-function tdFrom(v: FloatInput): Triple {
-  if (v instanceof Triple) return v;
+function tdFrom(v: FloatInput): F64x3 {
+  if (v instanceof F64x3) return v;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error(`Invalid number: ${v}`);
-    return new Triple(v, 0.0, 0.0);
+    return new F64x3(v, 0.0, 0.0);
   }
-  return Triple.from(v);
+  return F64x3.from(v);
 }
 
 function tdClone(X: FloatValue, out?: FloatValue): FloatValue {
-  if (out instanceof Triple) return out.copy(X as Triple);
-  return Triple.clone(X as Triple);
+  if (out instanceof F64x3) return out.copy(X as F64x3);
+  return F64x3.clone(X as F64x3);
 }
 
-function tdAddOp(a: FloatInput, b: FloatInput): Triple {
-  const out = new Triple();
-  Triple.add(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function add33(a: FloatInput, b: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.add(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
   return out;
 }
 
-function tdSubOp(a: FloatInput, b: FloatInput): Triple {
-  const out = new Triple();
-  Triple.sub(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function sub33(a: FloatInput, b: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.sub(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
   return out;
 }
 
-function tdMulOp(a: FloatInput, b: FloatInput): Triple {
-  const out = new Triple();
-  Triple.mul(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function mul33(a: FloatInput, b: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.mul(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
   return out;
 }
 
-function tdDivOp(a: FloatInput, b: FloatInput): Triple {
-  const out = new Triple();
-  Triple.div(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function div33(a: FloatInput, b: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.div(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
   return out;
 }
 
 function tdCmpOp(a: FloatInput, b: FloatInput): int {
-  return Triple.cmp(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b));
+  return F64x3.cmp(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b));
 }
 
-function tdTrim(v: FloatInput, digits: int): Triple {
-  return Triple.trimToDigits(v instanceof Triple ? v : tdFrom(v), digits);
+function tdTrim(v: FloatInput, digits: int): F64x3 {
+  return F64x3.trimToDigits(v instanceof F64x3 ? v : tdFrom(v), digits);
 }
 
 function tdDeltaDivScale(a: FloatInput, b: FloatInput, scaleM: float, scaleE: int): float {
-  return Triple.deltaDivScale(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), scaleM, scaleE);
+  return F64x3.deltaDivScale(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), scaleM, scaleE);
 }
 
 function tdCsqrAdd(zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: FloatValue): void {
-  Triple.csqrAdd(zx as Triple, zy as Triple, cx as Triple, cy as Triple);
+  F64x3.csqrAdd(zx as F64x3, zy as F64x3, cx as F64x3, cy as F64x3);
 }
 
 function tdAddInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Triple;
-  Triple.add(X as Triple, Y as Triple, dst);
+  const dst = (out !== undefined ? out : X) as F64x3;
+  F64x3.add(X as F64x3, Y as F64x3, dst);
   return dst;
 }
 
 function tdSubInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Triple;
-  Triple.sub(X as Triple, Y as Triple, dst);
+  const dst = (out !== undefined ? out : X) as F64x3;
+  F64x3.sub(X as F64x3, Y as F64x3, dst);
   return dst;
 }
 
 function tdMulInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Triple;
-  Triple.mul(X as Triple, Y as Triple, dst);
+  const dst = (out !== undefined ? out : X) as F64x3;
+  F64x3.mul(X as F64x3, Y as F64x3, dst);
   return dst;
 }
 
 function tdSqrInPlace(X: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Triple;
-  Triple.sqr(X as Triple, dst);
+  const dst = (out !== undefined ? out : X) as F64x3;
+  F64x3.sqr(X as F64x3, dst);
   return dst;
 }
 
-// ---- Fast monomorphic Quad ops (212-bit, zero mode checks) ----------------
+// ---- Fast monomorphic F64x4 ops (212-bit, zero mode checks) ----------------
 
-function qdFrom(v: FloatInput): Quad {
-  if (v instanceof Quad) return v;
+function qdFrom(v: FloatInput): F64x4 {
+  if (v instanceof F64x4) return v;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error(`Invalid number: ${v}`);
-    return new Quad(v, 0.0, 0.0, 0.0);
+    return new F64x4(v, 0.0, 0.0, 0.0);
   }
-  return Quad.from(v);
+  return F64x4.from(v);
 }
 
 function qdClone(X: FloatValue, out?: FloatValue): FloatValue {
-  if (out instanceof Quad) return out.copy(X as Quad);
-  return Quad.clone(X as Quad);
+  if (out instanceof F64x4) return out.copy(X as F64x4);
+  return F64x4.clone(X as F64x4);
 }
 
-function qdAddOp(a: FloatInput, b: FloatInput): Quad {
-  const out = new Quad();
-  Quad.add(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function add44(a: FloatInput, b: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.add(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
   return out;
 }
 
-function qdSubOp(a: FloatInput, b: FloatInput): Quad {
-  const out = new Quad();
-  Quad.sub(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function sub44(a: FloatInput, b: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.sub(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
   return out;
 }
 
-function qdMulOp(a: FloatInput, b: FloatInput): Quad {
-  const out = new Quad();
-  Quad.mul(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function mul44(a: FloatInput, b: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.mul(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
   return out;
 }
 
-function qdDivOp(a: FloatInput, b: FloatInput): Quad {
-  const out = new Quad();
-  Quad.div(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function div44(a: FloatInput, b: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.div(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
   return out;
 }
 
 function qdCmpOp(a: FloatInput, b: FloatInput): int {
-  return Quad.cmp(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b));
+  return F64x4.cmp(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b));
 }
 
-function qdTrim(v: FloatInput, digits: int): Quad {
-  return Quad.trimToDigits(v instanceof Quad ? v : qdFrom(v), digits);
+function qdTrim(v: FloatInput, digits: int): F64x4 {
+  return F64x4.trimToDigits(v instanceof F64x4 ? v : qdFrom(v), digits);
 }
 
 function qdDeltaDivScale(a: FloatInput, b: FloatInput, scaleM: float, scaleE: int): float {
-  return Quad.deltaDivScale(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), scaleM, scaleE);
+  return F64x4.deltaDivScale(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), scaleM, scaleE);
 }
 
 function qdCsqrAdd(zx: FloatValue, zy: FloatValue, cx: FloatValue, cy: FloatValue): void {
-  Quad.csqrAdd(zx as Quad, zy as Quad, cx as Quad, cy as Quad);
+  F64x4.csqrAdd(zx as F64x4, zy as F64x4, cx as F64x4, cy as F64x4);
 }
 
 function qdAddInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Quad;
-  Quad.add(X as Quad, Y as Quad, dst);
+  const dst = (out !== undefined ? out : X) as F64x4;
+  F64x4.add(X as F64x4, Y as F64x4, dst);
   return dst;
 }
 
 function qdSubInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Quad;
-  Quad.sub(X as Quad, Y as Quad, dst);
+  const dst = (out !== undefined ? out : X) as F64x4;
+  F64x4.sub(X as F64x4, Y as F64x4, dst);
   return dst;
 }
 
 function qdMulInPlace(X: FloatValue, Y: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Quad;
-  Quad.mul(X as Quad, Y as Quad, dst);
+  const dst = (out !== undefined ? out : X) as F64x4;
+  F64x4.mul(X as F64x4, Y as F64x4, dst);
   return dst;
 }
 
 function qdSqrInPlace(X: FloatValue, out?: FloatValue): FloatValue {
-  const dst = (out !== undefined ? out : X) as Quad;
-  Quad.sqr(X as Quad, dst);
+  const dst = (out !== undefined ? out : X) as F64x4;
+  F64x4.sqr(X as F64x4, dst);
   return dst;
 }
 
-function numExp(a: FloatInput): Single {
-  const out = new Single();
-  Single.exp(a instanceof Single ? a : numFrom(a), out);
+function numExp(a: FloatInput): F64 {
+  const out = new F64();
+  F64.exp(a instanceof F64 ? a : numFrom(a), out);
   return out;
 }
-function numLog(a: FloatInput): Single {
-  const out = new Single();
-  Single.log(a instanceof Single ? a : numFrom(a), out);
+function numLog(a: FloatInput): F64 {
+  const out = new F64();
+  F64.log(a instanceof F64 ? a : numFrom(a), out);
   return out;
 }
-function numSin(a: FloatInput): Single {
-  const out = new Single();
-  Single.sin(a instanceof Single ? a : numFrom(a), out);
+function numSin(a: FloatInput): F64 {
+  const out = new F64();
+  F64.sin(a instanceof F64 ? a : numFrom(a), out);
   return out;
 }
-function numCos(a: FloatInput): Single {
-  const out = new Single();
-  Single.cos(a instanceof Single ? a : numFrom(a), out);
+function numCos(a: FloatInput): F64 {
+  const out = new F64();
+  F64.cos(a instanceof F64 ? a : numFrom(a), out);
   return out;
 }
-function numPow(a: FloatInput, b: FloatInput): Single {
-  const out = new Single();
-  Single.pow(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b), out);
-  return out;
-}
-
-function ddExp(a: FloatInput): Double {
-  const out = new Double();
-  Double.exp(a instanceof Double ? a : ddFrom(a), out);
-  return out;
-}
-function ddLog(a: FloatInput): Double {
-  const out = new Double();
-  Double.log(a instanceof Double ? a : ddFrom(a), out);
-  return out;
-}
-function ddSin(a: FloatInput): Double {
-  const out = new Double();
-  Double.sin(a instanceof Double ? a : ddFrom(a), out);
-  return out;
-}
-function ddCos(a: FloatInput): Double {
-  const out = new Double();
-  Double.cos(a instanceof Double ? a : ddFrom(a), out);
-  return out;
-}
-function ddPow(a: FloatInput, b: FloatInput): Double {
-  const out = new Double();
-  Double.pow(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function numPow(a: FloatInput, b: FloatInput): F64 {
+  const out = new F64();
+  F64.pow(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b), out);
   return out;
 }
 
-function tdExp(a: FloatInput): Triple {
-  const out = new Triple();
-  Triple.exp(a instanceof Triple ? a : tdFrom(a), out);
+function ddExp(a: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.exp(a instanceof F64x2 ? a : ddFrom(a), out);
   return out;
 }
-function tdLog(a: FloatInput): Triple {
-  const out = new Triple();
-  Triple.log(a instanceof Triple ? a : tdFrom(a), out);
+function ddLog(a: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.log(a instanceof F64x2 ? a : ddFrom(a), out);
   return out;
 }
-function tdSin(a: FloatInput): Triple {
-  const out = new Triple();
-  Triple.sin(a instanceof Triple ? a : tdFrom(a), out);
+function ddSin(a: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.sin(a instanceof F64x2 ? a : ddFrom(a), out);
   return out;
 }
-function tdCos(a: FloatInput): Triple {
-  const out = new Triple();
-  Triple.cos(a instanceof Triple ? a : tdFrom(a), out);
+function ddCos(a: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.cos(a instanceof F64x2 ? a : ddFrom(a), out);
   return out;
 }
-function tdPow(a: FloatInput, b: FloatInput): Triple {
-  const out = new Triple();
-  Triple.pow(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function ddPow(a: FloatInput, b: FloatInput): F64x2 {
+  const out = new F64x2();
+  F64x2.pow(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
   return out;
 }
 
-function qdExp(a: FloatInput): Quad {
-  const out = new Quad();
-  Quad.exp(a instanceof Quad ? a : qdFrom(a), out);
+function tdExp(a: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.exp(a instanceof F64x3 ? a : tdFrom(a), out);
   return out;
 }
-function qdLog(a: FloatInput): Quad {
-  const out = new Quad();
-  Quad.log(a instanceof Quad ? a : qdFrom(a), out);
+function tdLog(a: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.log(a instanceof F64x3 ? a : tdFrom(a), out);
   return out;
 }
-function qdSin(a: FloatInput): Quad {
-  const out = new Quad();
-  Quad.sin(a instanceof Quad ? a : qdFrom(a), out);
+function tdSin(a: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.sin(a instanceof F64x3 ? a : tdFrom(a), out);
   return out;
 }
-function qdCos(a: FloatInput): Quad {
-  const out = new Quad();
-  Quad.cos(a instanceof Quad ? a : qdFrom(a), out);
+function tdCos(a: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.cos(a instanceof F64x3 ? a : tdFrom(a), out);
   return out;
 }
-function qdPow(a: FloatInput, b: FloatInput): Quad {
-  const out = new Quad();
-  Quad.pow(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function tdPow(a: FloatInput, b: FloatInput): F64x3 {
+  const out = new F64x3();
+  F64x3.pow(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
+  return out;
+}
+
+function qdExp(a: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.exp(a instanceof F64x4 ? a : qdFrom(a), out);
+  return out;
+}
+function qdLog(a: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.log(a instanceof F64x4 ? a : qdFrom(a), out);
+  return out;
+}
+function qdSin(a: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.sin(a instanceof F64x4 ? a : qdFrom(a), out);
+  return out;
+}
+function qdCos(a: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.cos(a instanceof F64x4 ? a : qdFrom(a), out);
+  return out;
+}
+function qdPow(a: FloatInput, b: FloatInput): F64x4 {
+  const out = new F64x4();
+  F64x4.pow(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
   return out;
 }
 
 function fpExp(a: FloatInput, r?: RoundingArg): Fixed {
+  if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+    const out = new Fixed(0n, _fpBits, 0);
+    Fixed.exp(a, out);
+    return out;
+  }
   const out = new Fixed(0n, fpWorkingBits());
   Fixed.exp(fpFrom(a), out);
   return fpRoundResult(out, r);
 }
 function fpLog(a: FloatInput, r?: RoundingArg): Fixed {
+  if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+    const out = new Fixed(0n, _fpBits, 0);
+    Fixed.log(a, out);
+    return out;
+  }
   const out = new Fixed(0n, fpWorkingBits());
   Fixed.log(fpFrom(a), out);
   return fpRoundResult(out, r);
 }
 function fpSin(a: FloatInput, r?: RoundingArg): Fixed {
+  if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+    const out = new Fixed(0n, _fpBits, 0);
+    Fixed.sin(a, out);
+    return out;
+  }
   const out = new Fixed(0n, fpWorkingBits());
   Fixed.sin(fpFrom(a), out);
   return fpRoundResult(out, r);
 }
 function fpCos(a: FloatInput, r?: RoundingArg): Fixed {
+  if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+    const out = new Fixed(0n, _fpBits, 0);
+    Fixed.cos(a, out);
+    return out;
+  }
   const out = new Fixed(0n, fpWorkingBits());
   Fixed.cos(fpFrom(a), out);
   return fpRoundResult(out, r);
@@ -767,36 +790,36 @@ let _fpDrop64: bigint = BigInt(_fpBits - 64);
 
 function genericToNumber(a: FloatInput): float {
   if (typeof a === 'number') return a;
-  if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed) return a.toNumber();
+  if (a instanceof F64 || a instanceof F64x2 || a instanceof F64x3 || a instanceof F64x4 || a instanceof Fixed) return a.toNumber();
   return float(a).toNumber();
 }
 
 function numToNumber(a: FloatInput): float {
-  if (a instanceof Single) return a.x;
+  if (a instanceof F64) return a.x;
   if (typeof a === 'number') return a;
   return genericToNumber(a);
 }
 
 function ddToNumber(a: FloatInput): float {
-  if (a instanceof Double) return a.hi;
+  if (a instanceof F64x2) return a.hi;
   if (typeof a === 'number') return a;
   return genericToNumber(a);
 }
 
 function tdToNumber(a: FloatInput): float {
-  if (a instanceof Triple) return a.x0;
+  if (a instanceof F64x3) return a.x0;
   if (typeof a === 'number') return a;
   return genericToNumber(a);
 }
 
 function qdToNumber(a: FloatInput): float {
-  if (a instanceof Quad) return a.x0;
+  if (a instanceof F64x4) return a.x0;
   if (typeof a === 'number') return a;
   return genericToNumber(a);
 }
 
-export let ZERO: FloatValue = Double.Zero;
-export let ONE: FloatValue = Double.One;
+export let ZERO: FloatValue = F64x2.Zero;
+export let ONE: FloatValue = F64x2.One;
 
 export let float: FloatFrom = ddFrom;
 export let from: FloatFrom = ddFromNew;
@@ -824,12 +847,12 @@ export let toNumber: FloatToNumber = ddToNumber;
 
 function normalizeMode(mode?: FloatMode | string): FloatMode {
   return (
-    mode === 'number' || mode === 'double' || mode === 'triple' || mode === 'quad'
+    mode === 'f64' || mode === 'f64x2' || mode === 'f64x3' || mode === 'f64x4'
     || mode === 'fixed' || mode === 'auto'
   ) ? mode : _mode;
 }
 
-/** Active default CPU float mode (`'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed'`). */
+/** Active default CPU float mode (`'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`). */
 export function getMode(): FloatMode {
   return _mode;
 }
@@ -841,7 +864,7 @@ export function getPrecision(): int {
 
 /**
  * Store the max digit budget and switch the live backend with `backendTierFor`.
- * `setPrecision(15)` yields Single; `setPrecision(20)` yields Double; `setPrecision(63)` yields Fixed.
+ * `setPrecision(15)` yields F64; `setPrecision(20)` yields F64x2; `setPrecision(63)` yields Fixed.
  */
 export function setPrecision(digits: int): int {
   _precision = Math.max(2, digits | 0);
@@ -853,25 +876,25 @@ export function setPrecision(digits: int): int {
   return _precision;
 }
 
-function numFromNew(v: FloatInput): Single {
-  if (typeof v === 'string') return Single.fromString(v);
-  if (typeof v === 'number') return new Single(v);
-  return Single.from(v);
+function numFromNew(v: FloatInput): F64 {
+  if (typeof v === 'string') return F64.fromString(v);
+  if (typeof v === 'number') return new F64(v);
+  return F64.from(v);
 }
-function ddFromNew(v: FloatInput): Double {
-  if (typeof v === 'string') return Double.fromString(v);
-  if (typeof v === 'number') return new Double(v, 0.0);
-  return Double.from(v);
+function ddFromNew(v: FloatInput): F64x2 {
+  if (typeof v === 'string') return F64x2.fromString(v);
+  if (typeof v === 'number') return new F64x2(v, 0.0);
+  return F64x2.from(v);
 }
-function tdFromNew(v: FloatInput): Triple {
-  if (typeof v === 'string') return Triple.fromString(v);
-  if (typeof v === 'number') return new Triple(v, 0.0, 0.0);
-  return Triple.from(v);
+function tdFromNew(v: FloatInput): F64x3 {
+  if (typeof v === 'string') return F64x3.fromString(v);
+  if (typeof v === 'number') return new F64x3(v, 0.0, 0.0);
+  return F64x3.from(v);
 }
-function qdFromNew(v: FloatInput): Quad {
-  if (typeof v === 'string') return Quad.fromString(v);
-  if (typeof v === 'number') return new Quad(v, 0.0, 0.0, 0.0);
-  return Quad.from(v);
+function qdFromNew(v: FloatInput): F64x4 {
+  if (typeof v === 'string') return F64x4.fromString(v);
+  if (typeof v === 'number') return new F64x4(v, 0.0, 0.0, 0.0);
+  return F64x4.from(v);
 }
 function fpFromNew(v: FloatInput): Fixed {
   if (typeof v === 'string') return Fixed.fromString(v, _fpBits);
@@ -879,10 +902,10 @@ function fpFromNew(v: FloatInput): Fixed {
 }
 
 function applyBackendTier(tier: BackendTier): void {
-  if (tier === 'number') {
-    ZERO = Single.Zero; ONE = Single.One;
+  if (tier === 'f64') {
+    ZERO = F64.Zero; ONE = F64.One;
     float = numFrom; from = numFromNew;
-    add = numAdd; sub = numSub; mul = numMul; div = numDiv; cmp = numCmp;
+    add = add11; sub = sub11; mul = mul11; div = div11; cmp = numCmp;
     exp = numExp; log = numLog; sin = numSin; cos = numCos; pow = numPow;
     trimToDigits = numTrim;
     deltaDivScale = numDeltaDivScale;
@@ -891,10 +914,10 @@ function applyBackendTier(tier: BackendTier): void {
     mulInPlace = numMulInPlace; sqrInPlace = numSqrInPlace;
     clone = numClone;
     toNumber = numToNumber;
-  } else if (tier === 'double') {
-    ZERO = Double.Zero; ONE = Double.One;
+  } else if (tier === 'f64x2') {
+    ZERO = F64x2.Zero; ONE = F64x2.One;
     float = ddFrom; from = ddFromNew;
-    add = ddAdd; sub = ddSub; mul = ddMul; div = ddDiv; cmp = ddCmp;
+    add = add22; sub = sub22; mul = mul22; div = div22; cmp = ddCmp;
     exp = ddExp; log = ddLog; sin = ddSin; cos = ddCos; pow = ddPow;
     trimToDigits = ddTrim;
     deltaDivScale = ddDeltaDivScale;
@@ -903,10 +926,10 @@ function applyBackendTier(tier: BackendTier): void {
     mulInPlace = ddMulInPlace; sqrInPlace = ddSqrInPlace;
     clone = ddClone;
     toNumber = ddToNumber;
-  } else if (tier === 'triple') {
-    ZERO = Triple.Zero; ONE = Triple.One;
+  } else if (tier === 'f64x3') {
+    ZERO = F64x3.Zero; ONE = F64x3.One;
     float = tdFrom; from = tdFromNew;
-    add = tdAddOp; sub = tdSubOp; mul = tdMulOp; div = tdDivOp; cmp = tdCmpOp;
+    add = add33; sub = sub33; mul = mul33; div = div33; cmp = tdCmpOp;
     exp = tdExp; log = tdLog; sin = tdSin; cos = tdCos; pow = tdPow;
     trimToDigits = tdTrim;
     deltaDivScale = tdDeltaDivScale;
@@ -915,10 +938,10 @@ function applyBackendTier(tier: BackendTier): void {
     mulInPlace = tdMulInPlace; sqrInPlace = tdSqrInPlace;
     clone = tdClone;
     toNumber = tdToNumber;
-  } else if (tier === 'quad') {
-    ZERO = Quad.Zero; ONE = Quad.One;
+  } else if (tier === 'f64x4') {
+    ZERO = F64x4.Zero; ONE = F64x4.One;
     float = qdFrom; from = qdFromNew;
-    add = qdAddOp; sub = qdSubOp; mul = qdMulOp; div = qdDivOp; cmp = qdCmpOp;
+    add = add44; sub = sub44; mul = mul44; div = div44; cmp = qdCmpOp;
     exp = qdExp; log = qdLog; sin = qdSin; cos = qdCos; pow = qdPow;
     trimToDigits = qdTrim;
     deltaDivScale = qdDeltaDivScale;
@@ -942,10 +965,10 @@ function applyBackendTier(tier: BackendTier): void {
   }
 }
 
-/** Switch global CPU float mode (`'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed'`) with zero-branch dispatch. */
+/** Switch global CPU float mode (`'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`) with zero-branch dispatch. */
 export function setMode(mode: FloatMode): FloatMode {
-  if (mode !== 'auto' && mode !== 'number' && mode !== 'double' && mode !== 'triple' && mode !== 'quad' && mode !== 'fixed') {
-    throw new Error(`Invalid float mode: ${mode} (expected 'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed')`);
+  if (mode !== 'auto' && mode !== 'f64' && mode !== 'f64x2' && mode !== 'f64x3' && mode !== 'f64x4' && mode !== 'fixed') {
+    throw new Error(`Invalid float mode: ${mode} (expected 'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed')`);
   }
   _mode = mode;
   applyBackendTier(mode === 'auto' ? backendTierFor(_precision, 'auto') : mode);
@@ -953,88 +976,88 @@ export function setMode(mode: FloatMode): FloatMode {
 }
 
 /**
- * Resolve the CPU precision tier (`'number' | 'double' | 'triple' | 'quad' | 'fixed'`) for `digits` and `mode`.
- * In `'auto'`: `<= 15` → `'number'` (53b), `<= 26` → `'double'` (106b), `<= 41` → `'triple'` (159b), `<= 56` → `'quad'` (212b), `> 56` → `'fixed'`.
+ * Resolve the CPU precision tier (`'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`) for `digits` and `mode`.
+ * In `'auto'`: `<= 15` → `'f64'` (53b), `<= 26` → `'f64x2'` (106b), `<= 41` → `'f64x3'` (159b), `<= 56` → `'f64x4'` (212b), `> 56` → `'fixed'`.
  */
 export function backendTierFor(digits: int, mode?: FloatMode): BackendTier {
   const m = normalizeMode(mode);
-  if (m === 'number' || m === 'double' || m === 'triple' || m === 'quad' || m === 'fixed') return m;
-  if (digits <= NUM_MAX_DIGITS) return 'number';
-  if (digits <= DD_MAX_DIGITS) return 'double';
-  if (digits <= TD_MAX_DIGITS) return 'triple';
-  if (digits <= QD_MAX_DIGITS) return 'quad';
+  if (m === 'f64' || m === 'f64x2' || m === 'f64x3' || m === 'f64x4' || m === 'fixed') return m;
+  if (digits <= NUM_MAX_DIGITS) return 'f64';
+  if (digits <= DD_MAX_DIGITS) return 'f64x2';
+  if (digits <= TD_MAX_DIGITS) return 'f64x3';
+  if (digits <= QD_MAX_DIGITS) return 'f64x4';
   return 'fixed';
 }
 
-/** True when an orbit / Newton / loop at `digits` should use 53-bit `Single`. */
+/** True when an orbit / Newton / loop at `digits` should use 53-bit `F64`. */
 export function useNumberFor(digits: int, mode?: FloatMode): boolean {
-  return backendTierFor(digits, mode) === 'number';
+  return backendTierFor(digits, mode) === 'f64';
 }
 
-/** True when an orbit / Newton / loop at `digits` should use 106-bit `Double`. */
+/** True when an orbit / Newton / loop at `digits` should use 106-bit `F64x2`. */
 export function useDoubleFor(digits: int, mode?: FloatMode): boolean {
-  return backendTierFor(digits, mode) === 'double';
+  return backendTierFor(digits, mode) === 'f64x2';
 }
 
-/** True when an orbit / Newton / loop at `digits` should use 159-bit `Triple`. */
+/** True when an orbit / Newton / loop at `digits` should use 159-bit `F64x3`. */
 export function useTripleFor(digits: int, mode?: FloatMode): boolean {
-  return backendTierFor(digits, mode) === 'triple';
+  return backendTierFor(digits, mode) === 'f64x3';
 }
 
-/** True when an orbit / Newton / loop at `digits` should use 212-bit `Quad`. */
+/** True when an orbit / Newton / loop at `digits` should use 212-bit `F64x4`. */
 export function useQuadFor(digits: int, mode?: FloatMode): boolean {
-  return backendTierFor(digits, mode) === 'quad';
+  return backendTierFor(digits, mode) === 'f64x4';
 }
 
-/** Return the active scalar class (`Single`, `Double`, `Triple`, `Quad`, or `Fixed`) for `mode`. */
-export function backendFor(mode: 'number'): typeof Single;
-export function backendFor(mode: 'double'): typeof Double;
-export function backendFor(mode: 'triple'): typeof Triple;
-export function backendFor(mode: 'quad'): typeof Quad;
+/** Return the active scalar class (`F64`, `F64x2`, `F64x3`, `F64x4`, or `Fixed`) for `mode`. */
+export function backendFor(mode: 'f64'): typeof F64;
+export function backendFor(mode: 'f64x2'): typeof F64x2;
+export function backendFor(mode: 'f64x3'): typeof F64x3;
+export function backendFor(mode: 'f64x4'): typeof F64x4;
 export function backendFor(mode: 'fixed'): typeof Fixed;
 export function backendFor(mode: 'auto'): FloatBackend;
 export function backendFor(mode?: FloatMode): FloatBackend;
 export function backendFor(mode?: FloatMode): FloatBackend {
   const m = normalizeMode(mode);
   const tier = m === 'auto' ? backendTierFor(_precision, 'auto') : m;
-  if (tier === 'number') return Single;
-  if (tier === 'double') return Double;
-  if (tier === 'triple') return Triple;
-  if (tier === 'quad') return Quad;
+  if (tier === 'f64') return F64;
+  if (tier === 'f64x2') return F64x2;
+  if (tier === 'f64x3') return F64x3;
+  if (tier === 'f64x4') return F64x4;
   return Fixed;
 }
 
 /**
- * Create an isolated pre-bound float handle (`'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed'`)
+ * Create an isolated pre-bound float handle (`'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`)
  * with direct zero-alloc hot-loop methods (`csqrAdd`, `scalar`, `zero`, `*InPlace`).
- * When `mode === 'auto'` and `digits` is given, picks `Single` (`<= 15`), `Double` (`<= 26`), `Triple`
- * (`<= 41`), `Quad` (`<= 56`), or 64-bit limb-aligned `Fixed` (`> 56`).
+ * When `mode === 'auto'` and `digits` is given, picks `F64` (`<= 15`), `F64x2` (`<= 26`), `F64x3`
+ * (`<= 41`), `F64x4` (`<= 56`), or 64-bit limb-aligned `Fixed` (`> 56`).
  */
-export function createFloat(mode: 'number', digits?: int): FloatHandle<Single, 'number', typeof Single>;
-export function createFloat(mode: 'double', digits?: int): FloatHandle<Double, 'double', typeof Double>;
-export function createFloat(mode: 'triple', digits?: int): FloatHandle<Triple, 'triple', typeof Triple>;
-export function createFloat(mode: 'quad', digits?: int): FloatHandle<Quad, 'quad', typeof Quad>;
+export function createFloat(mode: 'f64', digits?: int): FloatHandle<F64, 'f64', typeof F64>;
+export function createFloat(mode: 'f64x2', digits?: int): FloatHandle<F64x2, 'f64x2', typeof F64x2>;
+export function createFloat(mode: 'f64x3', digits?: int): FloatHandle<F64x3, 'f64x3', typeof F64x3>;
+export function createFloat(mode: 'f64x4', digits?: int): FloatHandle<F64x4, 'f64x4', typeof F64x4>;
 export function createFloat(mode: 'fixed', digits?: int): FloatHandle<Fixed, 'fixed', typeof Fixed>;
 export function createFloat(mode?: FloatMode, digits?: int): FloatHandle;
 export function createFloat(mode: FloatMode = 'auto', digits?: int):
-  | FloatHandle<Single, 'number', typeof Single>
-  | FloatHandle<Double, 'double', typeof Double>
-  | FloatHandle<Triple, 'triple', typeof Triple>
-  | FloatHandle<Quad, 'quad', typeof Quad>
+  | FloatHandle<F64, 'f64', typeof F64>
+  | FloatHandle<F64x2, 'f64x2', typeof F64x2>
+  | FloatHandle<F64x3, 'f64x3', typeof F64x3>
+  | FloatHandle<F64x4, 'f64x4', typeof F64x4>
   | FloatHandle<Fixed, 'fixed', typeof Fixed>
   | FloatHandle {
   const tier = digits !== undefined
     ? backendTierFor(digits, mode)
     : (normalizeMode(mode) === 'auto' ? 'fixed' : normalizeMode(mode));
-  if (tier === 'number') {
+  if (tier === 'f64') {
     return {
-      mode: 'number',
-      Backend: Single,
+      mode: 'f64',
+      Backend: F64,
       bits: 53,
-      ZERO: Single.Zero, ONE: Single.One,
-      zero: () => new Single(0.0),
-      scalar: (v: FloatInput) => Single.clone(numFrom(v)),
-      float: numFrom, add: numAdd, sub: numSub, mul: numMul, div: numDiv, cmp: numCmp,
+      ZERO: F64.Zero, ONE: F64.One,
+      zero: () => new F64(0.0),
+      scalar: (v: FloatInput) => F64.clone(numFrom(v)),
+      float: numFrom, add: add11, sub: sub11, mul: mul11, div: div11, cmp: numCmp,
       exp: numExp, log: numLog, sin: numSin, cos: numCos, pow: numPow,
       csqrAdd: numCsqrAdd,
       addInPlace: numAddInPlace, subInPlace: numSubInPlace,
@@ -1044,15 +1067,15 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       frexp, toNumber: numToNumber, rounding, negLog10Abs,
     };
   }
-  if (tier === 'double') {
+  if (tier === 'f64x2') {
     return {
-      mode: 'double',
-      Backend: Double,
+      mode: 'f64x2',
+      Backend: F64x2,
       bits: 106,
-      ZERO: Double.Zero, ONE: Double.One,
-      zero: () => new Double(0.0, 0.0),
-      scalar: (v: FloatInput) => Double.clone(ddFrom(v)),
-      float: ddFrom, add: ddAdd, sub: ddSub, mul: ddMul, div: ddDiv, cmp: ddCmp,
+      ZERO: F64x2.Zero, ONE: F64x2.One,
+      zero: () => new F64x2(0.0, 0.0),
+      scalar: (v: FloatInput) => F64x2.clone(ddFrom(v)),
+      float: ddFrom, add: add22, sub: sub22, mul: mul22, div: div22, cmp: ddCmp,
       exp: ddExp, log: ddLog, sin: ddSin, cos: ddCos, pow: ddPow,
       csqrAdd: ddCsqrAdd,
       addInPlace: ddAddInPlace, subInPlace: ddSubInPlace,
@@ -1062,15 +1085,15 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       frexp, toNumber: ddToNumber, rounding, negLog10Abs,
     };
   }
-  if (tier === 'triple') {
+  if (tier === 'f64x3') {
     return {
-      mode: 'triple',
-      Backend: Triple,
+      mode: 'f64x3',
+      Backend: F64x3,
       bits: 159,
-      ZERO: Triple.Zero, ONE: Triple.One,
-      zero: () => new Triple(0.0, 0.0, 0.0),
-      scalar: (v: FloatInput) => Triple.clone(tdFrom(v)),
-      float: tdFrom, add: tdAddOp, sub: tdSubOp, mul: tdMulOp, div: tdDivOp, cmp: tdCmpOp,
+      ZERO: F64x3.Zero, ONE: F64x3.One,
+      zero: () => new F64x3(0.0, 0.0, 0.0),
+      scalar: (v: FloatInput) => F64x3.clone(tdFrom(v)),
+      float: tdFrom, add: add33, sub: sub33, mul: mul33, div: div33, cmp: tdCmpOp,
       exp: tdExp, log: tdLog, sin: tdSin, cos: tdCos, pow: tdPow,
       csqrAdd: tdCsqrAdd,
       addInPlace: tdAddInPlace, subInPlace: tdSubInPlace,
@@ -1080,15 +1103,15 @@ export function createFloat(mode: FloatMode = 'auto', digits?: int):
       frexp, toNumber: tdToNumber, rounding, negLog10Abs,
     };
   }
-  if (tier === 'quad') {
+  if (tier === 'f64x4') {
     return {
-      mode: 'quad',
-      Backend: Quad,
+      mode: 'f64x4',
+      Backend: F64x4,
       bits: 212,
-      ZERO: Quad.Zero, ONE: Quad.One,
-      zero: () => new Quad(0.0, 0.0, 0.0, 0.0),
-      scalar: (v: FloatInput) => Quad.clone(qdFrom(v)),
-      float: qdFrom, add: qdAddOp, sub: qdSubOp, mul: qdMulOp, div: qdDivOp, cmp: qdCmpOp,
+      ZERO: F64x4.Zero, ONE: F64x4.One,
+      zero: () => new F64x4(0.0, 0.0, 0.0, 0.0),
+      scalar: (v: FloatInput) => F64x4.clone(qdFrom(v)),
+      float: qdFrom, add: add44, sub: sub44, mul: mul44, div: div44, cmp: qdCmpOp,
       exp: qdExp, log: qdLog, sin: qdSin, cos: qdCos, pow: qdPow,
       csqrAdd: qdCsqrAdd,
       addInPlace: qdAddInPlace, subInPlace: qdSubInPlace,
@@ -1134,7 +1157,7 @@ export function negLog10Abs(hx: FloatInput): float | null {
 /** x = m · 2^e with m ∈ [0.5, 1) (works below f64 range). Zero → { m: 0, e: 0 }. */
 export function frexp(v: FloatInput, out?: FrexpParts): FrexpParts {
   const dst = out !== undefined ? out : { m: 0, e: 0 };
-  const x = (v instanceof Single || v instanceof Double || v instanceof Triple || v instanceof Quad || v instanceof Fixed) ? v : float(v);
+  const x = (v instanceof F64 || v instanceof F64x2 || v instanceof F64x3 || v instanceof F64x4 || v instanceof Fixed) ? v : float(v);
   return x.frexp(dst);
 }
 

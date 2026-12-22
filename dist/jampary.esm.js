@@ -1,255 +1,3 @@
-function seriesLimit(bits) {
-    return Math.max(12, Math.ceil(bits / 3) + 8);
-}
-function tinyThreshold(bits) {
-    return Math.pow(2, -Math.max(20, bits - 4));
-}
-function realExp(ops, X, out) {
-    if (ops.isNaN(X)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (!ops.isFinite(X)) {
-        if (ops.isNeg(X))
-            ops.setNumber(out, 0);
-        else
-            ops.setInf(out, 1);
-        return;
-    }
-    if (ops.isZero(X)) {
-        ops.copy(ops.one(), out);
-        return;
-    }
-    const bits = ops.precisionBits(X);
-    const n = ops.roundToInt(divToTemp(ops, X, ops.log2()));
-    const r = ops.alloc();
-    const nLog2 = ops.alloc();
-    ops.setNumber(nLog2, n);
-    ops.mul(nLog2, ops.log2(), nLog2);
-    ops.sub(X, nLog2, r);
-    const sum = ops.alloc();
-    const term = ops.alloc();
-    const kVal = ops.alloc();
-    ops.copy(ops.one(), sum);
-    ops.copy(ops.one(), term);
-    const maxK = seriesLimit(bits) + 12;
-    const eps = tinyThreshold(bits);
-    for (let k = 1; k <= maxK; k++) {
-        ops.mul(term, r, term);
-        ops.setNumber(kVal, k);
-        ops.div(term, kVal, term);
-        ops.add(sum, term, sum);
-        if (Math.abs(ops.toNumber(term)) < eps && k > 6)
-            break;
-    }
-    ops.mulPow2(sum, n, out);
-}
-function divToTemp(ops, a, b) {
-    const q = ops.alloc();
-    ops.div(a, b, q);
-    return q;
-}
-function realLog(ops, X, out) {
-    if (ops.isNaN(X)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (ops.isZero(X) || ops.isNeg(X)) {
-        ops.onNegativeLog();
-        if (ops.isZero(X))
-            ops.setInf(out, -1);
-        else
-            ops.setNaN(out);
-        return;
-    }
-    if (!ops.isFinite(X)) {
-        ops.setInf(out, 1);
-        return;
-    }
-    const bits = ops.precisionBits(X);
-    const y = ops.alloc();
-    const seed = Math.log(ops.toNumber(X));
-    ops.setNumber(y, Number.isFinite(seed) ? seed : 0);
-    const expNeg = ops.alloc();
-    const prod = ops.alloc();
-    const one = ops.one();
-    const steps = bits <= 53 ? 1 : bits <= 106 ? 2 : bits <= 159 ? 3 : bits <= 212 ? 4 : Math.ceil(Math.log2(bits / 53)) + 2;
-    for (let i = 0; i < steps; i++) {
-        ops.neg(y, expNeg);
-        realExp(ops, expNeg, expNeg);
-        ops.mul(X, expNeg, prod);
-        ops.sub(y, one, y);
-        ops.add(y, prod, y);
-    }
-    ops.copy(y, out);
-}
-function integerPow(ops, base, exp, out) {
-    let n = exp;
-    const result = ops.alloc();
-    const b = ops.alloc();
-    ops.copy(ops.one(), result);
-    ops.copy(base, b);
-    if (n < 0)
-        n = -n;
-    while (n > 0) {
-        if (n & 1)
-            ops.mul(result, b, result);
-        n >>= 1;
-        if (n > 0)
-            ops.mul(b, b, b);
-    }
-    if (exp < 0)
-        ops.div(ops.one(), result, out);
-    else
-        ops.copy(result, out);
-}
-function realPow(ops, X, Y, out) {
-    if (ops.isNaN(X) || ops.isNaN(Y)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (ops.isZero(Y)) {
-        ops.copy(ops.one(), out);
-        return;
-    }
-    if (ops.isZero(X)) {
-        if (ops.isNeg(Y))
-            ops.setInf(out, 1);
-        else
-            ops.setNumber(out, 0);
-        return;
-    }
-    const yInt = ops.asSafeInt(Y);
-    if (yInt !== null) {
-        integerPow(ops, X, yInt, out);
-        return;
-    }
-    if (ops.isNeg(X)) {
-        ops.onNegativePow();
-        ops.setNaN(out);
-        return;
-    }
-    const lg = ops.alloc();
-    const prod = ops.alloc();
-    realLog(ops, X, lg);
-    ops.mul(Y, lg, prod);
-    realExp(ops, prod, out);
-}
-function reduceAngle(ops, X, r) {
-    const twoPi = ops.alloc();
-    ops.mulPow2(ops.pi(), 1, twoPi);
-    const k = ops.roundToInt(divToTemp(ops, X, twoPi));
-    const kTwoPi = ops.alloc();
-    ops.setNumber(kTwoPi, k);
-    ops.mul(kTwoPi, twoPi, kTwoPi);
-    ops.sub(X, kTwoPi, r);
-    const pi = ops.pi();
-    if (ops.cmp(r, pi) > 0)
-        ops.sub(r, twoPi, r);
-    else {
-        const negPi = ops.alloc();
-        ops.neg(pi, negPi);
-        if (ops.cmp(r, negPi) < 0)
-            ops.add(r, twoPi, r);
-    }
-}
-function taylorSinCos(ops, r, sinOut, cosOut) {
-    const bits = ops.precisionBits(r);
-    const x2 = ops.alloc();
-    const termS = ops.alloc();
-    const termC = ops.alloc();
-    const kVal = ops.alloc();
-    ops.mul(r, r, x2);
-    ops.copy(r, termS);
-    ops.copy(ops.one(), termC);
-    ops.copy(r, sinOut);
-    ops.copy(ops.one(), cosOut);
-    const maxK = seriesLimit(bits) + 16;
-    const eps = tinyThreshold(bits);
-    for (let k = 1; k <= maxK; k++) {
-        ops.mul(termC, x2, termC);
-        ops.setNumber(kVal, (2 * k - 1) * (2 * k));
-        ops.div(termC, kVal, termC);
-        ops.neg(termC, termC);
-        ops.add(cosOut, termC, cosOut);
-        ops.mul(termS, x2, termS);
-        ops.setNumber(kVal, (2 * k) * (2 * k + 1));
-        ops.div(termS, kVal, termS);
-        ops.neg(termS, termS);
-        ops.add(sinOut, termS, sinOut);
-        if (Math.abs(ops.toNumber(termS)) < eps && Math.abs(ops.toNumber(termC)) < eps && k > 4)
-            break;
-    }
-}
-function sinCos(ops, X, sinOut, cosOut) {
-    const dstSin = sinOut !== null ? sinOut : ops.alloc();
-    const dstCos = cosOut !== null ? cosOut : ops.alloc();
-    if (ops.isNaN(X) || !ops.isFinite(X)) {
-        ops.setNaN(dstSin);
-        ops.setNaN(dstCos);
-        return;
-    }
-    if (ops.isZero(X)) {
-        ops.setNumber(dstSin, 0);
-        ops.copy(ops.one(), dstCos);
-        return;
-    }
-    const r = ops.alloc();
-    reduceAngle(ops, X, r);
-    const neg = ops.isNeg(r);
-    const x = ops.alloc();
-    ops.abs(r, x);
-    const pi = ops.pi();
-    const halfPi = ops.alloc();
-    ops.mulPow2(pi, -1, halfPi);
-    let cosSign = 1;
-    if (ops.cmp(x, halfPi) > 0) {
-        ops.sub(pi, x, x);
-        cosSign = -1;
-    }
-    const quarterPi = ops.alloc();
-    ops.mulPow2(pi, -2, quarterPi);
-    if (ops.cmp(x, quarterPi) > 0) {
-        const u = ops.alloc();
-        ops.sub(halfPi, x, u);
-        const s = ops.alloc();
-        const c = ops.alloc();
-        taylorSinCos(ops, u, s, c);
-        ops.copy(c, dstSin);
-        ops.copy(s, dstCos);
-    }
-    else {
-        taylorSinCos(ops, x, dstSin, dstCos);
-    }
-    if (cosSign < 0)
-        ops.neg(dstCos, dstCos);
-    if (neg)
-        ops.neg(dstSin, dstSin);
-}
-function realSin(ops, X, out) {
-    sinCos(ops, X, out, null);
-}
-function realCos(ops, X, out) {
-    sinCos(ops, X, null, out);
-}
-function parseSpecialFloat(s) {
-    const t = s.trim();
-    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
-        return NaN;
-    if (t === 'Infinity' || t === '+Infinity')
-        return Infinity;
-    if (t === '-Infinity')
-        return -Infinity;
-    return null;
-}
-const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
-function isDecimalString(s) {
-    return DECIMAL_RE.test(s.trim());
-}
-function invalidNumber(kind, str) {
-    throw new Error(`${kind}: invalid number "${str}"`);
-}
-
 const LOG2_10 = Math.LOG2E * Math.LN10;
 const LOG10_2 = Math.LOG10E * Math.LN2;
 const GUARD_BITS = 16;
@@ -262,22 +10,10 @@ const INV_POW2 = new Float64Array(1023);
 for (let i = 0; i <= 1022; i++)
     INV_POW2[i] = 2 ** -i;
 const INV_POW2_960 = INV_POW2[960];
-const HEX_LEAD = new Uint8Array(103);
-HEX_LEAD[49] = 1;
-HEX_LEAD[50] = 2;
-HEX_LEAD[51] = 2;
-HEX_LEAD[52] = 3;
-HEX_LEAD[53] = 3;
-HEX_LEAD[54] = 3;
-HEX_LEAD[55] = 3;
-HEX_LEAD[56] = 4;
-HEX_LEAD[57] = 4;
-HEX_LEAD[97] = 4;
-HEX_LEAD[98] = 4;
-HEX_LEAD[99] = 4;
-HEX_LEAD[100] = 4;
-HEX_LEAD[101] = 4;
-HEX_LEAD[102] = 4;
+const _blBits = [];
+const _blShift = [];
+const _blPow = [];
+let _blLen = 0;
 const _f64Buf = new Float64Array(1);
 const _u32Buf = new Uint32Array(_f64Buf.buffer);
 const _shiftArr = new Array(4096);
@@ -469,8 +205,33 @@ function bitLength(mag) {
         return 0;
     if (mag < 0n)
         mag = -mag;
-    const hex = mag.toString(16);
-    return ((hex.length - 1) << 2) + HEX_LEAD[hex.charCodeAt(0)];
+    let k = 0;
+    while (true) {
+        if (k === _blLen) {
+            const b = 32 << _blLen;
+            const sb = BigInt(b);
+            _blBits.push(b);
+            _blShift.push(sb);
+            _blPow.push(1n << sb);
+            _blLen++;
+        }
+        if (mag < _blPow[k])
+            break;
+        k++;
+    }
+    if (k === 0)
+        return 32 - Math.clz32(Number(mag));
+    k--;
+    let i = _blBits[k];
+    let a = mag >> _blShift[k];
+    while (k--) {
+        const b = a >> _blShift[k];
+        if (b) {
+            i += _blBits[k];
+            a = b;
+        }
+    }
+    return i + 32 - Math.clz32(Number(a));
 }
 function ldexp(m, exp) {
     if (m === 0 || exp === 0)
@@ -1287,24 +1048,85 @@ class Fixed {
         out.bits = bits;
         out.sig = 0;
     }
-    static exp(X, out) { withFixedGuard(X, out, (x, dst) => realExp(fixedOps(x.bits), x, dst)); }
-    static log(X, out) { withFixedGuard(X, out, (x, dst) => realLog(fixedOps(x.bits), x, dst)); }
-    static sin(X, out) { withFixedGuard(X, out, (x, dst) => realSin(fixedOps(x.bits), x, dst)); }
-    static cos(X, out) { withFixedGuard(X, out, (x, dst) => realCos(fixedOps(x.bits), x, dst)); }
+    static exp(X, out) {
+        const xBn = X.bn, bits = X.bits;
+        out.bn = fixedExpBn(xBn, bits);
+        out.bits = bits;
+        out.sig = 0;
+    }
+    static log(X, out) {
+        const xBn = X.bn, bits = X.bits;
+        out.bn = fixedLogBn(xBn, bits);
+        out.bits = bits;
+        out.sig = 0;
+    }
+    static sin(X, out) {
+        const xBn = X.bn, bits = X.bits;
+        out.bn = fixedTrigBn(xBn, bits, false);
+        out.bits = bits;
+        out.sig = 0;
+    }
+    static cos(X, out) {
+        const xBn = X.bn, bits = X.bits;
+        out.bn = fixedTrigBn(xBn, bits, true);
+        out.bits = bits;
+        out.sig = 0;
+    }
     static pow(X, Y, out) {
+        const outBits = X.bits;
         const bits = Math.max(X.bits, Y.bits);
-        const x = Fixed.clone(X);
-        if (x.bits !== bits)
-            x.rescale(bits);
-        const y = Fixed.clone(Y);
-        if (y.bits !== bits)
-            y.rescale(bits);
-        const dst = new Fixed(0n, bits + 64, 0);
-        x.rescale(bits + 64);
-        y.rescale(bits + 64);
-        realPow(fixedOps(bits + 64), x, y, dst);
-        dst.rescale(X.bits);
-        out.copy(dst);
+        const xBn = X.bits === bits ? X.bn : (X.bn << shiftBig(bits - X.bits));
+        const yBn = Y.bits === bits ? Y.bn : (Y.bn << shiftBig(bits - Y.bits));
+        if (yBn === 0n) {
+            out.bn = 1n << shiftBig(outBits);
+            out.bits = outBits;
+            out.sig = 0;
+            return;
+        }
+        if (xBn === 0n) {
+            if (yBn < 0n)
+                throw new RangeError('Fixed.pow: division by zero');
+            out.bn = 0n;
+            out.bits = outBits;
+            out.sig = 0;
+            return;
+        }
+        const mask = (1n << shiftBig(bits)) - 1n;
+        if ((yBn & mask) === 0n) {
+            const nBig = yBn >> shiftBig(bits);
+            if (nBig >= -9007199254740991n && nBig <= 9007199254740991n) {
+                const work = bits + 64;
+                const sw = shiftBig(work);
+                let n = Number(nBig);
+                const negExp = n < 0;
+                if (negExp)
+                    n = -n;
+                let base = xBn << 64n;
+                let res = 1n << sw;
+                while (n > 0) {
+                    if (n & 1)
+                        res = (res * base) >> sw;
+                    n = Math.floor(n / 2);
+                    if (n > 0)
+                        base = (base * base) >> sw;
+                }
+                if (negExp)
+                    res = divRoundHalfEven(1n << shiftBig(work << 1), res);
+                out.bn = shiftRightRoundHalfEven(res, work - outBits);
+                out.bits = outBits;
+                out.sig = 0;
+                return;
+            }
+        }
+        if (xBn < 0n)
+            throw new RangeError('Fixed.pow: negative base with non-integer exponent');
+        const work = bits + 64;
+        const lg = fixedLogBn(xBn << 64n, work);
+        const prod = ((yBn << 64n) * lg) >> shiftBig(work);
+        const res = fixedExpBn(prod, work);
+        out.bn = shiftRightRoundHalfEven(res, work - outBits);
+        out.bits = outBits;
+        out.sig = 0;
     }
     static csqrAdd(zx, zy, cx, cy) {
         const bits = zx.bits;
@@ -1381,115 +1203,1003 @@ class Fixed {
     ge(y) { return Fixed.ge(this, y); }
     le(y) { return Fixed.le(this, y); }
 }
-const _ln2Cache = new Map();
-const _piCache = new Map();
-function withFixedGuard(X, out, fn) {
-    const bits = X.bits;
-    const work = bits + 64;
-    const x = Fixed.clone(X);
-    if (x.bits !== work)
-        x.rescale(work);
-    const dst = new Fixed(0n, work, 0);
-    fn(x, dst);
-    dst.rescale(bits);
-    out.copy(dst);
+const INV_LN2 = Math.LOG2E;
+const INV_HALF_PI = 2.0 / Math.PI;
+const TRANS_CACHE_MAX = 16;
+function cacheSet(map, key, val) {
+    if (map.size >= TRANS_CACHE_MAX) {
+        const oldest = map.keys().next().value;
+        if (oldest !== undefined)
+            map.delete(oldest);
+    }
+    map.set(key, val);
 }
-function atanInv(n, bits) {
+const _ln2BnCache = new Map();
+const _piBnCache = new Map();
+const _halfPiBnCache = new Map();
+function atanInvBn(n, bits) {
     const nn = BigInt(n);
     const n2 = nn * nn;
-    let power = nn;
-    let sum = new Fixed(0n, bits, 0);
-    const term = new Fixed(0n, bits, 0);
-    for (let k = 0; k < bits + 8; k++) {
-        const den = power * BigInt(2 * k + 1);
-        term.bn = divRoundHalfEven(1n << shiftBig(bits), den);
-        term.bits = bits;
-        if (term.bn === 0n)
+    let term = (1n << shiftBig(bits)) / nn;
+    let sum = term;
+    let k = 1n;
+    while (true) {
+        term = term / n2;
+        if (term === 0n)
             break;
-        if (k & 1)
-            Fixed.sub(sum, term, sum);
+        const q = term / (2n * k + 1n);
+        if (q === 0n)
+            break;
+        if (k & 1n)
+            sum -= q;
         else
-            Fixed.add(sum, term, sum);
-        power *= n2;
+            sum += q;
+        k += 1n;
     }
     return sum;
 }
-function ln2At(bits) {
-    const hit = _ln2Cache.get(bits);
-    if (hit !== undefined)
-        return hit;
-    let power = 3n;
-    const sum = new Fixed(0n, bits, 0);
-    const term = new Fixed(0n, bits, 0);
-    for (let k = 0; k < bits + 8; k++) {
-        const den = power * BigInt(2 * k + 1);
-        term.bn = divRoundHalfEven(1n << shiftBig(bits), den);
-        term.bits = bits;
-        if (term.bn === 0n)
+function getLn2Bn(bits) {
+    let v = _ln2BnCache.get(bits);
+    if (v !== undefined)
+        return v;
+    const w = bits + 16;
+    let term = (1n << shiftBig(w)) / 3n;
+    let sum = term;
+    let k = 1n;
+    while (true) {
+        term = term / 9n;
+        if (term === 0n)
             break;
-        Fixed.add(sum, term, sum);
-        power *= 9n;
+        const q = term / (2n * k + 1n);
+        if (q === 0n)
+            break;
+        sum += q;
+        k += 1n;
     }
-    sum.bn <<= 1n;
-    _ln2Cache.set(bits, sum);
-    return sum;
+    v = ((sum << 1n) + (1n << 15n)) >> 16n;
+    cacheSet(_ln2BnCache, bits, v);
+    return v;
 }
-function piAt(bits) {
-    const hit = _piCache.get(bits);
-    if (hit !== undefined)
-        return hit;
-    const a = atanInv(5, bits);
-    const b = atanInv(239, bits);
-    a.bn = (a.bn << 4n) - (b.bn << 2n);
-    _piCache.set(bits, a);
-    return a;
+function getPiBn(bits) {
+    let v = _piBnCache.get(bits);
+    if (v !== undefined)
+        return v;
+    const w = bits + 16;
+    const raw = (atanInvBn(5, w) << 4n) - (atanInvBn(239, w) << 2n);
+    v = (raw + (1n << 15n)) >> 16n;
+    cacheSet(_piBnCache, bits, v);
+    cacheSet(_halfPiBnCache, bits, (v + 1n) >> 1n);
+    return v;
 }
-function fixedOps(bits) {
-    return {
-        alloc: () => new Fixed(0n, bits, 0),
-        copy: (src, dst) => { dst.copy(src); dst.bits = src.bits; },
-        setNumber: (dst, n) => {
-            const v = Fixed.fromNumber(n);
-            if (v.bits !== bits)
-                v.rescale(bits);
-            dst.copy(v);
-        },
-        toNumber: (x) => x.toNumber(),
-        add: Fixed.add, sub: Fixed.sub, mul: Fixed.mul, div: Fixed.div,
-        abs: Fixed.abs, neg: Fixed.neg, cmp: Fixed.cmp, isZero: Fixed.isZero,
-        isNeg: (x) => x.bn < 0n,
-        isFinite: () => true,
-        isNaN: () => false,
-        mulPow2: (a, k, out) => {
-            out.bits = a.bits;
-            out.sig = 0;
-            out.bn = k >= 0 ? a.bn << shiftBig(k) : shiftRightRoundHalfEven(a.bn, -k);
-        },
-        log2: () => ln2At(bits),
-        pi: () => piAt(bits),
-        one: () => {
-            const o = new Fixed(1n << shiftBig(bits), bits, 1);
-            return o;
-        },
-        precisionBits: () => bits,
-        setNaN: () => { throw new RangeError('Fixed: undefined result'); },
-        setInf: () => { throw new RangeError('Fixed: overflow'); },
-        roundToInt: (x) => {
-            const n = shiftRightRoundHalfEven(x.bn, x.bits);
-            return Number(n);
-        },
-        asSafeInt: (x) => {
-            const mask = (1n << shiftBig(x.bits)) - 1n;
-            if ((x.bn & mask) !== 0n)
-                return null;
-            const n = x.bn >> shiftBig(x.bits);
-            if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(-Number.MAX_SAFE_INTEGER))
-                return null;
-            return Number(n);
-        },
-        onNegativeLog: () => { throw new RangeError('Fixed.log: non-positive input'); },
-        onNegativePow: () => { throw new RangeError('Fixed.pow: negative base with non-integer exponent'); },
+function getHalfPiBn(bits) {
+    let v = _halfPiBnCache.get(bits);
+    if (v === undefined) {
+        getPiBn(bits);
+        v = _halfPiBnCache.get(bits);
+    }
+    return v;
+}
+const _expTableCache = new Map();
+function buildInvFact(w, minShift) {
+    const arr = [];
+    const one = 1n << shiftBig(w + 16);
+    const half = 1n << 15n;
+    let fact = 1n;
+    let logFact = 0;
+    let k = 0;
+    while (true) {
+        if (k > 0) {
+            fact *= BigInt(k);
+            logFact += Math.log2(k);
+        }
+        arr.push(((one / fact) + half) >> 16n);
+        if (k * minShift + logFact >= w + 12)
+            break;
+        k++;
+    }
+    return arr;
+}
+function evalExpHornerRaw(u, w, invF) {
+    const sw = shiftBig(w);
+    const K = invF.length - 1;
+    let s = invF[K];
+    for (let k = K - 1; k >= 0; k--) {
+        s = ((s * u) >> sw) + invF[k];
+    }
+    return s;
+}
+function getExpTable(w) {
+    let tbl = _expTableCache.get(w);
+    if (tbl !== undefined)
+        return tbl;
+    const g = 16;
+    const wg = w + g;
+    const swg = shiftBig(wg);
+    const oneG = 1n << swg;
+    const oneW = 1n << shiftBig(w);
+    const half = 1n << shiftBig(g - 1);
+    const sg = shiftBig(g);
+    const invFg = buildInvFact(wg, 16);
+    const e16 = evalExpHornerRaw(oneG >> 16n, wg, invFg);
+    const buildNibble = (step) => {
+        const raw = new Array(16);
+        const out = new Array(16);
+        raw[0] = oneG;
+        out[0] = oneW;
+        raw[1] = step;
+        out[1] = (step + half) >> sg;
+        for (let j = 2; j < 16; j++) {
+            raw[j] = (raw[j - 1] * step) >> swg;
+            out[j] = (raw[j] + half) >> sg;
+        }
+        return { out, next: (raw[15] * step) >> swg };
     };
+    const b3 = buildNibble(e16);
+    const b2 = buildNibble(b3.next);
+    const b1 = buildNibble(b2.next);
+    const b0 = buildNibble(b1.next);
+    const invF = buildInvFact(w, 17);
+    let drops = null;
+    if (w >= 256) {
+        const K = invF.length - 1;
+        drops = new Int32Array(K + 1);
+        const maxDrop = Math.max(0, (w - 64) & ~63);
+        for (let k = 0; k <= K; k++) {
+            const d = Math.min(maxDrop, Math.max(0, (k * 17 - 24) & ~63));
+            drops[k] = d;
+            if (d > 0)
+                invF[k] = invF[k] >> shiftBig(d);
+        }
+    }
+    tbl = { t0: b0.out, t1: b1.out, t2: b2.out, t3: b3.out, invF, drops };
+    cacheSet(_expTableCache, w, tbl);
+    return tbl;
+}
+function evalExpHorner(u, w, tbl) {
+    const invF = tbl.invF;
+    const K = invF.length - 1;
+    if (u === 0n)
+        return 1n << shiftBig(w);
+    const sw = shiftBig(w);
+    const drops = tbl.drops;
+    if (drops === null) {
+        let s = invF[K];
+        for (let k = K - 1; k >= 0; k--) {
+            s = ((s * u) >> sw) + invF[k];
+        }
+        return s;
+    }
+    let curDrop = drops[K];
+    let uSh = curDrop > 0 ? (u >> shiftBig(curDrop)) : u;
+    let shM = shiftBig(w - curDrop);
+    let s = invF[K];
+    for (let k = K - 1; k >= 0; k--) {
+        const nextDrop = drops[k];
+        if (curDrop > 0) {
+            s = (s * uSh) >> shM;
+            if (nextDrop < curDrop) {
+                s <<= shiftBig(curDrop - nextDrop);
+                curDrop = nextDrop;
+                uSh = curDrop > 0 ? (u >> shiftBig(curDrop)) : u;
+                shM = shiftBig(w - curDrop);
+            }
+            s += invF[k];
+        }
+        else {
+            s = ((s * u) >> sw) + invF[k];
+        }
+    }
+    return s;
+}
+function fixedExpBn(xBn, bits) {
+    if (xBn === 0n)
+        return 1n << shiftBig(bits);
+    const w = bits < 128 ? bits + 32 : bits;
+    const xw = w === bits ? xBn : (xBn << shiftBig(w - bits));
+    const ln2 = getLn2Bn(w);
+    const xf = binToNumber(xw, w);
+    let m;
+    let r;
+    if (Math.abs(xf) < 1e13) {
+        m = Math.floor(xf * INV_LN2);
+        r = m === 0 ? xw : xw - BigInt(m) * ln2;
+        while (r < 0n) {
+            r += ln2;
+            m -= 1;
+        }
+        while (r >= ln2) {
+            r -= ln2;
+            m += 1;
+        }
+    }
+    else {
+        let q = xw / ln2;
+        r = xw - q * ln2;
+        if (r < 0n) {
+            r += ln2;
+            q -= 1n;
+        }
+        if (q < BigInt(-(w + 16)))
+            return 0n;
+        m = Number(q);
+    }
+    if (m < -(w + 16))
+        return 0n;
+    const tbl = getExpTable(w);
+    const sw = shiftBig(w);
+    const shift16 = shiftBig(w - 16);
+    const idx = Number((r + (1n << shiftBig(w - 17))) >> shift16);
+    const u = r - (BigInt(idx) << shift16);
+    let sum = evalExpHorner(u, w, tbl);
+    const i3 = idx & 15;
+    const i2 = (idx >> 4) & 15;
+    const i1 = (idx >> 8) & 15;
+    const i0 = (idx >> 12) & 15;
+    if (i3 !== 0)
+        sum = (sum * tbl.t3[i3]) >> sw;
+    if (i2 !== 0)
+        sum = (sum * tbl.t2[i2]) >> sw;
+    if (i1 !== 0)
+        sum = (sum * tbl.t1[i1]) >> sw;
+    if (i0 !== 0)
+        sum = (sum * tbl.t0[i0]) >> sw;
+    const res = m >= 0 ? (sum << shiftBig(m)) : (sum >> shiftBig(-m));
+    return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
+}
+const _trigTableCache = new Map();
+function buildTrigInv(w, minShift) {
+    const one = 1n << shiftBig(w + 16);
+    const half = 1n << 15n;
+    const invEven = [];
+    const invOdd = [];
+    let fact = 1n;
+    let logFact = 0;
+    let k = 0;
+    while (true) {
+        if (k > 0) {
+            fact *= BigInt(2 * k - 1);
+            logFact += Math.log2(2 * k - 1);
+            fact *= BigInt(2 * k);
+            logFact += Math.log2(2 * k);
+        }
+        invEven.push(((one / fact) + half) >> 16n);
+        const fOdd = fact * BigInt(2 * k + 1);
+        invOdd.push(((one / fOdd) + half) >> 16n);
+        if (2 * k * minShift + logFact >= w + 12)
+            break;
+        k++;
+    }
+    return { invEven, invOdd };
+}
+function evalSinCosRaw(u, w, invEven, invOdd) {
+    const sw = shiftBig(w);
+    const one = 1n << sw;
+    if (u === 0n)
+        return { s: 0n, c: one };
+    const u2 = (u * u) >> sw;
+    if (u2 === 0n)
+        return { s: u, c: one };
+    const K = invEven.length - 1;
+    let c = invEven[K];
+    let s = invOdd[K];
+    for (let k = K - 1; k >= 0; k--) {
+        c = invEven[k] - ((c * u2) >> sw);
+        s = invOdd[k] - ((s * u2) >> sw);
+    }
+    return { s: (s * u) >> sw, c };
+}
+function getTrigTable(w) {
+    let tbl = _trigTableCache.get(w);
+    if (tbl !== undefined)
+        return tbl;
+    const g = 16;
+    const wg = w + g;
+    const swg = shiftBig(wg);
+    const oneG = 1n << swg;
+    const oneW = 1n << shiftBig(w);
+    const half = 1n << shiftBig(g - 1);
+    const sg = shiftBig(g);
+    const lvlBits = w <= 512 ? 7 : 6;
+    const totBits = lvlBits * 2;
+    const fineCount = 1 << lvlBits;
+    const coarseCount = lvlBits === 7 ? 102 : 52;
+    const invG = buildTrigInv(wg, totBits);
+    const stepFine = evalSinCosRaw(oneG >> shiftBig(totBits), wg, invG.invEven, invG.invOdd);
+    const buildLevel = (s1, c1, count) => {
+        const rS = new Array(count);
+        const rC = new Array(count);
+        const S = new Array(count);
+        const C = new Array(count);
+        rS[0] = 0n;
+        rC[0] = oneG;
+        S[0] = 0n;
+        C[0] = oneW;
+        rS[1] = s1;
+        rC[1] = c1;
+        S[1] = (s1 + half) >> sg;
+        C[1] = (c1 + half) >> sg;
+        for (let j = 2; j < count; j++) {
+            rS[j] = (rS[j - 1] * c1 + rC[j - 1] * s1) >> swg;
+            rC[j] = (rC[j - 1] * c1 - rS[j - 1] * s1) >> swg;
+            S[j] = (rS[j] + half) >> sg;
+            C[j] = (rC[j] + half) >> sg;
+        }
+        return {
+            S, C,
+            nextS: (rS[count - 1] * c1 + rC[count - 1] * s1) >> swg,
+            nextC: (rC[count - 1] * c1 - rS[count - 1] * s1) >> swg,
+        };
+    };
+    const b1 = buildLevel(stepFine.s, stepFine.c, fineCount);
+    const b0 = buildLevel(b1.nextS, b1.nextC, coarseCount);
+    const minShift = totBits + 1;
+    const { invEven, invOdd } = buildTrigInv(w, minShift);
+    let drops = null;
+    if (w >= 256) {
+        const K = invEven.length - 1;
+        drops = new Int32Array(K + 1);
+        const maxDrop = Math.max(0, (w - 64) & ~63);
+        const stepBits = 2 * minShift;
+        for (let k = 0; k <= K; k++) {
+            const d = Math.min(maxDrop, Math.max(0, (k * stepBits - 24) & ~63));
+            drops[k] = d;
+            if (d > 0) {
+                const sd = shiftBig(d);
+                invEven[k] = invEven[k] >> sd;
+                invOdd[k] = invOdd[k] >> sd;
+            }
+        }
+    }
+    tbl = { lvlBits, S0: b0.S, C0: b0.C, S1: b1.S, C1: b1.C, invEven, invOdd, drops };
+    cacheSet(_trigTableCache, w, tbl);
+    return tbl;
+}
+function fixedTrigBn(xBn, bits, wantCos) {
+    if (xBn === 0n)
+        return wantCos ? (1n << shiftBig(bits)) : 0n;
+    const w = bits < 128 ? bits + 32 : bits;
+    const xw = w === bits ? xBn : (xBn << shiftBig(w - bits));
+    const halfPi = getHalfPiBn(w);
+    const quarterPi = halfPi >> 1n;
+    const xf = binToNumber(xw, w);
+    let quad;
+    let r;
+    if (Math.abs(xf) < 1e13) {
+        let q = Math.round(xf * INV_HALF_PI);
+        r = q === 0 ? xw : xw - BigInt(q) * halfPi;
+        while (r > quarterPi) {
+            r -= halfPi;
+            q += 1;
+        }
+        while (r < -quarterPi) {
+            r += halfPi;
+            q -= 1;
+        }
+        quad = ((q % 4) + 4) & 3;
+    }
+    else {
+        let q = divRoundHalfEven(xw, halfPi);
+        r = xw - q * halfPi;
+        while (r > quarterPi) {
+            r -= halfPi;
+            q += 1n;
+        }
+        while (r < -quarterPi) {
+            r += halfPi;
+            q -= 1n;
+        }
+        quad = Number(q & 3n);
+    }
+    const neg = r < 0n;
+    const ar = neg ? -r : r;
+    const eff = wantCos ? ((quad + 1) & 3) : quad;
+    const needCos = (eff & 1) !== 0;
+    let flipSign = (eff & 2) !== 0;
+    if (!needCos && neg)
+        flipSign = !flipSign;
+    const tbl = getTrigTable(w);
+    const sw = shiftBig(w);
+    const lb = tbl.lvlBits;
+    const totBits = lb << 1;
+    const shiftT = shiftBig(w - totBits);
+    const idx = Number((ar + (1n << shiftBig(w - totBits - 1))) >> shiftT);
+    const u = ar - (BigInt(idx) << shiftT);
+    const j0 = idx >> lb;
+    const j1 = idx & ((1 << lb) - 1);
+    let sa;
+    let ca;
+    if (j0 === 0) {
+        sa = tbl.S1[j1];
+        ca = tbl.C1[j1];
+    }
+    else if (j1 === 0) {
+        sa = tbl.S0[j0];
+        ca = tbl.C0[j0];
+    }
+    else {
+        const s0 = tbl.S0[j0], c0 = tbl.C0[j0], s1 = tbl.S1[j1], c1 = tbl.C1[j1];
+        const p1 = c0 * c1;
+        const p2 = s0 * s1;
+        sa = ((c0 + s0) * (c1 + s1) - p1 - p2) >> sw;
+        ca = (p1 - p2) >> sw;
+    }
+    let su;
+    let cu;
+    if (u === 0n) {
+        su = 0n;
+        cu = 1n << sw;
+    }
+    else {
+        const u2 = (u * u) >> sw;
+        if (u2 === 0n) {
+            su = u;
+            cu = 1n << sw;
+        }
+        else {
+            const invEven = tbl.invEven;
+            const invOdd = tbl.invOdd;
+            const K = invEven.length - 1;
+            const drops = tbl.drops;
+            if (drops === null) {
+                let c = invEven[K];
+                let s = invOdd[K];
+                for (let k = K - 1; k >= 0; k--) {
+                    c = invEven[k] - ((c * u2) >> sw);
+                    s = invOdd[k] - ((s * u2) >> sw);
+                }
+                su = (s * u) >> sw;
+                cu = c;
+            }
+            else {
+                let curDrop = drops[K];
+                let u2Sh = curDrop > 0 ? (u2 >> shiftBig(curDrop)) : u2;
+                let shM = shiftBig(w - curDrop);
+                let c = invEven[K];
+                let s = invOdd[K];
+                for (let k = K - 1; k >= 0; k--) {
+                    const nextDrop = drops[k];
+                    if (curDrop > 0) {
+                        let nc = (c * u2Sh) >> shM;
+                        let ns = (s * u2Sh) >> shM;
+                        if (nextDrop < curDrop) {
+                            const diff = shiftBig(curDrop - nextDrop);
+                            nc <<= diff;
+                            ns <<= diff;
+                            curDrop = nextDrop;
+                            u2Sh = curDrop > 0 ? (u2 >> shiftBig(curDrop)) : u2;
+                            shM = shiftBig(w - curDrop);
+                        }
+                        c = invEven[k] - nc;
+                        s = invOdd[k] - ns;
+                    }
+                    else {
+                        c = invEven[k] - ((c * u2) >> sw);
+                        s = invOdd[k] - ((s * u2) >> sw);
+                    }
+                }
+                su = (s * u) >> sw;
+                cu = c;
+            }
+        }
+    }
+    const mag = needCos
+        ? ((ca * cu - sa * su) >> sw)
+        : ((sa * cu + ca * su) >> sw);
+    const res = flipSign ? -mag : mag;
+    return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
+}
+const _logTableCache = new Map();
+function artanhExactBn(u, w) {
+    const sw = shiftBig(w);
+    const u2 = (u * u) >> sw;
+    let term = u;
+    let sum = u;
+    for (let k = 1;; k++) {
+        term = (term * u2) >> sw;
+        if (term === 0n)
+            break;
+        const q = term / BigInt(2 * k + 1);
+        if (q === 0n)
+            break;
+        sum += q;
+    }
+    return sum << 1n;
+}
+function getLogTable(w) {
+    let tbl = _logTableCache.get(w);
+    if (tbl !== undefined)
+        return tbl;
+    const g = 16;
+    const wg = w + g;
+    const swg = shiftBig(wg);
+    const oneG = 1n << swg;
+    const half = 1n << shiftBig(g - 1);
+    const sg = shiftBig(g);
+    const buildLevel = (base) => {
+        const inv = new Array(33);
+        const ln = new Array(33);
+        const bBig = BigInt(base);
+        const twoB = base << 1;
+        for (let j = 0; j <= 32; j++) {
+            inv[j] = (((bBig << swg) / BigInt(base + j)) + half) >> sg;
+            if (j === 0) {
+                ln[j] = 0n;
+            }
+            else {
+                const u = (BigInt(j) << swg) / BigInt(twoB + j);
+                ln[j] = (artanhExactBn(u, wg) + half) >> sg;
+            }
+        }
+        return { inv, ln };
+    };
+    const l0 = buildLevel(32);
+    const l1 = buildLevel(1024);
+    const l2 = buildLevel(32768);
+    const K = Math.ceil((w + 12) / 34);
+    const invOdd = new Array(K + 1);
+    for (let k = 0; k <= K; k++) {
+        invOdd[k] = (((oneG / BigInt(2 * k + 1)) + half) >> sg);
+    }
+    let drops = null;
+    if (w >= 256) {
+        drops = new Int32Array(K + 1);
+        const maxDrop = Math.max(0, (w - 64) & ~63);
+        for (let k = 0; k <= K; k++) {
+            const d = Math.min(maxDrop, Math.max(0, (k * 34 - 24) & ~63));
+            drops[k] = d;
+            if (d > 0)
+                invOdd[k] = invOdd[k] >> shiftBig(d);
+        }
+    }
+    tbl = { inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: l2.inv, ln2: l2.ln, invOdd, drops };
+    cacheSet(_logTableCache, w, tbl);
+    return tbl;
+}
+function fixedLogBn(xBn, bits) {
+    if (xBn <= 0n)
+        throw new RangeError('Fixed.log: non-positive input');
+    const w = bits < 128 ? bits + 32 : bits;
+    const sw = shiftBig(w);
+    const one = 1n << sw;
+    if (xBn === (1n << shiftBig(bits)))
+        return 0n;
+    const bl = bitLength(xBn);
+    const e = bl - 1 - bits;
+    const shiftM = w - (bl - 1);
+    let m = shiftM >= 0 ? (xBn << shiftBig(shiftM)) : (xBn >> shiftBig(-shiftM));
+    const tbl = getLogTable(w);
+    let accLn = 0n;
+    const j0 = Number((m - one) >> shiftBig(w - 5));
+    if (j0 > 0) {
+        m = (m * tbl.inv0[j0]) >> sw;
+        accLn += tbl.ln0[j0];
+    }
+    const j1 = Number((m - one) >> shiftBig(w - 10));
+    if (j1 > 0) {
+        m = (m * tbl.inv1[j1]) >> sw;
+        accLn += tbl.ln1[j1];
+    }
+    const j2 = Number(((m - one) + (1n << shiftBig(w - 16))) >> shiftBig(w - 15));
+    if (j2 > 0) {
+        m = (m * tbl.inv2[j2]) >> sw;
+        accLn += tbl.ln2[j2];
+    }
+    const diff = m - one;
+    let res;
+    if (diff === 0n) {
+        res = accLn;
+    }
+    else {
+        const u = (diff << sw) / (m + one);
+        const u2 = (u * u) >> sw;
+        const invOdd = tbl.invOdd;
+        const K = invOdd.length - 1;
+        const drops = tbl.drops;
+        let s;
+        if (drops === null) {
+            s = invOdd[K];
+            for (let k = K - 1; k >= 0; k--) {
+                s = ((s * u2) >> sw) + invOdd[k];
+            }
+        }
+        else {
+            let curDrop = drops[K];
+            let u2Sh = curDrop > 0 ? (u2 >> shiftBig(curDrop)) : u2;
+            let shM = shiftBig(w - curDrop);
+            s = invOdd[K];
+            for (let k = K - 1; k >= 0; k--) {
+                const nextDrop = drops[k];
+                if (curDrop > 0) {
+                    s = (s * u2Sh) >> shM;
+                    if (nextDrop < curDrop) {
+                        s <<= shiftBig(curDrop - nextDrop);
+                        curDrop = nextDrop;
+                        u2Sh = curDrop > 0 ? (u2 >> shiftBig(curDrop)) : u2;
+                        shM = shiftBig(w - curDrop);
+                    }
+                    s += invOdd[k];
+                }
+                else {
+                    s = ((s * u2) >> sw) + invOdd[k];
+                }
+            }
+        }
+        res = accLn + (((s * u) >> sw) << 1n);
+    }
+    if (e !== 0)
+        res += BigInt(e) * getLn2Bn(w);
+    return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
+}
+
+const INV_LN2$1 = Math.LOG2E;
+const INV_HALF_PI$1 = 2.0 / Math.PI;
+const _opsCache = new WeakMap();
+function getOpsCache(ops, X) {
+    let c = _opsCache.get(ops);
+    if (c !== undefined)
+        return c;
+    const bits = ops.precisionBits(X);
+    const one = ops.one();
+    const expS = bits <= 106 ? 6 : 8;
+    const expMinBits = expS + 1;
+    const expInvF = [];
+    const kTmp = ops.alloc();
+    let cur = ops.alloc();
+    ops.copy(one, cur);
+    let logFact = 0;
+    for (let k = 1;; k++) {
+        if (k > 1) {
+            ops.setNumber(kTmp, k);
+            ops.div(cur, kTmp, cur);
+            logFact += Math.log2(k);
+        }
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        expInvF.push(entry);
+        if (k * expMinBits + logFact >= bits + 12)
+            break;
+    }
+    const cosS = bits <= 106 ? 5 : 6;
+    const cosMinBits = 2 * cosS;
+    const cosInvEven = [];
+    ops.copy(one, cur);
+    logFact = 0;
+    for (let k = 1;; k++) {
+        ops.setNumber(kTmp, (2 * k - 1) * (2 * k));
+        ops.div(cur, kTmp, cur);
+        logFact += Math.log2((2 * k - 1) * (2 * k));
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        cosInvEven.push(entry);
+        if (k * cosMinBits + logFact >= bits + 12)
+            break;
+    }
+    const sinM = bits <= 106 ? 3 : 4;
+    const pow3 = Math.pow(3, sinM);
+    const invPow3 = ops.alloc();
+    ops.setNumber(kTmp, pow3);
+    ops.div(one, kTmp, invPow3);
+    const sinMinBits = Math.floor(sinM * 3.1699);
+    const sinInvOdd = [];
+    ops.copy(one, cur);
+    logFact = 0;
+    for (let k = 0;; k++) {
+        if (k > 0) {
+            ops.setNumber(kTmp, (2 * k) * (2 * k + 1));
+            ops.div(cur, kTmp, cur);
+            logFact += Math.log2((2 * k) * (2 * k + 1));
+        }
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        sinInvOdd.push(entry);
+        if (k * sinMinBits + logFact >= bits + 12)
+            break;
+    }
+    const halfPi = ops.alloc();
+    ops.mulPow2(ops.pi(), -1, halfPi);
+    const quarterPi = ops.alloc();
+    ops.mulPow2(ops.pi(), -2, quarterPi);
+    const twoThirds = ops.alloc();
+    ops.setNumber(kTmp, 3);
+    ops.div(one, kTmp, twoThirds);
+    ops.mulPow2(twoThirds, 1, twoThirds);
+    c = {
+        bits,
+        expS, expInvF,
+        cosS, cosInvEven,
+        sinM, invPow3, sinInvOdd,
+        halfPi, quarterPi, twoThirds,
+        t0: ops.alloc(), t1: ops.alloc(), t2: ops.alloc(), t3: ops.alloc(), t4: ops.alloc(),
+    };
+    _opsCache.set(ops, c);
+    return c;
+}
+function realExp(ops, X, out) {
+    if (ops.isNaN(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (!ops.isFinite(X)) {
+        if (ops.isNeg(X))
+            ops.setNumber(out, 0);
+        else
+            ops.setInf(out, 1);
+        return;
+    }
+    if (ops.isZero(X)) {
+        ops.copy(ops.one(), out);
+        return;
+    }
+    const xf = ops.toNumber(X);
+    if (xf > 710.0) {
+        ops.setInf(out, 1);
+        return;
+    }
+    if (xf < -750.0) {
+        ops.setNumber(out, 0);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const r = c.t0;
+    const u = c.t1;
+    const sum = c.t2;
+    const tmp = c.t3;
+    const n = Math.round(xf * INV_LN2$1);
+    if (n !== 0) {
+        ops.mulNumber(ops.log2(), n, tmp);
+        ops.sub(X, tmp, r);
+    }
+    else {
+        ops.copy(X, r);
+    }
+    const s = c.expS;
+    ops.mulPow2(r, -s, u);
+    const invF = c.expInvF;
+    const K = invF.length - 1;
+    ops.copy(invF[K], sum);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(sum, u, sum);
+        ops.add(sum, invF[k], sum);
+    }
+    ops.mul(sum, u, sum);
+    for (let i = 0; i < s; i++) {
+        ops.sqr(sum, tmp);
+        ops.mulPow2(sum, 1, sum);
+        ops.add(sum, tmp, sum);
+    }
+    ops.add(sum, ops.one(), sum);
+    ops.mulPow2(sum, n, out);
+}
+function realLog(ops, X, out) {
+    if (ops.isNaN(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(X) || ops.isNeg(X)) {
+        ops.onNegativeLog();
+        if (ops.isZero(X))
+            ops.setInf(out, -1);
+        else
+            ops.setNaN(out);
+        return;
+    }
+    if (!ops.isFinite(X)) {
+        ops.setInf(out, 1);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const xCopy = ops.alloc();
+    ops.copy(X, xCopy);
+    const y = ops.alloc();
+    const ey = ops.alloc();
+    const num = ops.alloc();
+    const den = ops.alloc();
+    const r = ops.alloc();
+    const r2 = ops.alloc();
+    const xf = ops.toNumber(xCopy);
+    let seed;
+    if (Math.abs(xf - 1.0) < 1e-6) {
+        ops.sub(xCopy, ops.one(), num);
+        seed = Math.log1p(ops.toNumber(num));
+    }
+    else {
+        seed = Math.log(xf);
+    }
+    ops.setNumber(y, Number.isFinite(seed) ? seed : 0.0);
+    const maxSteps = c.bits <= 240 ? 2 : Math.ceil(Math.log(c.bits / 50) / Math.log(5)) + 1;
+    for (let i = 0; i < maxSteps; i++) {
+        realExp(ops, y, ey);
+        ops.sub(xCopy, ey, num);
+        ops.add(xCopy, ey, den);
+        ops.div(num, den, r);
+        const rf = Math.abs(ops.toNumber(r));
+        ops.mulPow2(r, 1, num);
+        if (rf > 1e-22) {
+            ops.sqr(r, r2);
+            ops.mul(r2, r, r2);
+            ops.mul(r2, c.twoThirds, r2);
+            ops.add(num, r2, num);
+        }
+        ops.add(y, num, y);
+        if (c.bits <= 220 && rf < 1e-14)
+            break;
+        if (rf === 0.0)
+            break;
+    }
+    ops.copy(y, out);
+}
+function integerPow(ops, base, exp, out) {
+    let n = exp;
+    const result = ops.alloc();
+    const b = ops.alloc();
+    ops.copy(ops.one(), result);
+    ops.copy(base, b);
+    if (n < 0)
+        n = -n;
+    while (n > 0) {
+        if (n & 1)
+            ops.mul(result, b, result);
+        n = Math.floor(n / 2);
+        if (n > 0)
+            ops.sqr(b, b);
+    }
+    if (exp < 0)
+        ops.div(ops.one(), result, out);
+    else
+        ops.copy(result, out);
+}
+function realPow(ops, X, Y, out) {
+    if (ops.isNaN(X) || ops.isNaN(Y)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(Y)) {
+        ops.copy(ops.one(), out);
+        return;
+    }
+    if (ops.isZero(X)) {
+        if (ops.isNeg(Y))
+            ops.setInf(out, 1);
+        else
+            ops.setNumber(out, 0);
+        return;
+    }
+    const yInt = ops.asSafeInt(Y);
+    if (yInt !== null) {
+        integerPow(ops, X, yInt, out);
+        return;
+    }
+    if (ops.isNeg(X)) {
+        ops.onNegativePow();
+        ops.setNaN(out);
+        return;
+    }
+    const lg = ops.alloc();
+    const prod = ops.alloc();
+    realLog(ops, X, lg);
+    ops.mul(Y, lg, prod);
+    realExp(ops, prod, out);
+}
+function evalCosReduced(ops, c, r, out) {
+    const u = c.t1;
+    const u2 = c.t2;
+    const v = c.t3;
+    const tmp = c.t4;
+    ops.mulPow2(r, -c.cosS, u);
+    ops.sqr(u, u2);
+    const invE = c.cosInvEven;
+    const K = invE.length - 1;
+    ops.copy(invE[K], v);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(v, u2, v);
+        ops.sub(invE[k], v, v);
+    }
+    ops.mul(v, u2, v);
+    for (let i = 0; i < c.cosS; i++) {
+        ops.sqr(v, tmp);
+        ops.mulPow2(tmp, 1, tmp);
+        ops.mulPow2(v, 2, v);
+        ops.sub(v, tmp, v);
+    }
+    ops.sub(ops.one(), v, out);
+}
+function evalSinReduced(ops, c, r, out) {
+    const u = c.t1;
+    const u2 = c.t2;
+    const s = c.t3;
+    const tmp = c.t4;
+    ops.mul(r, c.invPow3, u);
+    ops.sqr(u, u2);
+    const invO = c.sinInvOdd;
+    const K = invO.length - 1;
+    ops.copy(invO[K], s);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(s, u2, s);
+        ops.sub(invO[k], s, s);
+    }
+    ops.mul(s, u, s);
+    for (let i = 0; i < c.sinM; i++) {
+        ops.sqr(s, tmp);
+        ops.mul(tmp, s, tmp);
+        ops.mulPow2(tmp, 2, tmp);
+        ops.mulNumber(s, 3.0, s);
+        ops.sub(s, tmp, s);
+    }
+    ops.copy(s, out);
+}
+function trigCore(ops, X, out, wantCos) {
+    if (ops.isNaN(X) || !ops.isFinite(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(X)) {
+        if (wantCos)
+            ops.copy(ops.one(), out);
+        else
+            ops.setNumber(out, 0);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const r = c.t0;
+    const tmp = c.t4;
+    const xf = ops.toNumber(X);
+    let q;
+    if (Math.abs(xf) < 1e13) {
+        q = Math.round(xf * INV_HALF_PI$1);
+    }
+    else {
+        ops.div(X, c.halfPi, tmp);
+        q = ops.roundToInt(tmp);
+    }
+    if (q !== 0) {
+        ops.mulNumber(c.halfPi, q, tmp);
+        ops.sub(X, tmp, r);
+    }
+    else {
+        ops.copy(X, r);
+    }
+    while (ops.cmp(r, c.quarterPi) > 0) {
+        ops.sub(r, c.halfPi, r);
+        q += 1;
+    }
+    ops.neg(c.quarterPi, tmp);
+    while (ops.cmp(r, tmp) < 0) {
+        ops.add(r, c.halfPi, r);
+        q -= 1;
+    }
+    const quad = ((q % 4) + 4) & 3;
+    const eff = wantCos ? ((quad + 1) & 3) : quad;
+    if ((eff & 1) !== 0) {
+        evalCosReduced(ops, c, r, out);
+    }
+    else {
+        evalSinReduced(ops, c, r, out);
+    }
+    if ((eff & 2) !== 0)
+        ops.neg(out, out);
+}
+function realSin(ops, X, out) {
+    trigCore(ops, X, out, false);
+}
+function realCos(ops, X, out) {
+    trigCore(ops, X, out, true);
+}
+function parseSpecialFloat(s) {
+    const t = s.trim();
+    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
+        return NaN;
+    if (t === 'Infinity' || t === '+Infinity')
+        return Infinity;
+    if (t === '-Infinity')
+        return -Infinity;
+    return null;
+}
+const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+function isDecimalString(s) {
+    return DECIMAL_RE.test(s.trim());
+}
+function invalidNumber(kind, str) {
+    throw new Error(`${kind}: invalid number "${str}"`);
 }
 
 const SPLITTER = 134217729.0;
@@ -1647,39 +2357,12 @@ function parseDecimalToBigIntFixed(str, precDigits) {
 }
 const P10_HI = new Float64Array(617);
 const P10_LO = new Float64Array(617);
-const T10S_0 = new Float64Array(16);
-const T10S_1 = new Float64Array(16);
-const T10S_2 = new Float64Array(16);
-const T10SI_0 = new Float64Array(16);
-const T10SI_1 = new Float64Array(16);
-const T10SI_2 = new Float64Array(16);
-const T10B_0 = new Float64Array(39);
-const T10B_1 = new Float64Array(39);
-const T10B_2 = new Float64Array(39);
-const Q10S_0 = new Float64Array(16);
-const Q10S_1 = new Float64Array(16);
-const Q10S_2 = new Float64Array(16);
-const Q10S_3 = new Float64Array(16);
-const Q10SI_0 = new Float64Array(16);
-const Q10SI_1 = new Float64Array(16);
-const Q10SI_2 = new Float64Array(16);
-const Q10SI_3 = new Float64Array(16);
-const Q10B_0 = new Float64Array(39);
-const Q10B_1 = new Float64Array(39);
-const Q10B_2 = new Float64Array(39);
-const Q10B_3 = new Float64Array(39);
 const _scanChunks = new Float64Array(8);
 let _scanChunkCount = 0;
 let _scanNeg = false;
 let _scanSig = 0;
 let _scanMag10 = 0;
 let _scanLastLen = 0;
-let _p10D;
-let _fmtD;
-let _fmtT;
-let _fmtQ;
-let _powT;
-let _powQ;
 function scanPlainDecimal(s, maxSig) {
     _scanChunkCount = 0;
     _scanNeg = false;
@@ -1819,186 +2502,6 @@ function padDigits(n, width) {
     const s = String(n);
     return s.length < width ? '0'.repeat(width - s.length) + s : s;
 }
-function doubleMulPow10(X, e, out) {
-    if (e === 0) {
-        out.copy(X);
-        return;
-    }
-    const idx = 308 + e;
-    _p10D.hi = P10_HI[idx];
-    _p10D.lo = P10_LO[idx];
-    Double.mul(X, _p10D, out);
-}
-function tripleMulPow10(X, e, out) {
-    if (e === 0) {
-        out.copy(X);
-        return;
-    }
-    const neg = e < 0;
-    const n = neg ? -e : e;
-    const k = (n / 16) | 0;
-    const r = n - k * 16;
-    if (r !== 0) {
-        if (neg) {
-            _powT.x0 = T10SI_0[r];
-            _powT.x1 = T10SI_1[r];
-            _powT.x2 = T10SI_2[r];
-        }
-        else {
-            _powT.x0 = T10S_0[r];
-            _powT.x1 = T10S_1[r];
-            _powT.x2 = T10S_2[r];
-        }
-        Triple.mul(X, _powT, out);
-    }
-    else {
-        out.copy(X);
-    }
-    if (k !== 0) {
-        const idx = 19 + (neg ? -k : k);
-        _powT.x0 = T10B_0[idx];
-        _powT.x1 = T10B_1[idx];
-        _powT.x2 = T10B_2[idx];
-        Triple.mul(out, _powT, out);
-    }
-}
-function quadMulPow10(X, e, out) {
-    if (e === 0) {
-        out.copy(X);
-        return;
-    }
-    const neg = e < 0;
-    const n = neg ? -e : e;
-    const k = (n / 16) | 0;
-    const r = n - k * 16;
-    if (r !== 0) {
-        if (neg) {
-            _powQ.x0 = Q10SI_0[r];
-            _powQ.x1 = Q10SI_1[r];
-            _powQ.x2 = Q10SI_2[r];
-            _powQ.x3 = Q10SI_3[r];
-        }
-        else {
-            _powQ.x0 = Q10S_0[r];
-            _powQ.x1 = Q10S_1[r];
-            _powQ.x2 = Q10S_2[r];
-            _powQ.x3 = Q10S_3[r];
-        }
-        Quad.mul(X, _powQ, out);
-    }
-    else {
-        out.copy(X);
-    }
-    if (k !== 0) {
-        const idx = 19 + (neg ? -k : k);
-        _powQ.x0 = Q10B_0[idx];
-        _powQ.x1 = Q10B_1[idx];
-        _powQ.x2 = Q10B_2[idx];
-        _powQ.x3 = Q10B_3[idx];
-        Quad.mul(out, _powQ, out);
-    }
-}
-function combineDoubleChunks(out) {
-    const n = _scanChunkCount;
-    out.set(_scanChunks[0], 0.0);
-    for (let i = 1; i < n; i++) {
-        const len = i === n - 1 ? _scanLastLen : 15;
-        Double.mulNumber(out, P10_HI[308 + len], out);
-        Double.addNumber(out, _scanChunks[i], out);
-    }
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale !== 0)
-        doubleMulPow10(out, scale, out);
-    if (_scanNeg)
-        Double.neg(out, out);
-}
-function combineTripleChunks(out) {
-    const n = _scanChunkCount;
-    out.set(_scanChunks[0], 0.0, 0.0);
-    for (let i = 1; i < n; i++) {
-        const len = i === n - 1 ? _scanLastLen : 15;
-        Triple.mulNumber(out, P10_HI[308 + len], out);
-        Triple.addNumber(out, _scanChunks[i], out);
-    }
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale !== 0)
-        tripleMulPow10(out, scale, out);
-    if (_scanNeg)
-        Triple.neg(out, out);
-}
-function combineQuadChunks(out) {
-    const n = _scanChunkCount;
-    out.set(_scanChunks[0], 0.0, 0.0, 0.0);
-    for (let i = 1; i < n; i++) {
-        const len = i === n - 1 ? _scanLastLen : 15;
-        Quad.mulNumber(out, P10_HI[308 + len], out);
-        Quad.addNumber(out, _scanChunks[i], out);
-    }
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale !== 0)
-        quadMulPow10(out, scale, out);
-    if (_scanNeg)
-        Quad.neg(out, out);
-}
-function tryParseDoublePlain(s) {
-    const kind = scanPlainDecimal(s, 32);
-    if (kind === 2)
-        return null;
-    const out = new Double();
-    if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
-    if (kind === 3)
-        invalidNumber('Double.fromString', s);
-    if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
-    if (_scanMag10 > 308) {
-        const inf = _scanNeg ? -Infinity : Infinity;
-        return out.set(inf, inf);
-    }
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale < -308 || scale > 308)
-        return null;
-    combineDoubleChunks(out);
-    return out;
-}
-function tryParseTriplePlain(s) {
-    const kind = scanPlainDecimal(s, 48);
-    if (kind === 2)
-        return null;
-    const out = new Triple();
-    if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
-    if (kind === 3)
-        invalidNumber('Triple.fromString', s);
-    if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
-    if (_scanMag10 > 308)
-        return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0);
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale < -304 || scale > 304)
-        return null;
-    combineTripleChunks(out);
-    return out;
-}
-function tryParseQuadPlain(s) {
-    const kind = scanPlainDecimal(s, 64);
-    if (kind === 2)
-        return null;
-    const out = new Quad();
-    if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
-    if (kind === 3)
-        invalidNumber('Quad.fromString', s);
-    if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
-    if (_scanMag10 > 308)
-        return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0, 0.0);
-    const scale = _scanMag10 - _scanSig + 1;
-    if (scale < -304 || scale > 304)
-        return null;
-    combineQuadChunks(out);
-    return out;
-}
 function extractFloor(hi, lo) {
     let ip = Math.floor(hi);
     const frac = (hi - ip) + lo;
@@ -2026,166 +2529,6 @@ function roundHalfEvenDigit(ip, frac) {
     if (frac > 0.5 || (frac === 0.5 && (ip % 2) !== 0))
         return { value: ip + 1, tie: false };
     return { value: ip, tie: false };
-}
-function formatDoubleFast(X, d, forceScientific, keepTrailingZeros) {
-    if (d > 29)
-        return null;
-    const hi = X.hi;
-    if (hi === 0.0 || !Number.isFinite(hi))
-        return null;
-    const neg = hi < 0.0;
-    _fmtD.hi = neg ? -hi : hi;
-    _fmtD.lo = neg ? -X.lo : X.lo;
-    let exp10 = floorLog10Double(_fmtD.hi, _fmtD.lo);
-    if (exp10 < -290 || exp10 > 290)
-        return null;
-    const lead = d < 15 ? d : 15;
-    doubleMulPow10(_fmtD, (lead - 1) - exp10, _fmtD);
-    if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead) >= 0) {
-        Double.mulNumber(_fmtD, 0.1, _fmtD);
-        exp10++;
-    }
-    else if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead - 1) < 0) {
-        Double.mulNumber(_fmtD, 10, _fmtD);
-        exp10--;
-    }
-    let raw = '';
-    let left = d;
-    while (left > 0) {
-        const width = left < 15 ? left : 15;
-        if (raw.length > 0)
-            Double.mulNumber(_fmtD, P10_HI[308 + width], _fmtD);
-        let ip = extractFloor(_fmtD.hi, _fmtD.lo);
-        Double.subNumber(_fmtD, ip, _fmtD);
-        left -= width;
-        if (left === 0) {
-            const frac = _fmtD.hi + _fmtD.lo;
-            const rounded = roundHalfEvenDigit(ip, frac);
-            if (rounded.tie)
-                return null;
-            ip = rounded.value;
-            if (ip >= P10_HI[308 + width]) {
-                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
-                raw = carried.raw;
-                exp10 = carried.exp10;
-            }
-            else {
-                raw += padDigits(ip, width);
-            }
-        }
-        else {
-            raw += padDigits(ip, width);
-        }
-    }
-    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
-}
-function formatTripleFast(X, d, forceScientific, keepTrailingZeros) {
-    if (d > 45)
-        return null;
-    const hi = X.x0;
-    if (hi === 0.0 || !Number.isFinite(hi))
-        return null;
-    const neg = hi < 0.0;
-    if (neg)
-        Triple.neg(X, _fmtT);
-    else
-        _fmtT.copy(X);
-    let exp10 = floorLog10Double(_fmtT.x0, _fmtT.x1);
-    if (exp10 < -290 || exp10 > 290)
-        return null;
-    const lead = d < 15 ? d : 15;
-    tripleMulPow10(_fmtT, (lead - 1) - exp10, _fmtT);
-    if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead) >= 0) {
-        Triple.mulNumber(_fmtT, 0.1, _fmtT);
-        exp10++;
-    }
-    else if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead - 1) < 0) {
-        Triple.mulNumber(_fmtT, 10, _fmtT);
-        exp10--;
-    }
-    let raw = '';
-    let left = d;
-    while (left > 0) {
-        const width = left < 15 ? left : 15;
-        if (raw.length > 0)
-            Triple.mulNumber(_fmtT, P10_HI[308 + width], _fmtT);
-        let ip = extractFloor(_fmtT.x0, _fmtT.x1);
-        Triple.subNumber(_fmtT, ip, _fmtT);
-        left -= width;
-        if (left === 0) {
-            const frac = _fmtT.x0 + _fmtT.x1 + _fmtT.x2;
-            const rounded = roundHalfEvenDigit(ip, frac);
-            if (rounded.tie)
-                return null;
-            ip = rounded.value;
-            if (ip >= P10_HI[308 + width]) {
-                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
-                raw = carried.raw;
-                exp10 = carried.exp10;
-            }
-            else {
-                raw += padDigits(ip, width);
-            }
-        }
-        else {
-            raw += padDigits(ip, width);
-        }
-    }
-    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
-}
-function formatQuadFast(X, d, forceScientific, keepTrailingZeros) {
-    if (d > 60)
-        return null;
-    const hi = X.x0;
-    if (hi === 0.0 || !Number.isFinite(hi))
-        return null;
-    const neg = hi < 0.0;
-    if (neg)
-        Quad.neg(X, _fmtQ);
-    else
-        _fmtQ.copy(X);
-    let exp10 = floorLog10Double(_fmtQ.x0, _fmtQ.x1);
-    if (exp10 < -290 || exp10 > 290)
-        return null;
-    const lead = d < 15 ? d : 15;
-    quadMulPow10(_fmtQ, (lead - 1) - exp10, _fmtQ);
-    if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead) >= 0) {
-        Quad.mulNumber(_fmtQ, 0.1, _fmtQ);
-        exp10++;
-    }
-    else if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead - 1) < 0) {
-        Quad.mulNumber(_fmtQ, 10, _fmtQ);
-        exp10--;
-    }
-    let raw = '';
-    let left = d;
-    while (left > 0) {
-        const width = left < 15 ? left : 15;
-        if (raw.length > 0)
-            Quad.mulNumber(_fmtQ, P10_HI[308 + width], _fmtQ);
-        let ip = extractFloor(_fmtQ.x0, _fmtQ.x1);
-        Quad.subNumber(_fmtQ, ip, _fmtQ);
-        left -= width;
-        if (left === 0) {
-            const frac = _fmtQ.x0 + _fmtQ.x1 + _fmtQ.x2;
-            const rounded = roundHalfEvenDigit(ip, frac);
-            if (rounded.tie)
-                return null;
-            ip = rounded.value;
-            if (ip >= P10_HI[308 + width]) {
-                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
-                raw = carried.raw;
-                exp10 = carried.exp10;
-            }
-            else {
-                raw += padDigits(ip, width);
-            }
-        }
-        else {
-            raw += padDigits(ip, width);
-        }
-    }
-    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
 }
 let HI = 0.0, LO = 0.0;
 function twoSum(a, b, out) {
@@ -2217,7 +2560,7 @@ function oneSqr(a, out) {
     out.hi = HI;
     out.lo = LO;
 }
-class Single {
+class F64 {
     constructor(x = 0.0) {
         this.x = x;
     }
@@ -2232,46 +2575,40 @@ class Single {
         return this;
     }
     static clone(X) {
-        return new Single(X.x);
+        return new F64(X.x);
     }
     static fromNumber(x) {
-        return new Single(x);
+        return new F64(x);
     }
     static fromString(s) {
         const special = parseSpecialFloat(s);
         if (special !== null)
-            return new Single(special);
+            return new F64(special);
         if (!isDecimalString(s))
-            invalidNumber('Single.fromString', s);
-        return new Single(Number(s.trim()));
+            invalidNumber('F64.fromString', s);
+        return new F64(Number(s.trim()));
     }
     static from(v) {
         if (typeof v === 'number')
-            return new Single(v);
+            return new F64(v);
         if (typeof v === 'string')
-            return Single.fromString(v);
+            return F64.fromString(v);
         if (typeof v === 'bigint')
-            return new Single(Number(v));
-        if (v instanceof Quad)
-            return new Single(v.x0);
-        if (v instanceof Triple)
-            return new Single(v.x0);
-        if (v instanceof Double)
-            return new Single(v.hi + v.lo);
-        if (v instanceof Single)
-            return Single.clone(v);
+            return new F64(Number(v));
+        if (v instanceof F64)
+            return F64.clone(v);
         if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
-            return new Single(bigIntFixedToF64(v.bn, v.bits));
+            return new F64(bigIntFixedToF64(v.bn, v.bits));
         }
         if (v && typeof v.x === 'number' && typeof v.hi !== 'number' && typeof v.x0 !== 'number') {
-            return new Single(v.x);
+            return new F64(v.x);
         }
         if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
-            return new Single(v.hi + v.lo);
+            return new F64(v.hi + v.lo);
         }
         if (v && typeof v.x0 === 'number')
-            return new Single(v.x0);
-        return Single.fromString(String(v));
+            return new F64(v.x0);
+        return F64.fromString(String(v));
     }
     toNumber() { return this.x; }
     toBigIntFixed(bits) {
@@ -2297,11 +2634,11 @@ class Single {
             return this.x.toPrecision(Math.max(1, digits | 0));
         return String(this.x);
     }
-    static roundToDigits(X, _digits) { return Single.clone(X); }
+    static roundToDigits(X, _digits) { return F64.clone(X); }
     static trimToDigits(X, digits) {
         if (X.x === 0.0)
-            return new Single(0.0);
-        return Single.fromString(X.toString(Math.max(2, Math.min(15, digits | 0))));
+            return new F64(0.0);
+        return F64.fromString(X.toString(Math.max(2, Math.min(15, digits | 0))));
     }
     static deltaDivScale(a, b, scaleM, scaleE) {
         const d = a.x - b.x;
@@ -2365,18 +2702,18 @@ class Single {
     sub(y) { this.x -= y.x; return this; }
     mul(y) { this.x *= y.x; return this; }
     div(y) { this.x /= y.x; return this; }
-    addFrom(v) { this.x += Single.from(v).x; return this; }
-    subFrom(v) { this.x -= Single.from(v).x; return this; }
-    mulFrom(v) { this.x *= Single.from(v).x; return this; }
-    divFrom(v) { this.x /= Single.from(v).x; return this; }
+    addFrom(v) { this.x += F64.from(v).x; return this; }
+    subFrom(v) { this.x -= F64.from(v).x; return this; }
+    mulFrom(v) { this.x *= F64.from(v).x; return this; }
+    divFrom(v) { this.x /= F64.from(v).x; return this; }
     addNumber(f) { this.x += f; return this; }
     subNumber(f) { this.x -= f; return this; }
     mulNumber(f) { this.x *= f; return this; }
     divNumber(f) { this.x /= f; return this; }
     abs() { this.x = Math.abs(this.x); return this; }
-    sign() { return Single.sign(this); }
-    max(y) { Single.max(this, y, this); return this; }
-    min(y) { Single.min(this, y, this); return this; }
+    sign() { return F64.sign(this); }
+    max(y) { F64.max(this, y, this); return this; }
+    min(y) { F64.min(this, y, this); return this; }
     neg() { this.x = -this.x; return this; }
     inv() { this.x = 1.0 / this.x; return this; }
     sqr() { this.x *= this.x; return this; }
@@ -2386,7 +2723,7 @@ class Single {
     sin() { this.x = Math.sin(this.x); return this; }
     cos() { this.x = Math.cos(this.x); return this; }
     pow(y) { this.x = Math.pow(this.x, y.x); return this; }
-    cmp(y) { return Single.cmp(this, y); }
+    cmp(y) { return F64.cmp(this, y); }
     eq(y) { return this.x === y.x; }
     ne(y) { return this.x !== y.x; }
     gt(y) { return this.x > y.x; }
@@ -2394,12 +2731,130 @@ class Single {
     ge(y) { return this.x >= y.x; }
     le(y) { return this.x <= y.x; }
 }
-const _S_ZERO = Object.freeze(new Single(0.0));
-const _S_ONE = Object.freeze(new Single(1.0));
-const _S_PI = Object.freeze(new Single(Math.PI));
-const _S_E = Object.freeze(new Single(Math.E));
-const _S_LOG2 = Object.freeze(new Single(Math.LN2));
-class Double {
+const _S_ZERO = Object.freeze(new F64(0.0));
+const _S_ONE = Object.freeze(new F64(1.0));
+const _S_PI = Object.freeze(new F64(Math.PI));
+const _S_E = Object.freeze(new F64(Math.E));
+const _S_LOG2 = Object.freeze(new F64(Math.LN2));
+function scalePow2(x, k) {
+    if (x === 0.0 || k === 0 || !Number.isFinite(x))
+        return x;
+    let v = x;
+    let e = k;
+    while (e > 1000) {
+        v *= 2 ** 1000;
+        e -= 1000;
+    }
+    while (e < -1000) {
+        v *= 2 ** -1000;
+        e += 1000;
+    }
+    return v * (2 ** e);
+}
+function asSafeIntFromNumber(n) {
+    if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER)
+        return null;
+    return n;
+}
+
+function doubleMulPow10(X, e, out) {
+    if (e === 0) {
+        out.copy(X);
+        return;
+    }
+    const idx = 308 + e;
+    _p10D.hi = P10_HI[idx];
+    _p10D.lo = P10_LO[idx];
+    F64x2.mul(X, _p10D, out);
+}
+function combineDoubleChunks(out) {
+    const n = _scanChunkCount;
+    out.set(_scanChunks[0], 0.0);
+    for (let i = 1; i < n; i++) {
+        const len = i === n - 1 ? _scanLastLen : 15;
+        F64x2.mulNumber(out, P10_HI[308 + len], out);
+        F64x2.addNumber(out, _scanChunks[i], out);
+    }
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale !== 0)
+        doubleMulPow10(out, scale, out);
+    if (_scanNeg)
+        F64x2.neg(out, out);
+}
+function tryParseDoublePlain(s) {
+    const kind = scanPlainDecimal(s, 32);
+    if (kind === 2)
+        return null;
+    const out = new F64x2();
+    if (kind === 1)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+    if (kind === 3)
+        invalidNumber('F64x2.fromString', s);
+    if (_scanMag10 < -308)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+    if (_scanMag10 > 308) {
+        const inf = _scanNeg ? -Infinity : Infinity;
+        return out.set(inf, inf);
+    }
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale < -308 || scale > 308)
+        return null;
+    combineDoubleChunks(out);
+    return out;
+}
+function formatDoubleFast(X, d, forceScientific, keepTrailingZeros) {
+    if (d > 29)
+        return null;
+    const hi = X.hi;
+    if (hi === 0.0 || !Number.isFinite(hi))
+        return null;
+    const neg = hi < 0.0;
+    _fmtD.hi = neg ? -hi : hi;
+    _fmtD.lo = neg ? -X.lo : X.lo;
+    let exp10 = floorLog10Double(_fmtD.hi, _fmtD.lo);
+    if (exp10 < -290 || exp10 > 290)
+        return null;
+    const lead = d < 15 ? d : 15;
+    doubleMulPow10(_fmtD, (lead - 1) - exp10, _fmtD);
+    if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead) >= 0) {
+        F64x2.mulNumber(_fmtD, 0.1, _fmtD);
+        exp10++;
+    }
+    else if (cmpDoublePow10(_fmtD.hi, _fmtD.lo, lead - 1) < 0) {
+        F64x2.mulNumber(_fmtD, 10, _fmtD);
+        exp10--;
+    }
+    let raw = '';
+    let left = d;
+    while (left > 0) {
+        const width = left < 15 ? left : 15;
+        if (raw.length > 0)
+            F64x2.mulNumber(_fmtD, P10_HI[308 + width], _fmtD);
+        let ip = extractFloor(_fmtD.hi, _fmtD.lo);
+        F64x2.subNumber(_fmtD, ip, _fmtD);
+        left -= width;
+        if (left === 0) {
+            const frac = _fmtD.hi + _fmtD.lo;
+            const rounded = roundHalfEvenDigit(ip, frac);
+            if (rounded.tie)
+                return null;
+            ip = rounded.value;
+            if (ip >= P10_HI[308 + width]) {
+                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+                raw = carried.raw;
+                exp10 = carried.exp10;
+            }
+            else {
+                raw += padDigits(ip, width);
+            }
+        }
+        else {
+            raw += padDigits(ip, width);
+        }
+    }
+    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
+}
+class F64x2 {
     constructor(hi = 0.0, lo = 0.0) {
         this.hi = hi;
         this.lo = lo;
@@ -2417,10 +2872,10 @@ class Double {
         return this;
     }
     static clone(X) {
-        return new Double(X.hi, X.lo);
+        return new F64x2(X.hi, X.lo);
     }
     static fromNumber(x) {
-        return new Double(x, 0.0);
+        return new F64x2(x, 0.0);
     }
     static fromParts(hi, lo, out) {
         const s = hi + lo;
@@ -2459,56 +2914,52 @@ class Double {
         return dst.set(s, lo - (s - hi));
     }
     static fromFixed(v, out) {
-        Double.fromInto(v, out);
+        F64x2.fromInto(v, out);
         return out;
     }
     static fromInto(v, out) {
         if (typeof v === 'number')
             return out.set(v, 0.0);
         if (typeof v === 'string') {
-            const parsed = Double.fromString(v);
+            const parsed = F64x2.fromString(v);
             return out.copy(parsed);
         }
         if (typeof v === 'bigint')
-            return Double.fromBigIntFixed(v, 0, out);
-        if (v instanceof Quad)
-            return Double.fromParts(v.x0, v.x1, out);
-        if (v instanceof Triple)
-            return Double.fromParts(v.x0, v.x1, out);
-        if (v instanceof Double)
+            return F64x2.fromBigIntFixed(v, 0, out);
+        if (v instanceof F64x2)
             return out.copy(v);
-        if (v instanceof Single)
+        if (v instanceof F64)
             return out.set(v.x, 0.0);
         if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
-            return Double.fromBigIntFixed(v.bn, v.bits, out);
+            return F64x2.fromBigIntFixed(v.bn, v.bits, out);
         }
         if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
-            return Double.fromParts(v.hi, v.lo, out);
+            return F64x2.fromParts(v.hi, v.lo, out);
         }
         if (v && typeof v.x0 === 'number' && typeof v.x1 === 'number') {
-            return Double.fromParts(v.x0, v.x1, out);
+            return F64x2.fromParts(v.x0, v.x1, out);
         }
-        const parsed = Double.fromString(String(v));
+        const parsed = F64x2.fromString(String(v));
         return out.copy(parsed);
     }
     static from(v) {
-        const out = new Double();
-        Double.fromInto(v, out);
+        const out = new F64x2();
+        F64x2.fromInto(v, out);
         return out;
     }
     static fromString(s) {
         const trimmed = needsTrim(s) ? s.trim() : s;
         const special = parseSpecialFloat(trimmed);
         if (special !== null) {
-            const dst = new Double();
+            const dst = new F64x2();
             return Number.isNaN(special) ? dst.set(NaN, NaN) : dst.set(special, 0.0);
         }
         const fast = tryParseDoublePlain(trimmed);
         if (fast !== null)
             return fast;
         if (!isDecimalString(trimmed))
-            invalidNumber('Double.fromString', s);
-        const dst = new Double();
+            invalidNumber('F64x2.fromString', s);
+        const dst = new F64x2();
         s = trimmed;
         const first = s[0];
         const isPositive = first !== '-';
@@ -2520,7 +2971,7 @@ class Double {
         }
         const rex = /^(\d*\.?\d+)(?:[eE]([-+]?\d+))?$/.exec(s);
         if (!rex)
-            invalidNumber('Double.fromString', trimmed);
+            invalidNumber('F64x2.fromString', trimmed);
         const digits = rex[1].replace('.', '');
         const exp = rex[2] !== undefined ? parseInt(rex[2], 10) : 0;
         let dotId = rex[0].indexOf('.');
@@ -2536,11 +2987,11 @@ class Double {
         for (let i = 0; i < digits.length; i += 15) {
             const nextDigs = digits.slice(i, i + 15);
             setDoublePow10(_strTmp, exp + dotId - i - nextDigs.length);
-            Double.mulNumber(_strTmp, parseInt(nextDigs, 10), _strTmp);
-            Double.add(dst, _strTmp, dst);
+            F64x2.mulNumber(_strTmp, parseInt(nextDigs, 10), _strTmp);
+            F64x2.add(dst, _strTmp, dst);
         }
         if (!isPositive)
-            Double.neg(dst, dst);
+            F64x2.neg(dst, dst);
         return dst;
     }
     toNumber() {
@@ -2602,12 +3053,12 @@ class Double {
         return this.privateFormat(digits, false);
     }
     static roundToDigits(X, _digits) {
-        return Double.clone(X);
+        return F64x2.clone(X);
     }
     static trimToDigits(X, digits) {
         if (X.hi === 0.0 && X.lo === 0.0)
-            return new Double(0.0, 0.0);
-        return Double.fromString(X.toString(Math.max(2, Math.min(31, digits | 0))));
+            return new F64x2(0.0, 0.0);
+        return F64x2.fromString(X.toString(Math.max(2, Math.min(31, digits | 0))));
     }
     static add(X, Y, out) {
         const xh = X.hi, xl = X.lo, yh = Y.hi, yl = Y.lo;
@@ -2758,7 +3209,7 @@ class Double {
             out.set(NaN, NaN);
             return;
         }
-        const src = Double.cmp(X, Y) >= 0 ? X : Y;
+        const src = F64x2.cmp(X, Y) >= 0 ? X : Y;
         if (out !== src) {
             out.hi = src.hi;
             out.lo = src.lo;
@@ -2769,7 +3220,7 @@ class Double {
             out.set(NaN, NaN);
             return;
         }
-        const src = Double.cmp(X, Y) <= 0 ? X : Y;
+        const src = F64x2.cmp(X, Y) <= 0 ? X : Y;
         if (out !== src) {
             out.hi = src.hi;
             out.lo = src.lo;
@@ -2782,7 +3233,7 @@ class Double {
     static inv(X, out) {
         const xh = X.hi;
         const s = 1.0 / xh;
-        Double.mulNumber(X, s, _invTmp);
+        F64x2.mulNumber(X, s, _invTmp);
         const zl = (1.0 - _invTmp.hi - _invTmp.lo) / xh;
         const rh = s + zl;
         out.hi = rh;
@@ -2877,55 +3328,52 @@ class Double {
     static get E() { return _D_E; }
     static get Log2() {
         if (_D_LOG2 === undefined)
-            _D_LOG2 = Object.freeze(Double.fromString(LN2_DECIMAL));
+            _D_LOG2 = Object.freeze(F64x2.fromString(LN2_DECIMAL));
         return _D_LOG2;
     }
     isZero() { return this.hi === 0.0 && this.lo === 0.0; }
-    add(other) { Double.add(this, other, this); return this; }
-    sub(other) { Double.sub(this, other, this); return this; }
-    mul(other) { Double.mul(this, other, this); return this; }
-    div(other) { Double.div(this, other, this); return this; }
-    addFrom(v) { Double.add(this, Double.from(v), this); return this; }
-    subFrom(v) { Double.sub(this, Double.from(v), this); return this; }
-    mulFrom(v) { Double.mul(this, Double.from(v), this); return this; }
-    divFrom(v) { Double.div(this, Double.from(v), this); return this; }
-    addNumber(f) { Double.addNumber(this, f, this); return this; }
-    subNumber(f) { Double.subNumber(this, f, this); return this; }
-    mulNumber(f) { Double.mulNumber(this, f, this); return this; }
-    divNumber(f) { Double.divNumber(this, f, this); return this; }
-    cmp(other) { return Double.cmp(this, other); }
+    add(other) { F64x2.add(this, other, this); return this; }
+    sub(other) { F64x2.sub(this, other, this); return this; }
+    mul(other) { F64x2.mul(this, other, this); return this; }
+    div(other) { F64x2.div(this, other, this); return this; }
+    addFrom(v) { F64x2.add(this, F64x2.from(v), this); return this; }
+    subFrom(v) { F64x2.sub(this, F64x2.from(v), this); return this; }
+    mulFrom(v) { F64x2.mul(this, F64x2.from(v), this); return this; }
+    divFrom(v) { F64x2.div(this, F64x2.from(v), this); return this; }
+    addNumber(f) { F64x2.addNumber(this, f, this); return this; }
+    subNumber(f) { F64x2.subNumber(this, f, this); return this; }
+    mulNumber(f) { F64x2.mulNumber(this, f, this); return this; }
+    divNumber(f) { F64x2.divNumber(this, f, this); return this; }
+    cmp(other) { return F64x2.cmp(this, other); }
     eq(other) { return this.cmp(other) === 0; }
     ne(other) { return this.cmp(other) !== 0; }
     gt(other) { return this.cmp(other) > 0; }
     lt(other) { return this.cmp(other) < 0; }
     ge(other) { return this.cmp(other) >= 0; }
     le(other) { return this.cmp(other) <= 0; }
-    abs() { Double.abs(this, this); return this; }
-    sign() { return Double.sign(this); }
-    max(y) { Double.max(this, y, this); return this; }
-    min(y) { Double.min(this, y, this); return this; }
-    neg() { Double.neg(this, this); return this; }
-    inv() { Double.inv(this, this); return this; }
-    sqr() { Double.sqr(this, this); return this; }
-    sqrt() { Double.sqrt(this, this); return this; }
-    exp() { Double.exp(this, this); return this; }
-    log() { Double.log(this, this); return this; }
-    sin() { Double.sin(this, this); return this; }
-    cos() { Double.cos(this, this); return this; }
-    pow(y) { Double.pow(this, y, this); return this; }
+    abs() { F64x2.abs(this, this); return this; }
+    sign() { return F64x2.sign(this); }
+    max(y) { F64x2.max(this, y, this); return this; }
+    min(y) { F64x2.min(this, y, this); return this; }
+    neg() { F64x2.neg(this, this); return this; }
+    inv() { F64x2.inv(this, this); return this; }
+    sqr() { F64x2.sqr(this, this); return this; }
+    sqrt() { F64x2.sqrt(this, this); return this; }
+    exp() { F64x2.exp(this, this); return this; }
+    log() { F64x2.log(this, this); return this; }
+    sin() { F64x2.sin(this, this); return this; }
+    cos() { F64x2.cos(this, this); return this; }
+    pow(y) { F64x2.pow(this, y, this); return this; }
 }
-const _D_ZERO = Object.freeze(new Double(0.0, 0.0));
-const _D_ONE = Object.freeze(new Double(1.0, 0.0));
-const _D_PI = Object.freeze(new Double(3.141592653589793, 1.2246467991473532e-16));
-const _D_E = Object.freeze(new Double(2.718281828459045, 1.4456468917292502e-16));
+const _D_ZERO = Object.freeze(new F64x2(0.0, 0.0));
+const _D_ONE = Object.freeze(new F64x2(1.0, 0.0));
+const _D_PI = Object.freeze(new F64x2(3.141592653589793, 1.2246467991473532e-16));
+const _D_E = Object.freeze(new F64x2(2.718281828459045, 1.4456468917292502e-16));
 let _D_LOG2;
-const _invTmp = new Double();
-const _powBase = new Double();
-const _powAcc = new Double();
-const _strTmp = new Double();
-const _ddInvA = new Double();
-const _ddInvB = new Double();
-const _ddInvC = new Double();
+const _invTmp = new F64x2();
+const _powBase = new F64x2();
+const _powAcc = new F64x2();
+const _strTmp = new F64x2();
 function setDoublePow10(out, n) {
     if (n === 0) {
         out.set(1.0, 0.0);
@@ -2937,15 +3385,196 @@ function setDoublePow10(out, n) {
     out.set(1.0, 0.0);
     while (e > 0) {
         if ((e & 1) !== 0)
-            Double.mul(out, _powBase, out);
+            F64x2.mul(out, _powBase, out);
         e = Math.floor(e / 2);
         if (e > 0)
-            Double.sqr(_powBase, _powBase);
+            F64x2.sqr(_powBase, _powBase);
     }
     if (negative) {
         _powAcc.set(1.0, 0.0);
-        Double.div(_powAcc, out, out);
+        F64x2.div(_powAcc, out, out);
     }
+}
+let _p10D;
+let _fmtD;
+function initPow10() {
+    _p10D = new F64x2();
+    _fmtD = new F64x2();
+    const dTmp = new F64x2(1.0, 0.0);
+    const dBase = new F64x2(10.0, 0.0);
+    const dOne = new F64x2(1.0, 0.0);
+    const dInv = new F64x2();
+    P10_HI[308] = 1.0;
+    P10_LO[308] = 0.0;
+    for (let e = 1; e <= 308; e++) {
+        F64x2.mul(dTmp, dBase, dTmp);
+        P10_HI[308 + e] = dTmp.hi;
+        P10_LO[308 + e] = dTmp.lo;
+        F64x2.div(dOne, dTmp, dInv);
+        P10_HI[308 - e] = dInv.hi;
+        P10_LO[308 - e] = dInv.lo;
+    }
+}
+initPow10();
+const doubleOps = {
+    alloc: () => new F64x2(),
+    copy: (src, dst) => { dst.copy(src); },
+    setNumber: (dst, n) => { dst.set(n, 0.0); },
+    toNumber: (x) => x.hi + x.lo,
+    add: F64x2.add, sub: F64x2.sub, mul: F64x2.mul, div: F64x2.div,
+    sqr: F64x2.sqr, mulNumber: F64x2.mulNumber, divNumber: F64x2.divNumber,
+    abs: F64x2.abs, neg: F64x2.neg, cmp: F64x2.cmp, isZero: F64x2.isZero,
+    isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
+    isFinite: (x) => Number.isFinite(x.hi),
+    isNaN: (x) => Number.isNaN(x.hi),
+    mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
+    log2: () => F64x2.Log2,
+    pi: () => F64x2.Pi,
+    one: () => F64x2.One,
+    precisionBits: () => 106,
+    setNaN: (out) => { out.set(NaN, NaN); },
+    setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
+    roundToInt: (x) => Math.round(x.hi + x.lo),
+    asSafeInt: (x) => {
+        const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
+        if (n === null)
+            return null;
+        return F64x2.cmp(x, F64x2.fromNumber(n)) === 0 ? n : null;
+    },
+    onNegativeLog: () => { },
+    onNegativePow: () => { },
+};
+
+const T10S_0 = new Float64Array(16);
+const T10S_1 = new Float64Array(16);
+const T10S_2 = new Float64Array(16);
+const T10SI_0 = new Float64Array(16);
+const T10SI_1 = new Float64Array(16);
+const T10SI_2 = new Float64Array(16);
+const T10B_0 = new Float64Array(39);
+const T10B_1 = new Float64Array(39);
+const T10B_2 = new Float64Array(39);
+let _fmtT;
+let _powT;
+function tripleMulPow10(X, e, out) {
+    if (e === 0) {
+        out.copy(X);
+        return;
+    }
+    const neg = e < 0;
+    const n = neg ? -e : e;
+    const k = (n / 16) | 0;
+    const r = n - k * 16;
+    if (r !== 0) {
+        if (neg) {
+            _powT.x0 = T10SI_0[r];
+            _powT.x1 = T10SI_1[r];
+            _powT.x2 = T10SI_2[r];
+        }
+        else {
+            _powT.x0 = T10S_0[r];
+            _powT.x1 = T10S_1[r];
+            _powT.x2 = T10S_2[r];
+        }
+        F64x3.mul(X, _powT, out);
+    }
+    else {
+        out.copy(X);
+    }
+    if (k !== 0) {
+        const idx = 19 + (neg ? -k : k);
+        _powT.x0 = T10B_0[idx];
+        _powT.x1 = T10B_1[idx];
+        _powT.x2 = T10B_2[idx];
+        F64x3.mul(out, _powT, out);
+    }
+}
+function combineTripleChunks(out) {
+    const n = _scanChunkCount;
+    out.set(_scanChunks[0], 0.0, 0.0);
+    for (let i = 1; i < n; i++) {
+        const len = i === n - 1 ? _scanLastLen : 15;
+        F64x3.mulNumber(out, P10_HI[308 + len], out);
+        F64x3.addNumber(out, _scanChunks[i], out);
+    }
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale !== 0)
+        tripleMulPow10(out, scale, out);
+    if (_scanNeg)
+        F64x3.neg(out, out);
+}
+function tryParseTriplePlain(s) {
+    const kind = scanPlainDecimal(s, 48);
+    if (kind === 2)
+        return null;
+    const out = new F64x3();
+    if (kind === 1)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+    if (kind === 3)
+        invalidNumber('F64x3.fromString', s);
+    if (_scanMag10 < -308)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+    if (_scanMag10 > 308)
+        return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0);
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale < -304 || scale > 304)
+        return null;
+    combineTripleChunks(out);
+    return out;
+}
+function formatTripleFast(X, d, forceScientific, keepTrailingZeros) {
+    if (d > 45)
+        return null;
+    const hi = X.x0;
+    if (hi === 0.0 || !Number.isFinite(hi))
+        return null;
+    const neg = hi < 0.0;
+    if (neg)
+        F64x3.neg(X, _fmtT);
+    else
+        _fmtT.copy(X);
+    let exp10 = floorLog10Double(_fmtT.x0, _fmtT.x1);
+    if (exp10 < -290 || exp10 > 290)
+        return null;
+    const lead = d < 15 ? d : 15;
+    tripleMulPow10(_fmtT, (lead - 1) - exp10, _fmtT);
+    if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead) >= 0) {
+        F64x3.mulNumber(_fmtT, 0.1, _fmtT);
+        exp10++;
+    }
+    else if (cmpDoublePow10(_fmtT.x0, _fmtT.x1, lead - 1) < 0) {
+        F64x3.mulNumber(_fmtT, 10, _fmtT);
+        exp10--;
+    }
+    let raw = '';
+    let left = d;
+    while (left > 0) {
+        const width = left < 15 ? left : 15;
+        if (raw.length > 0)
+            F64x3.mulNumber(_fmtT, P10_HI[308 + width], _fmtT);
+        let ip = extractFloor(_fmtT.x0, _fmtT.x1);
+        F64x3.subNumber(_fmtT, ip, _fmtT);
+        left -= width;
+        if (left === 0) {
+            const frac = _fmtT.x0 + _fmtT.x1 + _fmtT.x2;
+            const rounded = roundHalfEvenDigit(ip, frac);
+            if (rounded.tie)
+                return null;
+            ip = rounded.value;
+            if (ip >= P10_HI[308 + width]) {
+                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+                raw = carried.raw;
+                exp10 = carried.exp10;
+            }
+            else {
+                raw += padDigits(ip, width);
+            }
+        }
+        else {
+            raw += padDigits(ip, width);
+        }
+    }
+    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
 }
 function tdRenorm4(c0, c1, c2, c3, out) {
     const s = c2 + c3, e3 = c3 - (s - c2);
@@ -2958,7 +3587,7 @@ function tdRenorm4(c0, c1, c2, c3, out) {
     out.x2 = d2 + e3;
     return out;
 }
-function tdAdd(a0, a1, a2, b0, b1, b2, out) {
+function add33(a0, a1, a2, b0, b1, b2, out) {
     let s0 = a0 + b0, v = s0 - a0, t0 = (b0 - v) + (a0 - (s0 - v));
     let s1 = a1 + b1;
     v = s1 - a1;
@@ -2978,7 +3607,7 @@ function tdAdd(a0, a1, a2, b0, b1, b2, out) {
     const u2 = (t1 - v) + (r - (r2 - v));
     return tdRenorm4(s0, s1, r2, u1 + u2 + t2, out);
 }
-function tdMul(a0, a1, a2, b0, b1, b2, out) {
+function mul33(a0, a1, a2, b0, b1, b2, out) {
     let t;
     t = SPLITTER * a0;
     const a0h = t + (a0 - t), a0l = a0 - a0h;
@@ -3049,9 +3678,9 @@ function tdMul1(a0, a1, a2, b, out) {
     return tdRenorm4(p0, s1, s2, e2, out);
 }
 function tdMul2(a0, a1, a2, b0, b1, out) {
-    return tdMul(a0, a1, a2, b0, b1, 0.0, out);
+    return mul33(a0, a1, a2, b0, b1, 0.0, out);
 }
-class Triple {
+class F64x3 {
     constructor(x0 = 0.0, x1 = 0.0, x2 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;
@@ -3077,14 +3706,14 @@ class Triple {
     static get E() { return _T_E; }
     static get Log2() {
         if (_T_LOG2 === undefined)
-            _T_LOG2 = Object.freeze(Triple.fromString(LN2_DECIMAL));
+            _T_LOG2 = Object.freeze(F64x3.fromString(LN2_DECIMAL));
         return _T_LOG2;
     }
     static clone(X) {
-        return new Triple(X.x0, X.x1, X.x2);
+        return new F64x3(X.x0, X.x1, X.x2);
     }
     static fromNumber(x) {
-        return new Triple(x, 0.0, 0.0);
+        return new F64x3(x, 0.0, 0.0);
     }
     static fromDouble(d, out) {
         return out.set(d.hi, d.lo, 0.0);
@@ -3121,51 +3750,49 @@ class Triple {
         return tdRenorm4(x0, x1, x2, 0.0, dst);
     }
     static fromFixed(v, out) {
-        Triple.fromInto(v, out);
+        F64x3.fromInto(v, out);
         return out;
     }
     static fromInto(v, out) {
         if (typeof v === 'number')
             return out.set(v, 0.0, 0.0);
         if (typeof v === 'string') {
-            const parsed = Triple.fromString(v);
+            const parsed = F64x3.fromString(v);
             return out.copy(parsed);
         }
         if (typeof v === 'bigint')
-            return Triple.fromBigIntFixed(v, 0, out);
-        if (v instanceof Quad)
-            return Triple.fromParts(v.x0, v.x1, v.x2, out);
-        if (v instanceof Triple)
+            return F64x3.fromBigIntFixed(v, 0, out);
+        if (v instanceof F64x3)
             return out.copy(v);
-        if (v instanceof Double)
-            return Triple.fromDouble(v, out);
-        if (v instanceof Single)
+        if (v instanceof F64x2)
+            return F64x3.fromDouble(v, out);
+        if (v instanceof F64)
             return out.set(v.x, 0.0, 0.0);
         if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
-            return Triple.fromBigIntFixed(v.bn, v.bits, out);
+            return F64x3.fromBigIntFixed(v.bn, v.bits, out);
         }
         if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
-            return Triple.fromParts(v.hi, v.lo, 0.0, out);
+            return F64x3.fromParts(v.hi, v.lo, 0.0, out);
         }
         if (v && typeof v.x0 === 'number' && typeof v.x1 === 'number' && typeof v.x2 === 'number') {
-            return Triple.fromParts(v.x0, v.x1, v.x2, out);
+            return F64x3.fromParts(v.x0, v.x1, v.x2, out);
         }
-        const parsed = Triple.fromString(String(v));
+        const parsed = F64x3.fromString(String(v));
         return out.copy(parsed);
     }
     static fromString(str) {
         const trimmed = needsTrim(str) ? str.trim() : str;
         const special = parseSpecialFloat(trimmed);
         if (special !== null) {
-            const dst = new Triple();
+            const dst = new F64x3();
             return Number.isNaN(special) ? dst.set(NaN, NaN, NaN) : dst.set(special, 0.0, 0.0);
         }
         const fast = tryParseTriplePlain(trimmed);
         if (fast !== null)
             return fast;
         if (!isDecimalString(trimmed))
-            invalidNumber('Triple.fromString', str);
-        const dst = new Triple();
+            invalidNumber('F64x3.fromString', str);
+        const dst = new F64x3();
         const parsed = parseDecimalToBigIntFixed(str, 58);
         if (parsed.kind === 1)
             return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0);
@@ -3175,14 +3802,14 @@ class Triple {
             const special = parseSpecialFloat(str);
             if (special !== null)
                 return dst.set(special, special === special ? 0.0 : NaN, 0.0);
-            invalidNumber('Triple.fromString', str);
+            invalidNumber('F64x3.fromString', str);
         }
-        Triple.fromBigIntFixed(parsed.bn, parsed.bits, dst);
+        F64x3.fromBigIntFixed(parsed.bn, parsed.bits, dst);
         return dst;
     }
     static from(v) {
-        const out = new Triple();
-        Triple.fromInto(v, out);
+        const out = new F64x3();
+        F64x3.fromInto(v, out);
         return out;
     }
     toNumber() {
@@ -3213,7 +3840,7 @@ class Triple {
         return negLog10AbsScalar(this.x0);
     }
     static deltaDivScale(a, b, scaleM, scaleE) {
-        tdAdd(a.x0, a.x1, a.x2, -b.x0, -b.x1, -b.x2, _tt1);
+        add33(a.x0, a.x1, a.x2, -b.x0, -b.x1, -b.x2, _tt1);
         const d = _tt1.x0;
         if (d === 0.0)
             return 0.0;
@@ -3237,11 +3864,11 @@ class Triple {
     toScientific(digits) { return this.privateFormat(digits, true); }
     toExponential(precision) { return this.privateFormat(precision !== undefined ? precision + 1 : undefined, true); }
     toString(digits) { return this.privateFormat(digits, false); }
-    static roundToDigits(X, _digits) { return Triple.clone(X); }
+    static roundToDigits(X, _digits) { return F64x3.clone(X); }
     static trimToDigits(X, digits) {
         if (X.x0 === 0.0 && X.x1 === 0.0 && X.x2 === 0.0)
-            return new Triple(0.0, 0.0, 0.0);
-        return Triple.fromString(X.toString(Math.max(2, Math.min(47, digits | 0))));
+            return new F64x3(0.0, 0.0, 0.0);
+        return F64x3.fromString(X.toString(Math.max(2, Math.min(47, digits | 0))));
     }
     static isZero(X) {
         return X.x0 === 0.0 && X.x1 === 0.0 && X.x2 === 0.0;
@@ -3272,7 +3899,7 @@ class Triple {
             out.set(NaN, NaN, NaN);
             return;
         }
-        const src = Triple.cmp(X, Y) >= 0 ? X : Y;
+        const src = F64x3.cmp(X, Y) >= 0 ? X : Y;
         if (out !== src)
             out.copy(src);
     }
@@ -3281,7 +3908,7 @@ class Triple {
             out.set(NaN, NaN, NaN);
             return;
         }
-        const src = Triple.cmp(X, Y) <= 0 ? X : Y;
+        const src = F64x3.cmp(X, Y) <= 0 ? X : Y;
         if (out !== src)
             out.copy(src);
     }
@@ -3291,13 +3918,13 @@ class Triple {
         out.x2 = -X.x2;
     }
     static add(X, Y, out) {
-        tdAdd(X.x0, X.x1, X.x2, Y.x0, Y.x1, Y.x2, out);
+        add33(X.x0, X.x1, X.x2, Y.x0, Y.x1, Y.x2, out);
     }
     static sub(X, Y, out) {
-        tdAdd(X.x0, X.x1, X.x2, -Y.x0, -Y.x1, -Y.x2, out);
+        add33(X.x0, X.x1, X.x2, -Y.x0, -Y.x1, -Y.x2, out);
     }
     static mul(X, Y, out) {
-        tdMul(X.x0, X.x1, X.x2, Y.x0, Y.x1, Y.x2, out);
+        mul33(X.x0, X.x1, X.x2, Y.x0, Y.x1, Y.x2, out);
     }
     static div(X, Y, out) {
         const b0 = Y.x0, b1 = Y.x1, b2 = Y.x2;
@@ -3305,38 +3932,38 @@ class Triple {
         if (b0 === 0.0 || !Number.isFinite(a0) || !Number.isFinite(b0)) {
             const q0 = a0 / b0;
             tdMul1(b0, b1, b2, q0, _tt1);
-            tdAdd(a0, a1, a2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+            add33(a0, a1, a2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
             const q1 = _tt2.x0 / b0;
             tdMul1(b0, b1, b2, q1, _tt1);
-            tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+            add33(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
             const q2 = _tt2.x0 / b0;
             tdMul1(b0, b1, b2, q2, _tt1);
-            tdAdd(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
+            add33(_tt2.x0, _tt2.x1, _tt2.x2, -_tt1.x0, -_tt1.x1, -_tt1.x2, _tt2);
             const q3 = _tt2.x0 / b0;
             tdRenorm4(q0, q1, q2, q3, out);
             return;
         }
         _ddInvA.hi = b0;
         _ddInvA.lo = b1;
-        Double.inv(_ddInvA, _ddInvB);
+        F64x2.inv(_ddInvA, _ddInvB);
         const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
         tdMul2(b0, b1, b2, r0, r1, _tt1);
         const e0 = (1.0 - _tt1.x0) - _tt1.x1 - _tt1.x2;
         tdRenorm4(r0, r1, r0 * e0, 0.0, _tt2);
-        tdMul(a0, a1, a2, _tt2.x0, _tt2.x1, _tt2.x2, out);
+        mul33(a0, a1, a2, _tt2.x0, _tt2.x1, _tt2.x2, out);
     }
     static addNumber(X, f, out) {
-        tdAdd(X.x0, X.x1, X.x2, f, 0.0, 0.0, out);
+        add33(X.x0, X.x1, X.x2, f, 0.0, 0.0, out);
     }
     static subNumber(X, f, out) {
-        tdAdd(X.x0, X.x1, X.x2, -f, 0.0, 0.0, out);
+        add33(X.x0, X.x1, X.x2, -f, 0.0, 0.0, out);
     }
     static mulNumber(X, f, out) {
         tdMul1(X.x0, X.x1, X.x2, f, out);
     }
     static divNumber(X, f, out) {
         _tt3.set(f, 0.0, 0.0);
-        Triple.div(X, _tt3, out);
+        F64x3.div(X, _tt3, out);
     }
     static sqr(X, out) {
         tdSqr(X.x0, X.x1, X.x2, out);
@@ -3344,7 +3971,7 @@ class Triple {
     static inv(X, out) {
         _tt3.copy(X);
         _tt4.set(1.0, 0.0, 0.0);
-        Triple.div(_tt4, _tt3, out);
+        F64x3.div(_tt4, _tt3, out);
     }
     static sqrt(X, out) {
         if (X.x0 === 0.0) {
@@ -3358,8 +3985,8 @@ class Triple {
         _tSqrtA.copy(X);
         out.set(Math.sqrt(X.x0), 0.0, 0.0);
         for (let i = 0; i < 2; i++) {
-            Triple.div(_tSqrtA, out, _tSqrtT);
-            Triple.add(out, _tSqrtT, out);
+            F64x3.div(_tSqrtA, out, _tSqrtT);
+            F64x3.add(out, _tSqrtT, out);
             out.x0 *= 0.5;
             out.x1 *= 0.5;
             out.x2 *= 0.5;
@@ -3524,56 +4151,263 @@ class Triple {
         return X.x2 < Y.x2 ? -1 : (X.x2 > Y.x2 ? 1 : 0);
     }
     static eq(X, Y) { return X.x0 === Y.x0 && X.x1 === Y.x1 && X.x2 === Y.x2; }
-    static ne(X, Y) { return !Triple.eq(X, Y); }
-    static gt(X, Y) { return Triple.cmp(X, Y) > 0; }
-    static lt(X, Y) { return Triple.cmp(X, Y) < 0; }
-    static ge(X, Y) { return Triple.cmp(X, Y) >= 0; }
-    static le(X, Y) { return Triple.cmp(X, Y) <= 0; }
-    isZero() { return Triple.isZero(this); }
-    add(y) { Triple.add(this, y, this); return this; }
-    sub(y) { Triple.sub(this, y, this); return this; }
-    mul(y) { Triple.mul(this, y, this); return this; }
-    div(y) { Triple.div(this, y, this); return this; }
-    addFrom(v) { Triple.add(this, Triple.from(v), this); return this; }
-    subFrom(v) { Triple.sub(this, Triple.from(v), this); return this; }
-    mulFrom(v) { Triple.mul(this, Triple.from(v), this); return this; }
-    divFrom(v) { Triple.div(this, Triple.from(v), this); return this; }
-    addNumber(f) { Triple.addNumber(this, f, this); return this; }
-    subNumber(f) { Triple.subNumber(this, f, this); return this; }
-    mulNumber(f) { Triple.mulNumber(this, f, this); return this; }
-    divNumber(f) { Triple.divNumber(this, f, this); return this; }
-    abs() { Triple.abs(this, this); return this; }
-    sign() { return Triple.sign(this); }
-    max(y) { Triple.max(this, y, this); return this; }
-    min(y) { Triple.min(this, y, this); return this; }
-    neg() { Triple.neg(this, this); return this; }
-    inv() { Triple.inv(this, this); return this; }
-    sqr() { Triple.sqr(this, this); return this; }
-    sqrt() { Triple.sqrt(this, this); return this; }
-    exp() { Triple.exp(this, this); return this; }
-    log() { Triple.log(this, this); return this; }
-    sin() { Triple.sin(this, this); return this; }
-    cos() { Triple.cos(this, this); return this; }
-    pow(y) { Triple.pow(this, y, this); return this; }
-    cmp(y) { return Triple.cmp(this, y); }
-    eq(y) { return Triple.eq(this, y); }
-    ne(y) { return Triple.ne(this, y); }
-    gt(y) { return Triple.gt(this, y); }
-    lt(y) { return Triple.lt(this, y); }
-    ge(y) { return Triple.ge(this, y); }
-    le(y) { return Triple.le(this, y); }
+    static ne(X, Y) { return !F64x3.eq(X, Y); }
+    static gt(X, Y) { return F64x3.cmp(X, Y) > 0; }
+    static lt(X, Y) { return F64x3.cmp(X, Y) < 0; }
+    static ge(X, Y) { return F64x3.cmp(X, Y) >= 0; }
+    static le(X, Y) { return F64x3.cmp(X, Y) <= 0; }
+    isZero() { return F64x3.isZero(this); }
+    add(y) { F64x3.add(this, y, this); return this; }
+    sub(y) { F64x3.sub(this, y, this); return this; }
+    mul(y) { F64x3.mul(this, y, this); return this; }
+    div(y) { F64x3.div(this, y, this); return this; }
+    addFrom(v) { F64x3.add(this, F64x3.from(v), this); return this; }
+    subFrom(v) { F64x3.sub(this, F64x3.from(v), this); return this; }
+    mulFrom(v) { F64x3.mul(this, F64x3.from(v), this); return this; }
+    divFrom(v) { F64x3.div(this, F64x3.from(v), this); return this; }
+    addNumber(f) { F64x3.addNumber(this, f, this); return this; }
+    subNumber(f) { F64x3.subNumber(this, f, this); return this; }
+    mulNumber(f) { F64x3.mulNumber(this, f, this); return this; }
+    divNumber(f) { F64x3.divNumber(this, f, this); return this; }
+    abs() { F64x3.abs(this, this); return this; }
+    sign() { return F64x3.sign(this); }
+    max(y) { F64x3.max(this, y, this); return this; }
+    min(y) { F64x3.min(this, y, this); return this; }
+    neg() { F64x3.neg(this, this); return this; }
+    inv() { F64x3.inv(this, this); return this; }
+    sqr() { F64x3.sqr(this, this); return this; }
+    sqrt() { F64x3.sqrt(this, this); return this; }
+    exp() { F64x3.exp(this, this); return this; }
+    log() { F64x3.log(this, this); return this; }
+    sin() { F64x3.sin(this, this); return this; }
+    cos() { F64x3.cos(this, this); return this; }
+    pow(y) { F64x3.pow(this, y, this); return this; }
+    cmp(y) { return F64x3.cmp(this, y); }
+    eq(y) { return F64x3.eq(this, y); }
+    ne(y) { return F64x3.ne(this, y); }
+    gt(y) { return F64x3.gt(this, y); }
+    lt(y) { return F64x3.lt(this, y); }
+    ge(y) { return F64x3.ge(this, y); }
+    le(y) { return F64x3.le(this, y); }
 }
-const _T_ZERO = Object.freeze(new Triple(0.0, 0.0, 0.0));
-const _T_ONE = Object.freeze(new Triple(1.0, 0.0, 0.0));
-const _T_PI = Object.freeze(new Triple(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33));
-const _T_E = Object.freeze(new Triple(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33));
+const _T_ZERO = Object.freeze(new F64x3(0.0, 0.0, 0.0));
+const _T_ONE = Object.freeze(new F64x3(1.0, 0.0, 0.0));
+const _T_PI = Object.freeze(new F64x3(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33));
+const _T_E = Object.freeze(new F64x3(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33));
 let _T_LOG2;
-const _tt1 = new Triple();
-const _tt2 = new Triple();
-const _tt3 = new Triple();
-const _tt4 = new Triple();
-const _tSqrtA = new Triple();
-const _tSqrtT = new Triple();
+const _ddInvA = new F64x2();
+const _ddInvB = new F64x2();
+const _tt1 = new F64x3();
+const _tt2 = new F64x3();
+const _tt3 = new F64x3();
+const _tt4 = new F64x3();
+const _tSqrtA = new F64x3();
+const _tSqrtT = new F64x3();
+function storeTriple(dst0, dst1, dst2, i, X) {
+    dst0[i] = X.x0;
+    dst1[i] = X.x1;
+    dst2[i] = X.x2;
+}
+function initPow10$1() {
+    _fmtT = new F64x3();
+    _powT = new F64x3();
+    const tTmp = new F64x3(1.0, 0.0, 0.0);
+    const tBase = new F64x3(10.0, 0.0, 0.0);
+    const tOne = new F64x3(1.0, 0.0, 0.0);
+    const tInv = new F64x3();
+    storeTriple(T10S_0, T10S_1, T10S_2, 0, tTmp);
+    storeTriple(T10SI_0, T10SI_1, T10SI_2, 0, tTmp);
+    for (let e = 1; e <= 15; e++) {
+        F64x3.mul(tTmp, tBase, tTmp);
+        storeTriple(T10S_0, T10S_1, T10S_2, e, tTmp);
+        F64x3.div(tOne, tTmp, tInv);
+        storeTriple(T10SI_0, T10SI_1, T10SI_2, e, tInv);
+    }
+    const tBlock = new F64x3();
+    tBlock.x0 = T10S_0[15];
+    tBlock.x1 = T10S_1[15];
+    tBlock.x2 = T10S_2[15];
+    F64x3.mul(tBlock, tBase, tBlock);
+    const tPow = new F64x3(1.0, 0.0, 0.0);
+    storeTriple(T10B_0, T10B_1, T10B_2, 19, tPow);
+    for (let k = 1; k <= 19; k++) {
+        F64x3.mul(tPow, tBlock, tPow);
+        storeTriple(T10B_0, T10B_1, T10B_2, 19 + k, tPow);
+        F64x3.div(tOne, tPow, tInv);
+        storeTriple(T10B_0, T10B_1, T10B_2, 19 - k, tInv);
+    }
+}
+initPow10$1();
+const tripleOps = {
+    alloc: () => new F64x3(),
+    copy: (src, dst) => { dst.copy(src); },
+    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
+    toNumber: (x) => x.x0,
+    add: F64x3.add, sub: F64x3.sub, mul: F64x3.mul, div: F64x3.div,
+    sqr: F64x3.sqr, mulNumber: F64x3.mulNumber, divNumber: F64x3.divNumber,
+    abs: F64x3.abs, neg: F64x3.neg, cmp: F64x3.cmp, isZero: F64x3.isZero,
+    isNeg: (x) => x.x0 < 0.0,
+    isFinite: (x) => Number.isFinite(x.x0),
+    isNaN: (x) => Number.isNaN(x.x0),
+    mulPow2: (a, k, out) => {
+        out.x0 = scalePow2(a.x0, k);
+        out.x1 = scalePow2(a.x1, k);
+        out.x2 = scalePow2(a.x2, k);
+    },
+    log2: () => F64x3.Log2,
+    pi: () => F64x3.Pi,
+    one: () => F64x3.One,
+    precisionBits: () => 159,
+    setNaN: (out) => { out.set(NaN, NaN, NaN); },
+    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
+    roundToInt: (x) => Math.round(x.x0),
+    asSafeInt: (x) => {
+        const n = asSafeIntFromNumber(Math.round(x.x0));
+        if (n === null)
+            return null;
+        return F64x3.cmp(x, F64x3.fromNumber(n)) === 0 ? n : null;
+    },
+    onNegativeLog: () => { },
+    onNegativePow: () => { },
+};
+
+const Q10S_0 = new Float64Array(16);
+const Q10S_1 = new Float64Array(16);
+const Q10S_2 = new Float64Array(16);
+const Q10S_3 = new Float64Array(16);
+const Q10SI_0 = new Float64Array(16);
+const Q10SI_1 = new Float64Array(16);
+const Q10SI_2 = new Float64Array(16);
+const Q10SI_3 = new Float64Array(16);
+const Q10B_0 = new Float64Array(39);
+const Q10B_1 = new Float64Array(39);
+const Q10B_2 = new Float64Array(39);
+const Q10B_3 = new Float64Array(39);
+let _fmtQ;
+let _powQ;
+function quadMulPow10(X, e, out) {
+    if (e === 0) {
+        out.copy(X);
+        return;
+    }
+    const neg = e < 0;
+    const n = neg ? -e : e;
+    const k = (n / 16) | 0;
+    const r = n - k * 16;
+    if (r !== 0) {
+        if (neg) {
+            _powQ.x0 = Q10SI_0[r];
+            _powQ.x1 = Q10SI_1[r];
+            _powQ.x2 = Q10SI_2[r];
+            _powQ.x3 = Q10SI_3[r];
+        }
+        else {
+            _powQ.x0 = Q10S_0[r];
+            _powQ.x1 = Q10S_1[r];
+            _powQ.x2 = Q10S_2[r];
+            _powQ.x3 = Q10S_3[r];
+        }
+        F64x4.mul(X, _powQ, out);
+    }
+    else {
+        out.copy(X);
+    }
+    if (k !== 0) {
+        const idx = 19 + (neg ? -k : k);
+        _powQ.x0 = Q10B_0[idx];
+        _powQ.x1 = Q10B_1[idx];
+        _powQ.x2 = Q10B_2[idx];
+        _powQ.x3 = Q10B_3[idx];
+        F64x4.mul(out, _powQ, out);
+    }
+}
+function combineQuadChunks(out) {
+    const n = _scanChunkCount;
+    out.set(_scanChunks[0], 0.0, 0.0, 0.0);
+    for (let i = 1; i < n; i++) {
+        const len = i === n - 1 ? _scanLastLen : 15;
+        F64x4.mulNumber(out, P10_HI[308 + len], out);
+        F64x4.addNumber(out, _scanChunks[i], out);
+    }
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale !== 0)
+        quadMulPow10(out, scale, out);
+    if (_scanNeg)
+        F64x4.neg(out, out);
+}
+function tryParseQuadPlain(s) {
+    const kind = scanPlainDecimal(s, 64);
+    if (kind === 2)
+        return null;
+    const out = new F64x4();
+    if (kind === 1)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+    if (kind === 3)
+        invalidNumber('F64x4.fromString', s);
+    if (_scanMag10 < -308)
+        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+    if (_scanMag10 > 308)
+        return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0, 0.0);
+    const scale = _scanMag10 - _scanSig + 1;
+    if (scale < -304 || scale > 304)
+        return null;
+    combineQuadChunks(out);
+    return out;
+}
+function formatQuadFast(X, d, forceScientific, keepTrailingZeros) {
+    if (d > 60)
+        return null;
+    const hi = X.x0;
+    if (hi === 0.0 || !Number.isFinite(hi))
+        return null;
+    const neg = hi < 0.0;
+    if (neg)
+        F64x4.neg(X, _fmtQ);
+    else
+        _fmtQ.copy(X);
+    let exp10 = floorLog10Double(_fmtQ.x0, _fmtQ.x1);
+    if (exp10 < -290 || exp10 > 290)
+        return null;
+    const lead = d < 15 ? d : 15;
+    quadMulPow10(_fmtQ, (lead - 1) - exp10, _fmtQ);
+    if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead) >= 0) {
+        F64x4.mulNumber(_fmtQ, 0.1, _fmtQ);
+        exp10++;
+    }
+    else if (cmpDoublePow10(_fmtQ.x0, _fmtQ.x1, lead - 1) < 0) {
+        F64x4.mulNumber(_fmtQ, 10, _fmtQ);
+        exp10--;
+    }
+    let raw = '';
+    let left = d;
+    while (left > 0) {
+        const width = left < 15 ? left : 15;
+        if (raw.length > 0)
+            F64x4.mulNumber(_fmtQ, P10_HI[308 + width], _fmtQ);
+        let ip = extractFloor(_fmtQ.x0, _fmtQ.x1);
+        F64x4.subNumber(_fmtQ, ip, _fmtQ);
+        left -= width;
+        if (left === 0) {
+            const frac = _fmtQ.x0 + _fmtQ.x1 + _fmtQ.x2;
+            const rounded = roundHalfEvenDigit(ip, frac);
+            if (rounded.tie)
+                return null;
+            ip = rounded.value;
+            if (ip >= P10_HI[308 + width]) {
+                const carried = applyDigitCarry(raw + '9'.repeat(width), d, exp10);
+                raw = carried.raw;
+                exp10 = carried.exp10;
+            }
+            else {
+                raw += padDigits(ip, width);
+            }
+        }
+        else {
+            raw += padDigits(ip, width);
+        }
+    }
+    return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
+}
 function qdRenorm5(c0, c1, c2, c3, c4, out) {
     const s = c3 + c4, e4 = c4 - (s - c3);
     const t = c2 + s, e3 = s - (t - c2);
@@ -3588,7 +4422,7 @@ function qdRenorm5(c0, c1, c2, c3, c4, out) {
     out.x3 = d3 + e4;
     return out;
 }
-function qdAdd(a0, a1, a2, a3, b0, b1, b2, b3, out) {
+function add44(a0, a1, a2, a3, b0, b1, b2, b3, out) {
     let s0 = a0 + b0, v = s0 - a0, t0 = (b0 - v) + (a0 - (s0 - v));
     let s1 = a1 + b1;
     v = s1 - a1;
@@ -3624,7 +4458,7 @@ function qdAdd(a0, a1, a2, a3, b0, b1, b2, b3, out) {
     t0 = u1 + u2 + t1 + t3;
     return qdRenorm5(s0, s1, s2, s3, t0, out);
 }
-function qdMul(a0, a1, a2, a3, b0, b1, b2, b3, out) {
+function mul44(a0, a1, a2, a3, b0, b1, b2, b3, out) {
     let t;
     t = SPLITTER * a0;
     const a0h = t + (a0 - t), a0l = a0 - a0h;
@@ -3765,9 +4599,9 @@ function qdMul1(a0, a1, a2, a3, b, out) {
     return qdRenorm5(p0, s1, s2, s3, 0.0, out);
 }
 function qdMul2(a0, a1, a2, a3, b0, b1, out) {
-    return qdMul(a0, a1, a2, a3, b0, b1, 0.0, 0.0, out);
+    return mul44(a0, a1, a2, a3, b0, b1, 0.0, 0.0, out);
 }
-class Quad {
+class F64x4 {
     constructor(x0 = 0.0, x1 = 0.0, x2 = 0.0, x3 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;
@@ -3796,14 +4630,14 @@ class Quad {
     static get E() { return _Q_E; }
     static get Log2() {
         if (_Q_LOG2 === undefined)
-            _Q_LOG2 = Object.freeze(Quad.fromString(LN2_DECIMAL));
+            _Q_LOG2 = Object.freeze(F64x4.fromString(LN2_DECIMAL));
         return _Q_LOG2;
     }
     static clone(X) {
-        return new Quad(X.x0, X.x1, X.x2, X.x3);
+        return new F64x4(X.x0, X.x1, X.x2, X.x3);
     }
     static fromNumber(x) {
-        return new Quad(x, 0.0, 0.0, 0.0);
+        return new F64x4(x, 0.0, 0.0, 0.0);
     }
     static fromDouble(d, out) {
         return out.set(d.hi, d.lo, 0.0, 0.0);
@@ -3844,51 +4678,51 @@ class Quad {
         return qdRenorm5(x0, x1, x2, x3, 0.0, dst);
     }
     static fromFixed(v, out) {
-        Quad.fromInto(v, out);
+        F64x4.fromInto(v, out);
         return out;
     }
     static fromInto(v, out) {
         if (typeof v === 'number')
             return out.set(v, 0.0, 0.0, 0.0);
         if (typeof v === 'string') {
-            const parsed = Quad.fromString(v);
+            const parsed = F64x4.fromString(v);
             return out.copy(parsed);
         }
         if (typeof v === 'bigint')
-            return Quad.fromBigIntFixed(v, 0, out);
-        if (v instanceof Quad)
+            return F64x4.fromBigIntFixed(v, 0, out);
+        if (v instanceof F64x4)
             return out.copy(v);
-        if (v instanceof Triple)
-            return Quad.fromTriple(v, out);
-        if (v instanceof Double)
-            return Quad.fromDouble(v, out);
-        if (v instanceof Single)
+        if (v instanceof F64x3)
+            return F64x4.fromTriple(v, out);
+        if (v instanceof F64x2)
+            return F64x4.fromDouble(v, out);
+        if (v instanceof F64)
             return out.set(v.x, 0.0, 0.0, 0.0);
         if (v && typeof v.bn === 'bigint' && typeof v.bits === 'number') {
-            return Quad.fromBigIntFixed(v.bn, v.bits, out);
+            return F64x4.fromBigIntFixed(v.bn, v.bits, out);
         }
         if (v && typeof v.hi === 'number' && typeof v.lo === 'number') {
-            return Quad.fromParts(v.hi, v.lo, 0.0, 0.0, out);
+            return F64x4.fromParts(v.hi, v.lo, 0.0, 0.0, out);
         }
         if (v && typeof v.x0 === 'number' && typeof v.x1 === 'number') {
-            return Quad.fromParts(v.x0, v.x1, v.x2 || 0.0, v.x3 || 0.0, out);
+            return F64x4.fromParts(v.x0, v.x1, v.x2 || 0.0, v.x3 || 0.0, out);
         }
-        const parsed = Quad.fromString(String(v));
+        const parsed = F64x4.fromString(String(v));
         return out.copy(parsed);
     }
     static fromString(str) {
         const trimmed = needsTrim(str) ? str.trim() : str;
         const special = parseSpecialFloat(trimmed);
         if (special !== null) {
-            const dst = new Quad();
+            const dst = new F64x4();
             return Number.isNaN(special) ? dst.set(NaN, NaN, NaN, NaN) : dst.set(special, 0.0, 0.0, 0.0);
         }
         const fast = tryParseQuadPlain(trimmed);
         if (fast !== null)
             return fast;
         if (!isDecimalString(trimmed))
-            invalidNumber('Quad.fromString', str);
-        const dst = new Quad();
+            invalidNumber('F64x4.fromString', str);
+        const dst = new F64x4();
         const parsed = parseDecimalToBigIntFixed(str, 74);
         if (parsed.kind === 1)
             return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0, 0.0);
@@ -3898,14 +4732,14 @@ class Quad {
             const special = parseSpecialFloat(str);
             if (special !== null)
                 return dst.set(special, special === special ? 0.0 : NaN, 0.0, 0.0);
-            invalidNumber('Quad.fromString', str);
+            invalidNumber('F64x4.fromString', str);
         }
-        Quad.fromBigIntFixed(parsed.bn, parsed.bits, dst);
+        F64x4.fromBigIntFixed(parsed.bn, parsed.bits, dst);
         return dst;
     }
     static from(v) {
-        const out = new Quad();
-        Quad.fromInto(v, out);
+        const out = new F64x4();
+        F64x4.fromInto(v, out);
         return out;
     }
     toNumber() {
@@ -3937,7 +4771,7 @@ class Quad {
         return negLog10AbsScalar(this.x0);
     }
     static deltaDivScale(a, b, scaleM, scaleE) {
-        qdAdd(a.x0, a.x1, a.x2, a.x3, -b.x0, -b.x1, -b.x2, -b.x3, _qt1);
+        add44(a.x0, a.x1, a.x2, a.x3, -b.x0, -b.x1, -b.x2, -b.x3, _qt1);
         const d = _qt1.x0;
         if (d === 0.0)
             return 0.0;
@@ -3961,11 +4795,11 @@ class Quad {
     toScientific(digits) { return this.privateFormat(digits, true); }
     toExponential(precision) { return this.privateFormat(precision !== undefined ? precision + 1 : undefined, true); }
     toString(digits) { return this.privateFormat(digits, false); }
-    static roundToDigits(X, _digits) { return Quad.clone(X); }
+    static roundToDigits(X, _digits) { return F64x4.clone(X); }
     static trimToDigits(X, digits) {
         if (X.x0 === 0.0 && X.x1 === 0.0 && X.x2 === 0.0 && X.x3 === 0.0)
-            return new Quad(0.0, 0.0, 0.0, 0.0);
-        return Quad.fromString(X.toString(Math.max(2, Math.min(63, digits | 0))));
+            return new F64x4(0.0, 0.0, 0.0, 0.0);
+        return F64x4.fromString(X.toString(Math.max(2, Math.min(63, digits | 0))));
     }
     static isZero(X) {
         return X.x0 === 0.0 && X.x1 === 0.0 && X.x2 === 0.0 && X.x3 === 0.0;
@@ -4005,7 +4839,7 @@ class Quad {
             out.set(NaN, NaN, NaN, NaN);
             return;
         }
-        const src = Quad.cmp(X, Y) >= 0 ? X : Y;
+        const src = F64x4.cmp(X, Y) >= 0 ? X : Y;
         if (out !== src)
             out.copy(src);
     }
@@ -4014,7 +4848,7 @@ class Quad {
             out.set(NaN, NaN, NaN, NaN);
             return;
         }
-        const src = Quad.cmp(X, Y) <= 0 ? X : Y;
+        const src = F64x4.cmp(X, Y) <= 0 ? X : Y;
         if (out !== src)
             out.copy(src);
     }
@@ -4025,13 +4859,13 @@ class Quad {
         out.x3 = -X.x3;
     }
     static add(X, Y, out) {
-        qdAdd(X.x0, X.x1, X.x2, X.x3, Y.x0, Y.x1, Y.x2, Y.x3, out);
+        add44(X.x0, X.x1, X.x2, X.x3, Y.x0, Y.x1, Y.x2, Y.x3, out);
     }
     static sub(X, Y, out) {
-        qdAdd(X.x0, X.x1, X.x2, X.x3, -Y.x0, -Y.x1, -Y.x2, -Y.x3, out);
+        add44(X.x0, X.x1, X.x2, X.x3, -Y.x0, -Y.x1, -Y.x2, -Y.x3, out);
     }
     static mul(X, Y, out) {
-        qdMul(X.x0, X.x1, X.x2, X.x3, Y.x0, Y.x1, Y.x2, Y.x3, out);
+        mul44(X.x0, X.x1, X.x2, X.x3, Y.x0, Y.x1, Y.x2, Y.x3, out);
     }
     static div(X, Y, out) {
         const b0 = Y.x0, b1 = Y.x1, b2 = Y.x2, b3 = Y.x3;
@@ -4039,24 +4873,24 @@ class Quad {
         if (b0 === 0.0 || !Number.isFinite(a0) || !Number.isFinite(b0)) {
             const q0 = a0 / b0;
             qdMul1(b0, b1, b2, b3, q0, _qt1);
-            qdAdd(a0, a1, a2, a3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+            add44(a0, a1, a2, a3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
             const q1 = _qt2.x0 / b0;
             qdMul1(b0, b1, b2, b3, q1, _qt1);
-            qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+            add44(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
             const q2 = _qt2.x0 / b0;
             qdMul1(b0, b1, b2, b3, q2, _qt1);
-            qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+            add44(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
             const q3 = _qt2.x0 / b0;
             qdMul1(b0, b1, b2, b3, q3, _qt1);
-            qdAdd(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
+            add44(_qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, -_qt1.x0, -_qt1.x1, -_qt1.x2, -_qt1.x3, _qt2);
             const q4 = _qt2.x0 / b0;
             qdRenorm5(q0, q1, q2, q3, q4, out);
             return;
         }
-        _ddInvA.hi = b0;
-        _ddInvA.lo = b1;
-        Double.inv(_ddInvA, _ddInvB);
-        const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
+        _ddInvA$1.hi = b0;
+        _ddInvA$1.lo = b1;
+        F64x2.inv(_ddInvA$1, _ddInvB$1);
+        const r0 = _ddInvB$1.hi, r1 = _ddInvB$1.lo;
         qdMul2(b0, b1, b2, b3, r0, r1, _qt1);
         const d0 = 1.0 - _qt1.x0;
         const ny1 = -_qt1.x1;
@@ -4067,24 +4901,24 @@ class Quad {
         const s2 = s1 + ny2;
         const b2s = s2 - s1;
         const e2 = (ny2 - b2s) + (s1 - (s2 - b2s)) + e1 - _qt1.x3;
-        _ddInvA.hi = s2;
-        _ddInvA.lo = e2;
-        Double.mul(_ddInvB, _ddInvA, _ddInvC);
+        _ddInvA$1.hi = s2;
+        _ddInvA$1.lo = e2;
+        F64x2.mul(_ddInvB$1, _ddInvA$1, _ddInvC);
         qdRenorm5(r0, r1, _ddInvC.hi, _ddInvC.lo, 0.0, _qt2);
-        qdMul(a0, a1, a2, a3, _qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, out);
+        mul44(a0, a1, a2, a3, _qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, out);
     }
     static addNumber(X, f, out) {
-        qdAdd(X.x0, X.x1, X.x2, X.x3, f, 0.0, 0.0, 0.0, out);
+        add44(X.x0, X.x1, X.x2, X.x3, f, 0.0, 0.0, 0.0, out);
     }
     static subNumber(X, f, out) {
-        qdAdd(X.x0, X.x1, X.x2, X.x3, -f, 0.0, 0.0, 0.0, out);
+        add44(X.x0, X.x1, X.x2, X.x3, -f, 0.0, 0.0, 0.0, out);
     }
     static mulNumber(X, f, out) {
         qdMul1(X.x0, X.x1, X.x2, X.x3, f, out);
     }
     static divNumber(X, f, out) {
         _qt3.set(f, 0.0, 0.0, 0.0);
-        Quad.div(X, _qt3, out);
+        F64x4.div(X, _qt3, out);
     }
     static sqr(X, out) {
         qdSqr(X.x0, X.x1, X.x2, X.x3, out);
@@ -4092,7 +4926,7 @@ class Quad {
     static inv(X, out) {
         _qt3.copy(X);
         _qt4.set(1.0, 0.0, 0.0, 0.0);
-        Quad.div(_qt4, _qt3, out);
+        F64x4.div(_qt4, _qt3, out);
     }
     static sqrt(X, out) {
         if (X.x0 === 0.0) {
@@ -4106,8 +4940,8 @@ class Quad {
         _qSqrtA.copy(X);
         out.set(Math.sqrt(X.x0), 0.0, 0.0, 0.0);
         for (let i = 0; i < 3; i++) {
-            Quad.div(_qSqrtA, out, _qSqrtT);
-            Quad.add(out, _qSqrtT, out);
+            F64x4.div(_qSqrtA, out, _qSqrtT);
+            F64x4.add(out, _qSqrtT, out);
             out.x0 *= 0.5;
             out.x1 *= 0.5;
             out.x2 *= 0.5;
@@ -4124,10 +4958,10 @@ class Quad {
         const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2, y3 = zy.x3;
         qdSqr(x0, x1, x2, x3, _qt1);
         qdSqr(y0, y1, y2, y3, _qt2);
-        qdMul(x0, x1, x2, x3, y0, y1, y2, y3, _qt3);
-        qdAdd(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, -_qt2.x0, -_qt2.x1, -_qt2.x2, -_qt2.x3, _qt1);
-        qdAdd(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, zx);
-        qdAdd(2.0 * _qt3.x0, 2.0 * _qt3.x1, 2.0 * _qt3.x2, 2.0 * _qt3.x3, cy.x0, cy.x1, cy.x2, cy.x3, zy);
+        mul44(x0, x1, x2, x3, y0, y1, y2, y3, _qt3);
+        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, -_qt2.x0, -_qt2.x1, -_qt2.x2, -_qt2.x3, _qt1);
+        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, zx);
+        add44(2.0 * _qt3.x0, 2.0 * _qt3.x1, 2.0 * _qt3.x2, 2.0 * _qt3.x3, cy.x0, cy.x1, cy.x2, cy.x3, zy);
     }
     static cmp(X, Y) {
         if (X.x0 !== Y.x0)
@@ -4139,226 +4973,104 @@ class Quad {
         return X.x3 < Y.x3 ? -1 : (X.x3 > Y.x3 ? 1 : 0);
     }
     static eq(X, Y) { return X.x0 === Y.x0 && X.x1 === Y.x1 && X.x2 === Y.x2 && X.x3 === Y.x3; }
-    static ne(X, Y) { return !Quad.eq(X, Y); }
-    static gt(X, Y) { return Quad.cmp(X, Y) > 0; }
-    static lt(X, Y) { return Quad.cmp(X, Y) < 0; }
-    static ge(X, Y) { return Quad.cmp(X, Y) >= 0; }
-    static le(X, Y) { return Quad.cmp(X, Y) <= 0; }
-    isZero() { return Quad.isZero(this); }
-    add(y) { Quad.add(this, y, this); return this; }
-    sub(y) { Quad.sub(this, y, this); return this; }
-    mul(y) { Quad.mul(this, y, this); return this; }
-    div(y) { Quad.div(this, y, this); return this; }
-    addFrom(v) { Quad.add(this, Quad.from(v), this); return this; }
-    subFrom(v) { Quad.sub(this, Quad.from(v), this); return this; }
-    mulFrom(v) { Quad.mul(this, Quad.from(v), this); return this; }
-    divFrom(v) { Quad.div(this, Quad.from(v), this); return this; }
-    addNumber(f) { Quad.addNumber(this, f, this); return this; }
-    subNumber(f) { Quad.subNumber(this, f, this); return this; }
-    mulNumber(f) { Quad.mulNumber(this, f, this); return this; }
-    divNumber(f) { Quad.divNumber(this, f, this); return this; }
-    abs() { Quad.abs(this, this); return this; }
-    sign() { return Quad.sign(this); }
-    max(y) { Quad.max(this, y, this); return this; }
-    min(y) { Quad.min(this, y, this); return this; }
-    neg() { Quad.neg(this, this); return this; }
-    inv() { Quad.inv(this, this); return this; }
-    sqr() { Quad.sqr(this, this); return this; }
-    sqrt() { Quad.sqrt(this, this); return this; }
-    exp() { Quad.exp(this, this); return this; }
-    log() { Quad.log(this, this); return this; }
-    sin() { Quad.sin(this, this); return this; }
-    cos() { Quad.cos(this, this); return this; }
-    pow(y) { Quad.pow(this, y, this); return this; }
-    cmp(y) { return Quad.cmp(this, y); }
-    eq(y) { return Quad.eq(this, y); }
-    ne(y) { return Quad.ne(this, y); }
-    gt(y) { return Quad.gt(this, y); }
-    lt(y) { return Quad.lt(this, y); }
-    ge(y) { return Quad.ge(this, y); }
-    le(y) { return Quad.le(this, y); }
+    static ne(X, Y) { return !F64x4.eq(X, Y); }
+    static gt(X, Y) { return F64x4.cmp(X, Y) > 0; }
+    static lt(X, Y) { return F64x4.cmp(X, Y) < 0; }
+    static ge(X, Y) { return F64x4.cmp(X, Y) >= 0; }
+    static le(X, Y) { return F64x4.cmp(X, Y) <= 0; }
+    isZero() { return F64x4.isZero(this); }
+    add(y) { F64x4.add(this, y, this); return this; }
+    sub(y) { F64x4.sub(this, y, this); return this; }
+    mul(y) { F64x4.mul(this, y, this); return this; }
+    div(y) { F64x4.div(this, y, this); return this; }
+    addFrom(v) { F64x4.add(this, F64x4.from(v), this); return this; }
+    subFrom(v) { F64x4.sub(this, F64x4.from(v), this); return this; }
+    mulFrom(v) { F64x4.mul(this, F64x4.from(v), this); return this; }
+    divFrom(v) { F64x4.div(this, F64x4.from(v), this); return this; }
+    addNumber(f) { F64x4.addNumber(this, f, this); return this; }
+    subNumber(f) { F64x4.subNumber(this, f, this); return this; }
+    mulNumber(f) { F64x4.mulNumber(this, f, this); return this; }
+    divNumber(f) { F64x4.divNumber(this, f, this); return this; }
+    abs() { F64x4.abs(this, this); return this; }
+    sign() { return F64x4.sign(this); }
+    max(y) { F64x4.max(this, y, this); return this; }
+    min(y) { F64x4.min(this, y, this); return this; }
+    neg() { F64x4.neg(this, this); return this; }
+    inv() { F64x4.inv(this, this); return this; }
+    sqr() { F64x4.sqr(this, this); return this; }
+    sqrt() { F64x4.sqrt(this, this); return this; }
+    exp() { F64x4.exp(this, this); return this; }
+    log() { F64x4.log(this, this); return this; }
+    sin() { F64x4.sin(this, this); return this; }
+    cos() { F64x4.cos(this, this); return this; }
+    pow(y) { F64x4.pow(this, y, this); return this; }
+    cmp(y) { return F64x4.cmp(this, y); }
+    eq(y) { return F64x4.eq(this, y); }
+    ne(y) { return F64x4.ne(this, y); }
+    gt(y) { return F64x4.gt(this, y); }
+    lt(y) { return F64x4.lt(this, y); }
+    ge(y) { return F64x4.ge(this, y); }
+    le(y) { return F64x4.le(this, y); }
 }
-const _Q_ZERO = Object.freeze(new Quad(0.0, 0.0, 0.0, 0.0));
-const _Q_ONE = Object.freeze(new Quad(1.0, 0.0, 0.0, 0.0));
-const _Q_PI = Object.freeze(new Quad(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33, 1.1124542208633655e-49));
-const _Q_E = Object.freeze(new Quad(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33, 1.5156301598412191e-49));
+const _Q_ZERO = Object.freeze(new F64x4(0.0, 0.0, 0.0, 0.0));
+const _Q_ONE = Object.freeze(new F64x4(1.0, 0.0, 0.0, 0.0));
+const _Q_PI = Object.freeze(new F64x4(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33, 1.1124542208633655e-49));
+const _Q_E = Object.freeze(new F64x4(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33, 1.5156301598412191e-49));
 let _Q_LOG2;
-const _qt1 = new Quad();
-const _qt2 = new Quad();
-const _qt3 = new Quad();
-const _qt4 = new Quad();
-const _qSqrtA = new Quad();
-const _qSqrtT = new Quad();
-function storeTriple(dst0, dst1, dst2, i, X) {
-    dst0[i] = X.x0;
-    dst1[i] = X.x1;
-    dst2[i] = X.x2;
-}
+const _ddInvA$1 = new F64x2();
+const _ddInvB$1 = new F64x2();
+const _ddInvC = new F64x2();
+const _qt1 = new F64x4();
+const _qt2 = new F64x4();
+const _qt3 = new F64x4();
+const _qt4 = new F64x4();
+const _qSqrtA = new F64x4();
+const _qSqrtT = new F64x4();
 function storeQuad(dst0, dst1, dst2, dst3, i, X) {
     dst0[i] = X.x0;
     dst1[i] = X.x1;
     dst2[i] = X.x2;
     dst3[i] = X.x3;
 }
-function initPow10Tables() {
-    _p10D = new Double();
-    _fmtD = new Double();
-    _fmtT = new Triple();
-    _fmtQ = new Quad();
-    _powT = new Triple();
-    _powQ = new Quad();
-    const dTmp = new Double(1.0, 0.0);
-    const dBase = new Double(10.0, 0.0);
-    const dOne = new Double(1.0, 0.0);
-    const dInv = new Double();
-    P10_HI[308] = 1.0;
-    P10_LO[308] = 0.0;
-    for (let e = 1; e <= 308; e++) {
-        Double.mul(dTmp, dBase, dTmp);
-        P10_HI[308 + e] = dTmp.hi;
-        P10_LO[308 + e] = dTmp.lo;
-        Double.div(dOne, dTmp, dInv);
-        P10_HI[308 - e] = dInv.hi;
-        P10_LO[308 - e] = dInv.lo;
-    }
-    const tTmp = new Triple(1.0, 0.0, 0.0);
-    const tBase = new Triple(10.0, 0.0, 0.0);
-    const tOne = new Triple(1.0, 0.0, 0.0);
-    const tInv = new Triple();
-    storeTriple(T10S_0, T10S_1, T10S_2, 0, tTmp);
-    storeTriple(T10SI_0, T10SI_1, T10SI_2, 0, tTmp);
-    for (let e = 1; e <= 15; e++) {
-        Triple.mul(tTmp, tBase, tTmp);
-        storeTriple(T10S_0, T10S_1, T10S_2, e, tTmp);
-        Triple.div(tOne, tTmp, tInv);
-        storeTriple(T10SI_0, T10SI_1, T10SI_2, e, tInv);
-    }
-    const tBlock = new Triple();
-    tBlock.x0 = T10S_0[15];
-    tBlock.x1 = T10S_1[15];
-    tBlock.x2 = T10S_2[15];
-    Triple.mul(tBlock, tBase, tBlock);
-    const tPow = new Triple(1.0, 0.0, 0.0);
-    storeTriple(T10B_0, T10B_1, T10B_2, 19, tPow);
-    for (let k = 1; k <= 19; k++) {
-        Triple.mul(tPow, tBlock, tPow);
-        storeTriple(T10B_0, T10B_1, T10B_2, 19 + k, tPow);
-        Triple.div(tOne, tPow, tInv);
-        storeTriple(T10B_0, T10B_1, T10B_2, 19 - k, tInv);
-    }
-    const qTmp = new Quad(1.0, 0.0, 0.0, 0.0);
-    const qBase = new Quad(10.0, 0.0, 0.0, 0.0);
-    const qOne = new Quad(1.0, 0.0, 0.0, 0.0);
-    const qInv = new Quad();
+function initPow10$2() {
+    _fmtQ = new F64x4();
+    _powQ = new F64x4();
+    const qTmp = new F64x4(1.0, 0.0, 0.0, 0.0);
+    const qBase = new F64x4(10.0, 0.0, 0.0, 0.0);
+    const qOne = new F64x4(1.0, 0.0, 0.0, 0.0);
+    const qInv = new F64x4();
     storeQuad(Q10S_0, Q10S_1, Q10S_2, Q10S_3, 0, qTmp);
     storeQuad(Q10SI_0, Q10SI_1, Q10SI_2, Q10SI_3, 0, qTmp);
     for (let e = 1; e <= 15; e++) {
-        Quad.mul(qTmp, qBase, qTmp);
+        F64x4.mul(qTmp, qBase, qTmp);
         storeQuad(Q10S_0, Q10S_1, Q10S_2, Q10S_3, e, qTmp);
-        Quad.div(qOne, qTmp, qInv);
+        F64x4.div(qOne, qTmp, qInv);
         storeQuad(Q10SI_0, Q10SI_1, Q10SI_2, Q10SI_3, e, qInv);
     }
-    const qBlock = new Quad();
+    const qBlock = new F64x4();
     qBlock.x0 = Q10S_0[15];
     qBlock.x1 = Q10S_1[15];
     qBlock.x2 = Q10S_2[15];
     qBlock.x3 = Q10S_3[15];
-    Quad.mul(qBlock, qBase, qBlock);
-    const qPow = new Quad(1.0, 0.0, 0.0, 0.0);
+    F64x4.mul(qBlock, qBase, qBlock);
+    const qPow = new F64x4(1.0, 0.0, 0.0, 0.0);
     storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19, qPow);
     for (let k = 1; k <= 19; k++) {
-        Quad.mul(qPow, qBlock, qPow);
+        F64x4.mul(qPow, qBlock, qPow);
         storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 + k, qPow);
-        Quad.div(qOne, qPow, qInv);
+        F64x4.div(qOne, qPow, qInv);
         storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 - k, qInv);
     }
 }
-initPow10Tables();
-function scalePow2(x, k) {
-    if (x === 0.0 || k === 0 || !Number.isFinite(x))
-        return x;
-    let v = x;
-    let e = k;
-    while (e > 1000) {
-        v *= 2 ** 1000;
-        e -= 1000;
-    }
-    while (e < -1000) {
-        v *= 2 ** -1000;
-        e += 1000;
-    }
-    return v * (2 ** e);
-}
-function asSafeIntFromNumber(n) {
-    if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER)
-        return null;
-    return n;
-}
-const doubleOps = {
-    alloc: () => new Double(),
-    copy: (src, dst) => { dst.copy(src); },
-    setNumber: (dst, n) => { dst.set(n, 0.0); },
-    toNumber: (x) => x.hi + x.lo,
-    add: Double.add, sub: Double.sub, mul: Double.mul, div: Double.div,
-    abs: Double.abs, neg: Double.neg, cmp: Double.cmp, isZero: Double.isZero,
-    isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
-    isFinite: (x) => Number.isFinite(x.hi),
-    isNaN: (x) => Number.isNaN(x.hi),
-    mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
-    log2: () => Double.Log2,
-    pi: () => Double.Pi,
-    one: () => Double.One,
-    precisionBits: () => 106,
-    setNaN: (out) => { out.set(NaN, NaN); },
-    setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
-    roundToInt: (x) => Math.round(x.hi + x.lo),
-    asSafeInt: (x) => {
-        const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
-        if (n === null)
-            return null;
-        return Double.cmp(x, Double.fromNumber(n)) === 0 ? n : null;
-    },
-    onNegativeLog: () => { },
-    onNegativePow: () => { },
-};
-const tripleOps = {
-    alloc: () => new Triple(),
-    copy: (src, dst) => { dst.copy(src); },
-    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
-    toNumber: (x) => x.x0,
-    add: Triple.add, sub: Triple.sub, mul: Triple.mul, div: Triple.div,
-    abs: Triple.abs, neg: Triple.neg, cmp: Triple.cmp, isZero: Triple.isZero,
-    isNeg: (x) => x.x0 < 0.0,
-    isFinite: (x) => Number.isFinite(x.x0),
-    isNaN: (x) => Number.isNaN(x.x0),
-    mulPow2: (a, k, out) => {
-        out.x0 = scalePow2(a.x0, k);
-        out.x1 = scalePow2(a.x1, k);
-        out.x2 = scalePow2(a.x2, k);
-    },
-    log2: () => Triple.Log2,
-    pi: () => Triple.Pi,
-    one: () => Triple.One,
-    precisionBits: () => 159,
-    setNaN: (out) => { out.set(NaN, NaN, NaN); },
-    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
-    roundToInt: (x) => Math.round(x.x0),
-    asSafeInt: (x) => {
-        const n = asSafeIntFromNumber(Math.round(x.x0));
-        if (n === null)
-            return null;
-        return Triple.cmp(x, Triple.fromNumber(n)) === 0 ? n : null;
-    },
-    onNegativeLog: () => { },
-    onNegativePow: () => { },
-};
+initPow10$2();
 const quadOps = {
-    alloc: () => new Quad(),
+    alloc: () => new F64x4(),
     copy: (src, dst) => { dst.copy(src); },
     setNumber: (dst, n) => { dst.set(n, 0.0, 0.0, 0.0); },
     toNumber: (x) => x.x0,
-    add: Quad.add, sub: Quad.sub, mul: Quad.mul, div: Quad.div,
-    abs: Quad.abs, neg: Quad.neg, cmp: Quad.cmp, isZero: Quad.isZero,
+    add: F64x4.add, sub: F64x4.sub, mul: F64x4.mul, div: F64x4.div,
+    sqr: F64x4.sqr, mulNumber: F64x4.mulNumber, divNumber: F64x4.divNumber,
+    abs: F64x4.abs, neg: F64x4.neg, cmp: F64x4.cmp, isZero: F64x4.isZero,
     isNeg: (x) => x.x0 < 0.0,
     isFinite: (x) => Number.isFinite(x.x0),
     isNaN: (x) => Number.isNaN(x.x0),
@@ -4368,9 +5080,9 @@ const quadOps = {
         out.x2 = scalePow2(a.x2, k);
         out.x3 = scalePow2(a.x3, k);
     },
-    log2: () => Quad.Log2,
-    pi: () => Quad.Pi,
-    one: () => Quad.One,
+    log2: () => F64x4.Log2,
+    pi: () => F64x4.Pi,
+    one: () => F64x4.One,
     precisionBits: () => 212,
     setNaN: (out) => { out.set(NaN, NaN, NaN, NaN); },
     setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0); },
@@ -4379,16 +5091,16 @@ const quadOps = {
         const n = asSafeIntFromNumber(Math.round(x.x0));
         if (n === null)
             return null;
-        return Quad.cmp(x, Quad.fromNumber(n)) === 0 ? n : null;
+        return F64x4.cmp(x, F64x4.fromNumber(n)) === 0 ? n : null;
     },
     onNegativeLog: () => { },
     onNegativePow: () => { },
 };
 
-const NUM_MAX_DIGITS = Single.MAX_ORBIT_DIGITS;
-const DD_MAX_DIGITS = Double.MAX_ORBIT_DIGITS;
-const TD_MAX_DIGITS = Triple.MAX_ORBIT_DIGITS;
-const QD_MAX_DIGITS = Quad.MAX_ORBIT_DIGITS;
+const NUM_MAX_DIGITS = F64.MAX_ORBIT_DIGITS;
+const DD_MAX_DIGITS = F64x2.MAX_ORBIT_DIGITS;
+const TD_MAX_DIGITS = F64x3.MAX_ORBIT_DIGITS;
+const QD_MAX_DIGITS = F64x4.MAX_ORBIT_DIGITS;
 function roundingDigits(r) {
     return r === undefined ? _precision : (typeof r === 'number' ? r : r.digits);
 }
@@ -4561,389 +5273,409 @@ function fpToNumber(a) {
     return genericToNumber(a);
 }
 function numFrom(v) {
-    if (v instanceof Single)
+    if (v instanceof F64)
         return v;
     if (typeof v === 'number') {
         if (!Number.isFinite(v))
             throw new Error(`Invalid number: ${v}`);
-        return new Single(v);
+        return new F64(v);
     }
-    return Single.from(v);
+    return F64.from(v);
 }
 function numClone(X, out) {
-    if (out instanceof Single)
+    if (out instanceof F64)
         return out.copy(X);
-    return Single.clone(X);
+    return F64.clone(X);
 }
-function numAdd(a, b) {
-    const x = a instanceof Single ? a : numFrom(a);
-    const y = b instanceof Single ? b : numFrom(b);
-    return new Single(x.x + y.x);
+function add11(a, b) {
+    const x = a instanceof F64 ? a : numFrom(a);
+    const y = b instanceof F64 ? b : numFrom(b);
+    return new F64(x.x + y.x);
 }
-function numSub(a, b) {
-    const x = a instanceof Single ? a : numFrom(a);
-    const y = b instanceof Single ? b : numFrom(b);
-    return new Single(x.x - y.x);
+function sub11(a, b) {
+    const x = a instanceof F64 ? a : numFrom(a);
+    const y = b instanceof F64 ? b : numFrom(b);
+    return new F64(x.x - y.x);
 }
-function numMul(a, b) {
-    const x = a instanceof Single ? a : numFrom(a);
-    const y = b instanceof Single ? b : numFrom(b);
-    return new Single(x.x * y.x);
+function mul11(a, b) {
+    const x = a instanceof F64 ? a : numFrom(a);
+    const y = b instanceof F64 ? b : numFrom(b);
+    return new F64(x.x * y.x);
 }
-function numDiv(a, b) {
-    const x = a instanceof Single ? a : numFrom(a);
-    const y = b instanceof Single ? b : numFrom(b);
-    return new Single(x.x / y.x);
+function div11(a, b) {
+    const x = a instanceof F64 ? a : numFrom(a);
+    const y = b instanceof F64 ? b : numFrom(b);
+    return new F64(x.x / y.x);
 }
 function numCmp(a, b) {
-    return Single.cmp(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b));
+    return F64.cmp(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b));
 }
 function numTrim(v, digits) {
-    return Single.trimToDigits(v instanceof Single ? v : numFrom(v), digits);
+    return F64.trimToDigits(v instanceof F64 ? v : numFrom(v), digits);
 }
 function numDeltaDivScale(a, b, scaleM, scaleE) {
-    return Single.deltaDivScale(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b), scaleM, scaleE);
+    return F64.deltaDivScale(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b), scaleM, scaleE);
 }
 function numCsqrAdd(zx, zy, cx, cy) {
-    Single.csqrAdd(zx, zy, cx, cy);
+    F64.csqrAdd(zx, zy, cx, cy);
 }
 function numAddInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Single.add(X, Y, dst);
+    F64.add(X, Y, dst);
     return dst;
 }
 function numSubInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Single.sub(X, Y, dst);
+    F64.sub(X, Y, dst);
     return dst;
 }
 function numMulInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Single.mul(X, Y, dst);
+    F64.mul(X, Y, dst);
     return dst;
 }
 function numSqrInPlace(X, out) {
     const dst = (out !== undefined ? out : X);
-    Single.sqr(X, dst);
+    F64.sqr(X, dst);
     return dst;
 }
 function ddFrom(v) {
-    if (v instanceof Double)
+    if (v instanceof F64x2)
         return v;
     if (typeof v === 'number') {
         if (!Number.isFinite(v))
             throw new Error(`Invalid number: ${v}`);
-        return new Double(v, 0.0);
+        return new F64x2(v, 0.0);
     }
-    return Double.from(v);
+    return F64x2.from(v);
 }
 function ddClone(X, out) {
-    if (out instanceof Double)
+    if (out instanceof F64x2)
         return out.copy(X);
-    return Double.clone(X);
+    return F64x2.clone(X);
 }
-function ddAdd(a, b) {
-    const out = new Double();
-    Double.add(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function add22(a, b) {
+    const out = new F64x2();
+    F64x2.add(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
     return out;
 }
-function ddSub(a, b) {
-    const out = new Double();
-    Double.sub(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function sub22(a, b) {
+    const out = new F64x2();
+    F64x2.sub(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
     return out;
 }
-function ddMul(a, b) {
-    const out = new Double();
-    Double.mul(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function mul22(a, b) {
+    const out = new F64x2();
+    F64x2.mul(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
     return out;
 }
-function ddDiv(a, b) {
-    const out = new Double();
-    Double.div(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+function div22(a, b) {
+    const out = new F64x2();
+    F64x2.div(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
     return out;
 }
 function ddCmp(a, b) {
-    return Double.cmp(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b));
+    return F64x2.cmp(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b));
 }
 function ddTrim(v, digits) {
-    return Double.trimToDigits(v instanceof Double ? v : ddFrom(v), digits);
+    return F64x2.trimToDigits(v instanceof F64x2 ? v : ddFrom(v), digits);
 }
 function ddDeltaDivScale(a, b, scaleM, scaleE) {
-    return Double.deltaDivScale(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), scaleM, scaleE);
+    return F64x2.deltaDivScale(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), scaleM, scaleE);
 }
 function ddCsqrAdd(zx, zy, cx, cy) {
-    Double.csqrAdd(zx, zy, cx, cy);
+    F64x2.csqrAdd(zx, zy, cx, cy);
 }
 function ddAddInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Double.add(X, Y, dst);
+    F64x2.add(X, Y, dst);
     return dst;
 }
 function ddSubInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Double.sub(X, Y, dst);
+    F64x2.sub(X, Y, dst);
     return dst;
 }
 function ddMulInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Double.mul(X, Y, dst);
+    F64x2.mul(X, Y, dst);
     return dst;
 }
 function ddSqrInPlace(X, out) {
     const dst = (out !== undefined ? out : X);
-    Double.sqr(X, dst);
+    F64x2.sqr(X, dst);
     return dst;
 }
 function tdFrom(v) {
-    if (v instanceof Triple)
+    if (v instanceof F64x3)
         return v;
     if (typeof v === 'number') {
         if (!Number.isFinite(v))
             throw new Error(`Invalid number: ${v}`);
-        return new Triple(v, 0.0, 0.0);
+        return new F64x3(v, 0.0, 0.0);
     }
-    return Triple.from(v);
+    return F64x3.from(v);
 }
 function tdClone(X, out) {
-    if (out instanceof Triple)
+    if (out instanceof F64x3)
         return out.copy(X);
-    return Triple.clone(X);
+    return F64x3.clone(X);
 }
-function tdAddOp(a, b) {
-    const out = new Triple();
-    Triple.add(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function add33$1(a, b) {
+    const out = new F64x3();
+    F64x3.add(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
     return out;
 }
-function tdSubOp(a, b) {
-    const out = new Triple();
-    Triple.sub(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function sub33(a, b) {
+    const out = new F64x3();
+    F64x3.sub(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
     return out;
 }
-function tdMulOp(a, b) {
-    const out = new Triple();
-    Triple.mul(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function mul33$1(a, b) {
+    const out = new F64x3();
+    F64x3.mul(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
     return out;
 }
-function tdDivOp(a, b) {
-    const out = new Triple();
-    Triple.div(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+function div33(a, b) {
+    const out = new F64x3();
+    F64x3.div(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
     return out;
 }
 function tdCmpOp(a, b) {
-    return Triple.cmp(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b));
+    return F64x3.cmp(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b));
 }
 function tdTrim(v, digits) {
-    return Triple.trimToDigits(v instanceof Triple ? v : tdFrom(v), digits);
+    return F64x3.trimToDigits(v instanceof F64x3 ? v : tdFrom(v), digits);
 }
 function tdDeltaDivScale(a, b, scaleM, scaleE) {
-    return Triple.deltaDivScale(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), scaleM, scaleE);
+    return F64x3.deltaDivScale(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), scaleM, scaleE);
 }
 function tdCsqrAdd(zx, zy, cx, cy) {
-    Triple.csqrAdd(zx, zy, cx, cy);
+    F64x3.csqrAdd(zx, zy, cx, cy);
 }
 function tdAddInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Triple.add(X, Y, dst);
+    F64x3.add(X, Y, dst);
     return dst;
 }
 function tdSubInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Triple.sub(X, Y, dst);
+    F64x3.sub(X, Y, dst);
     return dst;
 }
 function tdMulInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Triple.mul(X, Y, dst);
+    F64x3.mul(X, Y, dst);
     return dst;
 }
 function tdSqrInPlace(X, out) {
     const dst = (out !== undefined ? out : X);
-    Triple.sqr(X, dst);
+    F64x3.sqr(X, dst);
     return dst;
 }
 function qdFrom(v) {
-    if (v instanceof Quad)
+    if (v instanceof F64x4)
         return v;
     if (typeof v === 'number') {
         if (!Number.isFinite(v))
             throw new Error(`Invalid number: ${v}`);
-        return new Quad(v, 0.0, 0.0, 0.0);
+        return new F64x4(v, 0.0, 0.0, 0.0);
     }
-    return Quad.from(v);
+    return F64x4.from(v);
 }
 function qdClone(X, out) {
-    if (out instanceof Quad)
+    if (out instanceof F64x4)
         return out.copy(X);
-    return Quad.clone(X);
+    return F64x4.clone(X);
 }
-function qdAddOp(a, b) {
-    const out = new Quad();
-    Quad.add(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function add44$1(a, b) {
+    const out = new F64x4();
+    F64x4.add(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
     return out;
 }
-function qdSubOp(a, b) {
-    const out = new Quad();
-    Quad.sub(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function sub44(a, b) {
+    const out = new F64x4();
+    F64x4.sub(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
     return out;
 }
-function qdMulOp(a, b) {
-    const out = new Quad();
-    Quad.mul(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function mul44$1(a, b) {
+    const out = new F64x4();
+    F64x4.mul(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
     return out;
 }
-function qdDivOp(a, b) {
-    const out = new Quad();
-    Quad.div(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+function div44(a, b) {
+    const out = new F64x4();
+    F64x4.div(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
     return out;
 }
 function qdCmpOp(a, b) {
-    return Quad.cmp(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b));
+    return F64x4.cmp(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b));
 }
 function qdTrim(v, digits) {
-    return Quad.trimToDigits(v instanceof Quad ? v : qdFrom(v), digits);
+    return F64x4.trimToDigits(v instanceof F64x4 ? v : qdFrom(v), digits);
 }
 function qdDeltaDivScale(a, b, scaleM, scaleE) {
-    return Quad.deltaDivScale(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), scaleM, scaleE);
+    return F64x4.deltaDivScale(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), scaleM, scaleE);
 }
 function qdCsqrAdd(zx, zy, cx, cy) {
-    Quad.csqrAdd(zx, zy, cx, cy);
+    F64x4.csqrAdd(zx, zy, cx, cy);
 }
 function qdAddInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Quad.add(X, Y, dst);
+    F64x4.add(X, Y, dst);
     return dst;
 }
 function qdSubInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Quad.sub(X, Y, dst);
+    F64x4.sub(X, Y, dst);
     return dst;
 }
 function qdMulInPlace(X, Y, out) {
     const dst = (out !== undefined ? out : X);
-    Quad.mul(X, Y, dst);
+    F64x4.mul(X, Y, dst);
     return dst;
 }
 function qdSqrInPlace(X, out) {
     const dst = (out !== undefined ? out : X);
-    Quad.sqr(X, dst);
+    F64x4.sqr(X, dst);
     return dst;
 }
 function numExp(a) {
-    const out = new Single();
-    Single.exp(a instanceof Single ? a : numFrom(a), out);
+    const out = new F64();
+    F64.exp(a instanceof F64 ? a : numFrom(a), out);
     return out;
 }
 function numLog(a) {
-    const out = new Single();
-    Single.log(a instanceof Single ? a : numFrom(a), out);
+    const out = new F64();
+    F64.log(a instanceof F64 ? a : numFrom(a), out);
     return out;
 }
 function numSin(a) {
-    const out = new Single();
-    Single.sin(a instanceof Single ? a : numFrom(a), out);
+    const out = new F64();
+    F64.sin(a instanceof F64 ? a : numFrom(a), out);
     return out;
 }
 function numCos(a) {
-    const out = new Single();
-    Single.cos(a instanceof Single ? a : numFrom(a), out);
+    const out = new F64();
+    F64.cos(a instanceof F64 ? a : numFrom(a), out);
     return out;
 }
 function numPow(a, b) {
-    const out = new Single();
-    Single.pow(a instanceof Single ? a : numFrom(a), b instanceof Single ? b : numFrom(b), out);
+    const out = new F64();
+    F64.pow(a instanceof F64 ? a : numFrom(a), b instanceof F64 ? b : numFrom(b), out);
     return out;
 }
 function ddExp(a) {
-    const out = new Double();
-    Double.exp(a instanceof Double ? a : ddFrom(a), out);
+    const out = new F64x2();
+    F64x2.exp(a instanceof F64x2 ? a : ddFrom(a), out);
     return out;
 }
 function ddLog(a) {
-    const out = new Double();
-    Double.log(a instanceof Double ? a : ddFrom(a), out);
+    const out = new F64x2();
+    F64x2.log(a instanceof F64x2 ? a : ddFrom(a), out);
     return out;
 }
 function ddSin(a) {
-    const out = new Double();
-    Double.sin(a instanceof Double ? a : ddFrom(a), out);
+    const out = new F64x2();
+    F64x2.sin(a instanceof F64x2 ? a : ddFrom(a), out);
     return out;
 }
 function ddCos(a) {
-    const out = new Double();
-    Double.cos(a instanceof Double ? a : ddFrom(a), out);
+    const out = new F64x2();
+    F64x2.cos(a instanceof F64x2 ? a : ddFrom(a), out);
     return out;
 }
 function ddPow(a, b) {
-    const out = new Double();
-    Double.pow(a instanceof Double ? a : ddFrom(a), b instanceof Double ? b : ddFrom(b), out);
+    const out = new F64x2();
+    F64x2.pow(a instanceof F64x2 ? a : ddFrom(a), b instanceof F64x2 ? b : ddFrom(b), out);
     return out;
 }
 function tdExp(a) {
-    const out = new Triple();
-    Triple.exp(a instanceof Triple ? a : tdFrom(a), out);
+    const out = new F64x3();
+    F64x3.exp(a instanceof F64x3 ? a : tdFrom(a), out);
     return out;
 }
 function tdLog(a) {
-    const out = new Triple();
-    Triple.log(a instanceof Triple ? a : tdFrom(a), out);
+    const out = new F64x3();
+    F64x3.log(a instanceof F64x3 ? a : tdFrom(a), out);
     return out;
 }
 function tdSin(a) {
-    const out = new Triple();
-    Triple.sin(a instanceof Triple ? a : tdFrom(a), out);
+    const out = new F64x3();
+    F64x3.sin(a instanceof F64x3 ? a : tdFrom(a), out);
     return out;
 }
 function tdCos(a) {
-    const out = new Triple();
-    Triple.cos(a instanceof Triple ? a : tdFrom(a), out);
+    const out = new F64x3();
+    F64x3.cos(a instanceof F64x3 ? a : tdFrom(a), out);
     return out;
 }
 function tdPow(a, b) {
-    const out = new Triple();
-    Triple.pow(a instanceof Triple ? a : tdFrom(a), b instanceof Triple ? b : tdFrom(b), out);
+    const out = new F64x3();
+    F64x3.pow(a instanceof F64x3 ? a : tdFrom(a), b instanceof F64x3 ? b : tdFrom(b), out);
     return out;
 }
 function qdExp(a) {
-    const out = new Quad();
-    Quad.exp(a instanceof Quad ? a : qdFrom(a), out);
+    const out = new F64x4();
+    F64x4.exp(a instanceof F64x4 ? a : qdFrom(a), out);
     return out;
 }
 function qdLog(a) {
-    const out = new Quad();
-    Quad.log(a instanceof Quad ? a : qdFrom(a), out);
+    const out = new F64x4();
+    F64x4.log(a instanceof F64x4 ? a : qdFrom(a), out);
     return out;
 }
 function qdSin(a) {
-    const out = new Quad();
-    Quad.sin(a instanceof Quad ? a : qdFrom(a), out);
+    const out = new F64x4();
+    F64x4.sin(a instanceof F64x4 ? a : qdFrom(a), out);
     return out;
 }
 function qdCos(a) {
-    const out = new Quad();
-    Quad.cos(a instanceof Quad ? a : qdFrom(a), out);
+    const out = new F64x4();
+    F64x4.cos(a instanceof F64x4 ? a : qdFrom(a), out);
     return out;
 }
 function qdPow(a, b) {
-    const out = new Quad();
-    Quad.pow(a instanceof Quad ? a : qdFrom(a), b instanceof Quad ? b : qdFrom(b), out);
+    const out = new F64x4();
+    F64x4.pow(a instanceof F64x4 ? a : qdFrom(a), b instanceof F64x4 ? b : qdFrom(b), out);
     return out;
 }
 function fpExp(a, r) {
+    if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+        const out = new Fixed(0n, _fpBits, 0);
+        Fixed.exp(a, out);
+        return out;
+    }
     const out = new Fixed(0n, fpWorkingBits());
     Fixed.exp(fpFrom(a), out);
     return fpRoundResult(out, r);
 }
 function fpLog(a, r) {
+    if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+        const out = new Fixed(0n, _fpBits, 0);
+        Fixed.log(a, out);
+        return out;
+    }
     const out = new Fixed(0n, fpWorkingBits());
     Fixed.log(fpFrom(a), out);
     return fpRoundResult(out, r);
 }
 function fpSin(a, r) {
+    if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+        const out = new Fixed(0n, _fpBits, 0);
+        Fixed.sin(a, out);
+        return out;
+    }
     const out = new Fixed(0n, fpWorkingBits());
     Fixed.sin(fpFrom(a), out);
     return fpRoundResult(out, r);
 }
 function fpCos(a, r) {
+    if (r === undefined && a instanceof Fixed && a.bits === _fpBits) {
+        const out = new Fixed(0n, _fpBits, 0);
+        Fixed.cos(a, out);
+        return out;
+    }
     const out = new Fixed(0n, fpWorkingBits());
     Fixed.cos(fpFrom(a), out);
     return fpRoundResult(out, r);
@@ -4962,40 +5694,40 @@ let _fpDrop64 = BigInt(_fpBits - 64);
 function genericToNumber(a) {
     if (typeof a === 'number')
         return a;
-    if (a instanceof Single || a instanceof Double || a instanceof Triple || a instanceof Quad || a instanceof Fixed)
+    if (a instanceof F64 || a instanceof F64x2 || a instanceof F64x3 || a instanceof F64x4 || a instanceof Fixed)
         return a.toNumber();
     return float(a).toNumber();
 }
 function numToNumber(a) {
-    if (a instanceof Single)
+    if (a instanceof F64)
         return a.x;
     if (typeof a === 'number')
         return a;
     return genericToNumber(a);
 }
 function ddToNumber(a) {
-    if (a instanceof Double)
+    if (a instanceof F64x2)
         return a.hi;
     if (typeof a === 'number')
         return a;
     return genericToNumber(a);
 }
 function tdToNumber(a) {
-    if (a instanceof Triple)
+    if (a instanceof F64x3)
         return a.x0;
     if (typeof a === 'number')
         return a;
     return genericToNumber(a);
 }
 function qdToNumber(a) {
-    if (a instanceof Quad)
+    if (a instanceof F64x4)
         return a.x0;
     if (typeof a === 'number')
         return a;
     return genericToNumber(a);
 }
-let ZERO = Double.Zero;
-let ONE = Double.One;
+let ZERO = F64x2.Zero;
+let ONE = F64x2.One;
 let float = ddFrom;
 let from = ddFromNew;
 let add = fpAdd;
@@ -5018,7 +5750,7 @@ let sqrInPlace = fpSqrInPlace;
 let clone = fpClone;
 let toNumber = ddToNumber;
 function normalizeMode(mode) {
-    return (mode === 'number' || mode === 'double' || mode === 'triple' || mode === 'quad'
+    return (mode === 'f64' || mode === 'f64x2' || mode === 'f64x3' || mode === 'f64x4'
         || mode === 'fixed' || mode === 'auto') ? mode : _mode;
 }
 function getMode() {
@@ -5039,31 +5771,31 @@ function setPrecision(digits) {
 }
 function numFromNew(v) {
     if (typeof v === 'string')
-        return Single.fromString(v);
+        return F64.fromString(v);
     if (typeof v === 'number')
-        return new Single(v);
-    return Single.from(v);
+        return new F64(v);
+    return F64.from(v);
 }
 function ddFromNew(v) {
     if (typeof v === 'string')
-        return Double.fromString(v);
+        return F64x2.fromString(v);
     if (typeof v === 'number')
-        return new Double(v, 0.0);
-    return Double.from(v);
+        return new F64x2(v, 0.0);
+    return F64x2.from(v);
 }
 function tdFromNew(v) {
     if (typeof v === 'string')
-        return Triple.fromString(v);
+        return F64x3.fromString(v);
     if (typeof v === 'number')
-        return new Triple(v, 0.0, 0.0);
-    return Triple.from(v);
+        return new F64x3(v, 0.0, 0.0);
+    return F64x3.from(v);
 }
 function qdFromNew(v) {
     if (typeof v === 'string')
-        return Quad.fromString(v);
+        return F64x4.fromString(v);
     if (typeof v === 'number')
-        return new Quad(v, 0.0, 0.0, 0.0);
-    return Quad.from(v);
+        return new F64x4(v, 0.0, 0.0, 0.0);
+    return F64x4.from(v);
 }
 function fpFromNew(v) {
     if (typeof v === 'string')
@@ -5071,15 +5803,15 @@ function fpFromNew(v) {
     return fpAlign(Fixed.from(v));
 }
 function applyBackendTier(tier) {
-    if (tier === 'number') {
-        ZERO = Single.Zero;
-        ONE = Single.One;
+    if (tier === 'f64') {
+        ZERO = F64.Zero;
+        ONE = F64.One;
         float = numFrom;
         from = numFromNew;
-        add = numAdd;
-        sub = numSub;
-        mul = numMul;
-        div = numDiv;
+        add = add11;
+        sub = sub11;
+        mul = mul11;
+        div = div11;
         cmp = numCmp;
         exp = numExp;
         log = numLog;
@@ -5096,15 +5828,15 @@ function applyBackendTier(tier) {
         clone = numClone;
         toNumber = numToNumber;
     }
-    else if (tier === 'double') {
-        ZERO = Double.Zero;
-        ONE = Double.One;
+    else if (tier === 'f64x2') {
+        ZERO = F64x2.Zero;
+        ONE = F64x2.One;
         float = ddFrom;
         from = ddFromNew;
-        add = ddAdd;
-        sub = ddSub;
-        mul = ddMul;
-        div = ddDiv;
+        add = add22;
+        sub = sub22;
+        mul = mul22;
+        div = div22;
         cmp = ddCmp;
         exp = ddExp;
         log = ddLog;
@@ -5121,15 +5853,15 @@ function applyBackendTier(tier) {
         clone = ddClone;
         toNumber = ddToNumber;
     }
-    else if (tier === 'triple') {
-        ZERO = Triple.Zero;
-        ONE = Triple.One;
+    else if (tier === 'f64x3') {
+        ZERO = F64x3.Zero;
+        ONE = F64x3.One;
         float = tdFrom;
         from = tdFromNew;
-        add = tdAddOp;
-        sub = tdSubOp;
-        mul = tdMulOp;
-        div = tdDivOp;
+        add = add33$1;
+        sub = sub33;
+        mul = mul33$1;
+        div = div33;
         cmp = tdCmpOp;
         exp = tdExp;
         log = tdLog;
@@ -5146,15 +5878,15 @@ function applyBackendTier(tier) {
         clone = tdClone;
         toNumber = tdToNumber;
     }
-    else if (tier === 'quad') {
-        ZERO = Quad.Zero;
-        ONE = Quad.One;
+    else if (tier === 'f64x4') {
+        ZERO = F64x4.Zero;
+        ONE = F64x4.One;
         float = qdFrom;
         from = qdFromNew;
-        add = qdAddOp;
-        sub = qdSubOp;
-        mul = qdMulOp;
-        div = qdDivOp;
+        add = add44$1;
+        sub = sub44;
+        mul = mul44$1;
+        div = div44;
         cmp = qdCmpOp;
         exp = qdExp;
         log = qdLog;
@@ -5198,8 +5930,8 @@ function applyBackendTier(tier) {
     }
 }
 function setMode(mode) {
-    if (mode !== 'auto' && mode !== 'number' && mode !== 'double' && mode !== 'triple' && mode !== 'quad' && mode !== 'fixed') {
-        throw new Error(`Invalid float mode: ${mode} (expected 'auto' | 'number' | 'double' | 'triple' | 'quad' | 'fixed')`);
+    if (mode !== 'auto' && mode !== 'f64' && mode !== 'f64x2' && mode !== 'f64x3' && mode !== 'f64x4' && mode !== 'fixed') {
+        throw new Error(`Invalid float mode: ${mode} (expected 'auto' | 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed')`);
     }
     _mode = mode;
     applyBackendTier(mode === 'auto' ? backendTierFor(_precision, 'auto') : mode);
@@ -5207,56 +5939,56 @@ function setMode(mode) {
 }
 function backendTierFor(digits, mode) {
     const m = normalizeMode(mode);
-    if (m === 'number' || m === 'double' || m === 'triple' || m === 'quad' || m === 'fixed')
+    if (m === 'f64' || m === 'f64x2' || m === 'f64x3' || m === 'f64x4' || m === 'fixed')
         return m;
     if (digits <= NUM_MAX_DIGITS)
-        return 'number';
+        return 'f64';
     if (digits <= DD_MAX_DIGITS)
-        return 'double';
+        return 'f64x2';
     if (digits <= TD_MAX_DIGITS)
-        return 'triple';
+        return 'f64x3';
     if (digits <= QD_MAX_DIGITS)
-        return 'quad';
+        return 'f64x4';
     return 'fixed';
 }
 function useNumberFor(digits, mode) {
-    return backendTierFor(digits, mode) === 'number';
+    return backendTierFor(digits, mode) === 'f64';
 }
 function useDoubleFor(digits, mode) {
-    return backendTierFor(digits, mode) === 'double';
+    return backendTierFor(digits, mode) === 'f64x2';
 }
 function useTripleFor(digits, mode) {
-    return backendTierFor(digits, mode) === 'triple';
+    return backendTierFor(digits, mode) === 'f64x3';
 }
 function useQuadFor(digits, mode) {
-    return backendTierFor(digits, mode) === 'quad';
+    return backendTierFor(digits, mode) === 'f64x4';
 }
 function backendFor(mode) {
     const m = normalizeMode(mode);
     const tier = m === 'auto' ? backendTierFor(_precision, 'auto') : m;
-    if (tier === 'number')
-        return Single;
-    if (tier === 'double')
-        return Double;
-    if (tier === 'triple')
-        return Triple;
-    if (tier === 'quad')
-        return Quad;
+    if (tier === 'f64')
+        return F64;
+    if (tier === 'f64x2')
+        return F64x2;
+    if (tier === 'f64x3')
+        return F64x3;
+    if (tier === 'f64x4')
+        return F64x4;
     return Fixed;
 }
 function createFloat(mode = 'auto', digits) {
     const tier = digits !== undefined
         ? backendTierFor(digits, mode)
         : (normalizeMode(mode) === 'auto' ? 'fixed' : normalizeMode(mode));
-    if (tier === 'number') {
+    if (tier === 'f64') {
         return {
-            mode: 'number',
-            Backend: Single,
+            mode: 'f64',
+            Backend: F64,
             bits: 53,
-            ZERO: Single.Zero, ONE: Single.One,
-            zero: () => new Single(0.0),
-            scalar: (v) => Single.clone(numFrom(v)),
-            float: numFrom, add: numAdd, sub: numSub, mul: numMul, div: numDiv, cmp: numCmp,
+            ZERO: F64.Zero, ONE: F64.One,
+            zero: () => new F64(0.0),
+            scalar: (v) => F64.clone(numFrom(v)),
+            float: numFrom, add: add11, sub: sub11, mul: mul11, div: div11, cmp: numCmp,
             exp: numExp, log: numLog, sin: numSin, cos: numCos, pow: numPow,
             csqrAdd: numCsqrAdd,
             addInPlace: numAddInPlace, subInPlace: numSubInPlace,
@@ -5266,15 +5998,15 @@ function createFloat(mode = 'auto', digits) {
             frexp, toNumber: numToNumber, rounding, negLog10Abs,
         };
     }
-    if (tier === 'double') {
+    if (tier === 'f64x2') {
         return {
-            mode: 'double',
-            Backend: Double,
+            mode: 'f64x2',
+            Backend: F64x2,
             bits: 106,
-            ZERO: Double.Zero, ONE: Double.One,
-            zero: () => new Double(0.0, 0.0),
-            scalar: (v) => Double.clone(ddFrom(v)),
-            float: ddFrom, add: ddAdd, sub: ddSub, mul: ddMul, div: ddDiv, cmp: ddCmp,
+            ZERO: F64x2.Zero, ONE: F64x2.One,
+            zero: () => new F64x2(0.0, 0.0),
+            scalar: (v) => F64x2.clone(ddFrom(v)),
+            float: ddFrom, add: add22, sub: sub22, mul: mul22, div: div22, cmp: ddCmp,
             exp: ddExp, log: ddLog, sin: ddSin, cos: ddCos, pow: ddPow,
             csqrAdd: ddCsqrAdd,
             addInPlace: ddAddInPlace, subInPlace: ddSubInPlace,
@@ -5284,15 +6016,15 @@ function createFloat(mode = 'auto', digits) {
             frexp, toNumber: ddToNumber, rounding, negLog10Abs,
         };
     }
-    if (tier === 'triple') {
+    if (tier === 'f64x3') {
         return {
-            mode: 'triple',
-            Backend: Triple,
+            mode: 'f64x3',
+            Backend: F64x3,
             bits: 159,
-            ZERO: Triple.Zero, ONE: Triple.One,
-            zero: () => new Triple(0.0, 0.0, 0.0),
-            scalar: (v) => Triple.clone(tdFrom(v)),
-            float: tdFrom, add: tdAddOp, sub: tdSubOp, mul: tdMulOp, div: tdDivOp, cmp: tdCmpOp,
+            ZERO: F64x3.Zero, ONE: F64x3.One,
+            zero: () => new F64x3(0.0, 0.0, 0.0),
+            scalar: (v) => F64x3.clone(tdFrom(v)),
+            float: tdFrom, add: add33$1, sub: sub33, mul: mul33$1, div: div33, cmp: tdCmpOp,
             exp: tdExp, log: tdLog, sin: tdSin, cos: tdCos, pow: tdPow,
             csqrAdd: tdCsqrAdd,
             addInPlace: tdAddInPlace, subInPlace: tdSubInPlace,
@@ -5302,15 +6034,15 @@ function createFloat(mode = 'auto', digits) {
             frexp, toNumber: tdToNumber, rounding, negLog10Abs,
         };
     }
-    if (tier === 'quad') {
+    if (tier === 'f64x4') {
         return {
-            mode: 'quad',
-            Backend: Quad,
+            mode: 'f64x4',
+            Backend: F64x4,
             bits: 212,
-            ZERO: Quad.Zero, ONE: Quad.One,
-            zero: () => new Quad(0.0, 0.0, 0.0, 0.0),
-            scalar: (v) => Quad.clone(qdFrom(v)),
-            float: qdFrom, add: qdAddOp, sub: qdSubOp, mul: qdMulOp, div: qdDivOp, cmp: qdCmpOp,
+            ZERO: F64x4.Zero, ONE: F64x4.One,
+            zero: () => new F64x4(0.0, 0.0, 0.0, 0.0),
+            scalar: (v) => F64x4.clone(qdFrom(v)),
+            float: qdFrom, add: add44$1, sub: sub44, mul: mul44$1, div: div44, cmp: qdCmpOp,
             exp: qdExp, log: qdLog, sin: qdSin, cos: qdCos, pow: qdPow,
             csqrAdd: qdCsqrAdd,
             addInPlace: qdAddInPlace, subInPlace: qdSubInPlace,
@@ -5352,9 +6084,9 @@ function negLog10Abs(hx) {
 }
 function frexp(v, out) {
     const dst = out !== undefined ? out : { m: 0, e: 0 };
-    const x = (v instanceof Single || v instanceof Double || v instanceof Triple || v instanceof Quad || v instanceof Fixed) ? v : float(v);
+    const x = (v instanceof F64 || v instanceof F64x2 || v instanceof F64x3 || v instanceof F64x4 || v instanceof Fixed) ? v : float(v);
     return x.frexp(dst);
 }
 applyBackendTier(backendTierFor(_precision, 'auto'));
 
-export { DD_MAX_DIGITS, Double, Fixed, NUM_MAX_DIGITS, ONE, QD_MAX_DIGITS, Quad, Single, TD_MAX_DIGITS, Triple, ZERO, add, addInPlace, backendFor, backendTierFor, clone, cmp, cos, createFloat, csqrAdd, deltaDivScale, div, exp, float, frexp, from, getMode, getPrecision, log, mul, mulInPlace, negLog10Abs, pow, rounding, setMode, setPrecision, sin, sqrInPlace, sub, subInPlace, toNumber, trimToDigits, useDoubleFor, useNumberFor, useQuadFor, useTripleFor };
+export { DD_MAX_DIGITS, F64, F64x2, F64x3, F64x4, Fixed, NUM_MAX_DIGITS, ONE, QD_MAX_DIGITS, TD_MAX_DIGITS, ZERO, add, addInPlace, backendFor, backendTierFor, clone, cmp, cos, createFloat, csqrAdd, deltaDivScale, div, exp, float, frexp, from, getMode, getPrecision, log, mul, mulInPlace, negLog10Abs, pow, rounding, setMode, setPrecision, sin, sqrInPlace, sub, subInPlace, toNumber, trimToDigits, useDoubleFor, useNumberFor, useQuadFor, useTripleFor };

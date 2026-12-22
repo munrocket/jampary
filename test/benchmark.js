@@ -12,9 +12,7 @@ import {
   toNumber as naviaryToNumber
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-import { Double as DoubleJs } from 'https://cdn.jsdelivr.net/npm/double.js/dist/double.esm.js';
-
-let DECIMAL_PLACES = 63;
+let DECIMAL_PLACES = 26;
 let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
 const POOL_SIZE = 64;
 const POOL_MASK = POOL_SIZE - 1;
@@ -341,32 +339,6 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
     });
   }
 
-  // 2. DoubleJs (~31 decimal digits / 106-bit)
-  {
-    const D = DoubleJs;
-    const pool = strings.map(s => D.fromString(s));
-    const expPool = expStrings.map(s => D.fromString(s));
-    const logPool = logStrings.map(s => D.fromString(s));
-    const out = new D(0);
-    libs.push({
-      name: 'DoubleJs',
-      pool,
-      ops: {
-        add: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.add22(out, b); }),
-        sub: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.sub22(out, b); }),
-        mul: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.mul22(out, b); }),
-        div: makeJsPoolRunner(pool, (a, b) => { out.hi = a.hi; out.lo = a.lo; return D.div22(out, b); }),
-        parse: makeJsParseRunner(strings, s => D.fromString(s)),
-        format: makeJsFormatRunner(pool, v => v.toExponential()),
-        sin: null,
-        cos: null,
-        exp: makeJsUnaryRunner(expPool, a => D.exp2(D.clone(a))),
-        log: makeJsUnaryRunner(logPool, a => D.ln2(D.clone(a)))
-      },
-      toNumber: v => v.toNumber()
-    });
-  }
-
   // 5. DecimalJs
   {
     const pool = strings.map(s => new Decimal(s));
@@ -448,17 +420,17 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
 
   // 9. YaffleBigDecimal
   {
-    const BD = YaffleBigDecimal;
-    const pool = strings.map(s => BD.BigDecimal(s));
+    const Real = YaffleBigDecimal;
+    const pool = strings.map(s => Real.BigDecimal(s));
     libs.push({
       name: 'YaffleBigDecimal',
       pool,
       ops: {
-        add: makeJsPoolRunner(pool, (a, b) => BD.add(a, b, yaffleRounding)),
-        sub: makeJsPoolRunner(pool, (a, b) => BD.subtract(a, b, yaffleRounding)),
-        mul: makeJsPoolRunner(pool, (a, b) => BD.multiply(a, b, yaffleRounding)),
-        div: makeJsPoolRunner(pool, (a, b) => BD.divide(a, b, yaffleRounding)),
-        parse: makeJsParseRunner(strings, s => BD.BigDecimal(s)),
+        add: makeJsPoolRunner(pool, (a, b) => Real.add(a, b, yaffleRounding)),
+        sub: makeJsPoolRunner(pool, (a, b) => Real.subtract(a, b, yaffleRounding)),
+        mul: makeJsPoolRunner(pool, (a, b) => Real.multiply(a, b, yaffleRounding)),
+        div: makeJsPoolRunner(pool, (a, b) => Real.divide(a, b, yaffleRounding)),
+        parse: makeJsParseRunner(strings, s => Real.BigDecimal(s)),
         format: makeJsFormatRunner(pool, v => v.toString())
       },
       toNumber: v => parseFloat(v.toString())
@@ -485,9 +457,9 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
 
   // 11. SrknzlBigDecimal (bigdecimal.js)
   {
-    const BD = BigDecimalJs;
+    const Real = BigDecimalJs;
     const mc = bigDecimalMc;
-    const pool = strings.map(s => BD(s));
+    const pool = strings.map(s => Real(s));
     libs.push({
       name: 'SrknzlBigDecimal',
       pool,
@@ -496,7 +468,7 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
         sub: makeJsPoolRunner(pool, (a, b) => a.subtract(b, mc)),
         mul: makeJsPoolRunner(pool, (a, b) => a.multiply(b, mc)),
         div: makeJsPoolRunner(pool, (a, b) => a.divideWithMathContext(b, mc)),
-        parse: makeJsParseRunner(strings, s => BD(s)),
+        parse: makeJsParseRunner(strings, s => Real(s)),
         format: makeJsFormatRunner(pool, v => v.toFixed(DECIMAL_PLACES))
       },
       toNumber: v => parseFloat(v.toString())
@@ -789,7 +761,7 @@ function renderDigitsButtons(active) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.digits = String(digits);
-    btn.textContent = String(digits);
+    btn.textContent = window.JamparyGrades.digitsClassLabel(digits);
     if (digits === active) btn.className = 'active';
     btn.addEventListener('click', () => {
       if (digits === DECIMAL_PLACES) return;
