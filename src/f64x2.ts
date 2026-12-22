@@ -1,7 +1,4 @@
 import {
-  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64x2Value,
-} from './parse';
-import {
   F64, SPLITTER, LN2_DECIMAL, P10_HI, P10_LO,
   _scanChunks, _scanChunkCount, _scanNeg, _scanSig, _scanMag10, _scanLastLen,
   _f64Mant, _f64Divex, f64ToBigIntParts,
@@ -9,6 +6,7 @@ import {
   scanPlainDecimal, assembleDecimal, needsTrim, cmpDoublePow10, floorLog10Double,
   twoSum, twoProd, oneSqr,
   formatLimbsExact, padDigits, extractFloor, applyDigitCarry, roundHalfEvenDigit,
+  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64x2Value,
 } from './f64';
 
 type float = number;

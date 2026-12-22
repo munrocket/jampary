@@ -1,12 +1,6 @@
-import { F64 } from './f64';
-import { F64x2 } from './f64x2';
-import { F64x3 } from './f64x3';
-import { F64x4 } from './f64x4';
-import { Fixed } from './fixed';
-declare type RealLike = F64 | F64x2 | F64x3 | F64x4 | Fixed;
-export declare function sin(a: RealLike, out?: RealLike): RealLike;
-export declare function cos(a: RealLike, out?: RealLike): RealLike;
-export declare function log(a: RealLike, out?: RealLike): RealLike;
-export declare function exp(a: RealLike, out?: RealLike): RealLike;
-export declare function pow(a: RealLike, b: RealLike, out?: RealLike): RealLike;
-export {};
+import { Real } from './jampary';
+export declare function sin(a: Real, out?: Real): Real;
+export declare function cos(a: Real, out?: Real): Real;
+export declare function log(a: Real, out?: Real): Real;
+export declare function exp(a: Real, out?: Real): Real;
+export declare function pow(a: Real, b: Real, out?: Real): Real;

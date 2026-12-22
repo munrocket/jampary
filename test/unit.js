@@ -66,6 +66,9 @@ test('package import exposes Real API without math', async t => {
   t.equal(core.setMode, undefined, 'core import does not export setMode');
   t.equal(core.from, undefined, 'core import does not export from');
   t.equal(typeof mathPkg.sin, 'function', 'jampary/math exports sin');
+  t.equal(typeof core.Real.Pi, 'function', 'jampary/math installs Real.Pi');
+  t.equal(typeof core.Real.E, 'function', 'jampary/math installs Real.E');
+  t.equal(typeof core.Real.Ln2, 'function', 'jampary/math installs Real.Ln2');
   if (typeof process !== 'undefined' && process.versions && process.versions.node) {
     const pkg = await import('jampary');
     const math = await import('jampary/math');
@@ -74,6 +77,9 @@ test('package import exposes Real API without math', async t => {
     t.equal(typeof pkg.clone, 'function', "import { clone } from 'jampary'");
     t.equal(pkg.sin, undefined, 'package core does not load math');
     t.equal(typeof math.sin, 'function', "import { sin } from 'jampary/math'");
+    t.equal(typeof pkg.Real.Pi, 'function', "import 'jampary/math' installs Real.Pi");
+    t.equal(typeof pkg.Real.E, 'function', "import 'jampary/math' installs Real.E");
+    t.equal(typeof pkg.Real.Ln2, 'function', "import 'jampary/math' installs Real.Ln2");
   }
 });
 
@@ -357,6 +363,32 @@ const LN2_DIGITS = '069314718055994530941723212145817656807550013436025525412068
 const SIN1_DIGITS = '0841470984807896506652502321630298999622563060798371065672751709991910404391239668948639743543052695854349037907920674293259118920';
 const COS1_DIGITS = '0540302305868139717400936607442976603732310420617922227670097255381100394774471764517951856087183089343571731160030089097860633760';
 const SQRT2_DIGITS = '1414213562373095048801688724209698078569671875376948073176679737990732478462107038850387534327641572735013846230912297024924836055';
+
+test('Real.Pi Real.E Real.Ln2 constants', t => {
+  for (const digits of [15, 26, 41, 56, 80, 100]) {
+    const keep = transKeep(digits);
+    const pi = Real.Pi(digits);
+    const e = Real.E(digits);
+    const ln2 = Real.Ln2(digits);
+    t.equal(backendName(pi), backendName(Real(digits)), `Real.Pi(${digits}) backend`);
+    t.equal(backendName(e), backendName(Real(digits)), `Real.E(${digits}) backend`);
+    t.equal(backendName(ln2), backendName(Real(digits)), `Real.Ln2(${digits}) backend`);
+    t.equal(digitPrefix(pi.toString(digits), keep), referencePi(digits).slice(0, keep), `Real.Pi(${digits})`);
+    t.equal(digitPrefix(e.toString(digits), keep), E_DIGITS.slice(0, keep), `Real.E(${digits})`);
+    t.equal(digitPrefix(ln2.toString(digits), keep), LN2_DIGITS.slice(0, keep), `Real.Ln2(${digits})`);
+  }
+
+  t.equal(backendName(Real.Pi('f64x2')), 'f64x2', "Real.Pi('f64x2')");
+  t.equal(backendName(Real.E('f64x4')), 'f64x4', "Real.E('f64x4')");
+  t.equal(backendName(Real.Ln2('fixed')), 'fixed', "Real.Ln2('fixed')");
+  t.equal(Real.Ln2('fixed').bits, 64, "Real.Ln2('fixed') uses 64-bit default");
+
+  const a = Real.Pi(40);
+  const b = Real.Pi(40);
+  t.ok(a !== b, 'Real.Pi allocates a new object');
+  a.add(b);
+  t.ok(near(b.toNumber(), Math.PI, 1e-12), 'mutating one Real.Pi leaves the other unchanged');
+});
 
 test('sin cos log exp pow kernels', t => {
   for (const digits of [15, 26, 41, 56, 80]) {

@@ -8,12 +8,12 @@ Use it whenever you need fast numeric computation across changing or wide precis
 
 ```mermaid
 flowchart LR
-  api["Jampary.setPrecision / from"] --> tier["auto tier"]
-  tier --> f64["F64 · 15 digits"]
-  tier --> f64x2["F64x2 · 26 digits"]
-  tier --> f64x3["F64x3 · 41 digits"]
-  tier --> f64x4["F64x4 · 56 digits"]
-  tier --> fixed["Fixed · unbounded"]
+  api["Real constructor"]
+  api --> f64["F64 · 15 digits"]
+  api --> f64x2["F64x2 · 26 digits"]
+  api --> f64x3["F64x3 · 41 digits"]
+  api --> f64x4["F64x4 · 56 digits"]
+  api --> fixed["Fixed · unbounded"]
   f64 --> same["identical backend API"]
   f64x2 --> same
   f64x3 --> same
@@ -23,14 +23,12 @@ flowchart LR
 
 ## Demos
 
-Open the [live demos hub](https://munrocket.github.io/jampary/test/index.html) or jump straight to a page:
-
-- [Pi calculator](https://munrocket.github.io/jampary/test/pi.html) — Chudnovsky series against other libraries, with a max digit count on each row
-- [Pi infinity](https://munrocket.github.io/jampary/test/pi-infinity.html) — live π stream; Jampary climbs F64x2 → F64x3 → F64x4 → Fixed, with selectable libraries
-- [Mandelbrot](https://munrocket.github.io/jampary/test/mandelbrot.html) — split test and deep-zoom Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
-- [Ops benchmark](https://munrocket.github.io/jampary/test/benchmark.html) — `+`, `-`, `*`, `/`, string ↔ Real, `sin`, `cos`, `exp`, and `log` across digit counts (15, 26, 41, 56, 63, 100, 200...); missing APIs show `-`
-- [WGSL accuracy test](https://munrocket.github.io/jampary/test/webgpu.html) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
+- [Ops benchmark](https://munrocket.github.io/jampary/test/benchmark.html) — `+`, `-`, `*`, `/`, string ↔ Real, `sin`, `cos`, `exp`, `log`, and `pow` across digit counts (15, 26, 41, 56, 63, 100, 200...); missing APIs show `-`
+- [Pi calculator](https://munrocket.github.io/jampary/test/pi.html) — Chudnovsky series with exact digit count
+- [Pi infinity](https://munrocket.github.io/jampary/test/pi-infinity.html) — live π stream with selectable libraries
+- [Mandelbrot](https://munrocket.github.io/jampary/test/mandelbrot.html) — cpu Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
 - [Unit tests](https://munrocket.github.io/jampary/test/unit.html) — browser test suite runner
+- [WGSL accuracy test](https://munrocket.github.io/jampary/test/webgpu.html) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
 
 ## Ops benchmark result
 
@@ -57,10 +55,10 @@ npm install jampary
 
 ## Usage
 
-ES modules / TypeScript:
+The package is ESM-only. Node and bundlers load `dist/jampary.esm.js` through `import`. Browser pages load the IIFE `dist/jampary.js`.
 
 ```js
-import { Real, add, clone } from 'jampary';
+import { Real } from 'jampary';
 
 const sum = Real(40);
 const x = Real.from('1.4142135623730950488016887242096980785696', 40);
@@ -81,19 +79,6 @@ Browser (CDN):
 </script>
 ```
 
-`spec` is a digit count or a backend name: `'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`.
-
-```js
-const a = Real(50);             // F64x4 zero
-const one = Real.One(50);       // F64x4 one
-a.from('1.34');                 // mutates a, same backend
-
-x.add(y);                       // mutates x
-out.copy(x).add(y);             // hot loop, instance
-Real.add(x, y, out);            // hot loop, dest last
-const z = Real.clone(x);        // same backend as x
-```
-
 Optional transcendentals:
 
 ```js
@@ -101,6 +86,7 @@ import { sin, exp } from 'jampary/math';
 
 const y = sin(x);               // allocates
 sin(x, out);                    // dest last
+const pi = Real.Pi(40);         // also Real.E(spec), Real.Ln2(spec)
 ```
 
 ## Mutation
@@ -108,27 +94,13 @@ sin(x, out);                    // dest last
 Instance methods **mutate the receiver** and return `this`. Free `add(a, b)` allocates and leaves inputs unchanged.
 
 ```js
-const a = Real.from('2', 40);
-const b = Real.from('3', 40);
-
-a.add(b);                    // a is now 5; b is unchanged
-const sum = clone(a).add(b); // a stays 5
+out.copy(z).sqr().add(c)     // good style for hot-loop, out - mutated
+out.copy(z.sqr()).add(c)     // `sqr()` mutates `z`
+const sum = clone(a).add(b); // a stays 5, new object created
 const fresh = add(a, b);     // allocates; a and b unchanged
 ```
 
-`out.copy(x.sqr()).add(y)` is the wrong hot-loop style: `sqr()` mutates `x`. Use `out.copy(x).sqr().add(y)`.
-
-`Real.from('hello', 40)` and other invalid numeric strings throw.
-
 Full documentation: [docs/](docs/README.md). Fast loops: [docs/performance.md](docs/performance.md).
-
-Force a backend when you already know the precision class:
-
-```js
-import { Real } from 'jampary';
-
-const q = Real.from('1.0000000000000000000000000000000000000001', 'f64x4');
-```
 
 ## WebGPU
 
@@ -155,7 +127,7 @@ npm run build
 npm test
 ```
 
-See [docs/](docs/README.md) for the API, mutation rules, precision model, WGSL usage, and how to write fast mutating loops.
+See [docs/](docs/README.md) for mutation rules, precision model and how to write fast mutating loops.
 
 ## 2do
 
@@ -163,7 +135,7 @@ See [docs/](docs/README.md) for the API, mutation rules, precision model, WGSL u
 - [x] Pi / mandelbrot / ops testing page
 - [x] Further arithmetic and parse performance work
 - [x] WebGPU `Real` library (`f32`, `f32x2`, `f32x3`, `f32x4`, fixed limbs)
-- [ ] Publish the current sources to npm
+- [x] Publish the current sources to npm
 
 ## References
 

@@ -166,6 +166,7 @@ pub extern "C" fn bench_op(op_id: i32, iters: i32) -> f64 {
             7 => pool[i].cos(),
             8 => pool[i].exp(),
             9 => pool[i].ln(),
+            10 => pool[i].powf(&pool[j]),
             _ => DBig::from_str(read_bench_str(i))
                 .unwrap()
                 .with_base_and_precision::<2>(prec)

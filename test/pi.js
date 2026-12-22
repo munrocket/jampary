@@ -133,31 +133,36 @@ function jamparyChudnovsky(digits, work) {
   const spec = work;
   const terms = termCount(digits);
   const sum = Real(spec);
-  const m = Real.from('1', spec);
-  const l = Real.from(String(LINEAR0), spec);
-  const x = Real.from('1', spec);
+  const m = Real.from(1, spec);
+  const l = Real.from(LINEAR0, spec);
+  const x = Real.from(1, spec);
   const c = Real.from(C3_OVER_24, spec);
-  const linear = Real.from(String(LINEAR), spec);
   const term = Real(spec);
-  const tmp = Real(spec);
-  const num = Real(spec);
-  const den = Real(spec);
+  const numR = Real(spec);
+  const denR = Real(spec);
   for (let k = 0; k < terms; k++) {
     term.copy(m).mul(l).div(x);
     if (k === 0) sum.copy(term);
     else if (k & 1) sum.sub(term);
     else sum.add(term);
     const kk = k + 1;
-    num.from(String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1)));
-    den.from(String(kk * kk * kk));
-    tmp.copy(m).mul(num).div(den);
-    m.copy(tmp);
-    l.add(linear);
+    const n1 = 6 * kk - 5;
+    const n2 = 2 * kk - 1;
+    const n3 = 6 * kk - 1;
+    const den = kk * kk * kk;
+    if (Number.isSafeInteger(n1) && Number.isSafeInteger(den) && n1 * n2 <= Number.MAX_SAFE_INTEGER / n3) {
+      m.mulNumber(n1 * n2 * n3).divNumber(den);
+    } else {
+      numR.from((BigInt(n1) * BigInt(n2) * BigInt(n3)).toString());
+      denR.from((BigInt(kk) * BigInt(kk) * BigInt(kk)).toString());
+      m.mul(numR).div(denR);
+    }
+    l.addNumber(LINEAR);
     x.mul(c);
   }
-  const s = Real.from('10005', spec);
+  const s = Real.from(10005, spec);
   s.sqrt();
-  const scale = Real.from('426880', spec);
+  const scale = Real.from(426880, spec);
   const pi = Real(spec);
   pi.copy(scale).mul(s).div(sum);
   return { value: pi, spec };

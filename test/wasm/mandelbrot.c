@@ -195,6 +195,8 @@ double bench_op(int op_id, int iters) {
       bf_exp(&bench_out, &bench_pool[i], prec, flags);
     } else if (op_id == 9) {
       bf_log(&bench_out, &bench_pool[i], prec, flags);
+    } else if (op_id == 10) {
+      bf_pow(&bench_out, &bench_pool[i], &bench_pool[j], prec, flags);
     } else {
       bf_set(&bench_out, &bench_pool[i]);
     }
@@ -421,6 +423,8 @@ double bench_op(int op_id, int iters) {
       mpfr_exp(bench_out, bench_pool[i], MPFR_RNDN);
     } else if (op_id == 9) {
       mpfr_log(bench_out, bench_pool[i], MPFR_RNDN);
+    } else if (op_id == 10) {
+      mpfr_pow(bench_out, bench_pool[i], bench_pool[j], MPFR_RNDN);
     } else {
       mpfr_set(bench_out, bench_pool[i], MPFR_RNDN);
     }

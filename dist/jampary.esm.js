@@ -1,39 +1,9 @@
-function parseSpecialFloat(s) {
-    const t = s.trim();
-    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
-        return NaN;
-    if (t === 'Infinity' || t === '+Infinity')
-        return Infinity;
-    if (t === '-Infinity')
-        return -Infinity;
-    return null;
-}
-const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
-function isDecimalString(s) {
-    return DECIMAL_RE.test(s.trim());
-}
-function invalidNumber(kind, str) {
-    throw new Error(`${kind}: invalid number "${str}"`);
-}
 function mixedBackends(op) {
     throw new TypeError(`${op}: mixed backends`);
 }
 function isFixedValue(x) {
     return x != null && typeof x.bn === 'bigint' && typeof x.bits === 'number';
 }
-function isF64x4Value(x) {
-    return x != null && typeof x.x3 === 'number';
-}
-function isF64x3Value(x) {
-    return x != null && typeof x.x2 === 'number' && typeof x.x3 !== 'number';
-}
-function isF64x2Value(x) {
-    return x != null && typeof x.hi === 'number' && typeof x.lo === 'number';
-}
-function isF64Value(x) {
-    return x != null && typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && typeof x.bn !== 'bigint';
-}
-
 const LOG2_10 = Math.LOG2E * Math.LN10;
 const LOG10_2 = Math.LOG10E * Math.LN2;
 const GUARD_BITS = 16;
@@ -1221,6 +1191,38 @@ class Fixed {
     le(y) { return Fixed.le(this, y); }
 }
 
+function parseSpecialFloat(s) {
+    const t = s.trim();
+    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
+        return NaN;
+    if (t === 'Infinity' || t === '+Infinity')
+        return Infinity;
+    if (t === '-Infinity')
+        return -Infinity;
+    return null;
+}
+const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+function isDecimalString(s) {
+    return DECIMAL_RE.test(s.trim());
+}
+function invalidNumber(kind, str) {
+    throw new Error(`${kind}: invalid number "${str}"`);
+}
+function mixedBackends$1(op) {
+    throw new TypeError(`${op}: mixed backends`);
+}
+function isF64x4Value(x) {
+    return x != null && typeof x.x3 === 'number';
+}
+function isF64x3Value(x) {
+    return x != null && typeof x.x2 === 'number' && typeof x.x3 !== 'number';
+}
+function isF64x2Value(x) {
+    return x != null && typeof x.hi === 'number' && typeof x.lo === 'number';
+}
+function isF64Value(x) {
+    return x != null && typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && typeof x.bn !== 'bigint';
+}
 const SPLITTER = 134217729.0;
 const LN2_DECIMAL = '0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542';
 const LOG10_2$1 = Math.LOG10E * Math.LN2;
@@ -1591,7 +1593,7 @@ class F64 {
     }
     copy(X) {
         if (!isF64Value(X))
-            mixedBackends('copy');
+            mixedBackends$1('copy');
         this.x = X.x;
         return this;
     }
@@ -1728,25 +1730,25 @@ class F64 {
     isZero() { return this.x === 0.0; }
     add(y) {
         if (!isF64Value(y))
-            mixedBackends('add');
+            mixedBackends$1('add');
         this.x += y.x;
         return this;
     }
     sub(y) {
         if (!isF64Value(y))
-            mixedBackends('sub');
+            mixedBackends$1('sub');
         this.x -= y.x;
         return this;
     }
     mul(y) {
         if (!isF64Value(y))
-            mixedBackends('mul');
+            mixedBackends$1('mul');
         this.x *= y.x;
         return this;
     }
     div(y) {
         if (!isF64Value(y))
-            mixedBackends('div');
+            mixedBackends$1('div');
         this.x /= y.x;
         return this;
     }
@@ -1762,13 +1764,13 @@ class F64 {
     sign() { return F64.sign(this); }
     max(y) {
         if (!isF64Value(y))
-            mixedBackends('max');
+            mixedBackends$1('max');
         F64.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64Value(y))
-            mixedBackends('min');
+            mixedBackends$1('min');
         F64.min(this, y, this);
         return this;
     }
@@ -1778,7 +1780,7 @@ class F64 {
     sqrt() { this.x = Math.sqrt(this.x); return this; }
     cmp(y) {
         if (!isF64Value(y))
-            mixedBackends('cmp');
+            mixedBackends$1('cmp');
         return F64.cmp(this, y);
     }
     eq(y) { return this.x === y.x; }
@@ -1905,7 +1907,7 @@ class F64x2 {
     }
     copy(X) {
         if (!isF64x2Value(X))
-            mixedBackends('copy');
+            mixedBackends$1('copy');
         this.hi = X.hi;
         this.lo = X.lo;
         return this;
@@ -2375,25 +2377,25 @@ class F64x2 {
     isZero() { return this.hi === 0.0 && this.lo === 0.0; }
     add(other) {
         if (!isF64x2Value(other))
-            mixedBackends('add');
+            mixedBackends$1('add');
         F64x2.add(this, other, this);
         return this;
     }
     sub(other) {
         if (!isF64x2Value(other))
-            mixedBackends('sub');
+            mixedBackends$1('sub');
         F64x2.sub(this, other, this);
         return this;
     }
     mul(other) {
         if (!isF64x2Value(other))
-            mixedBackends('mul');
+            mixedBackends$1('mul');
         F64x2.mul(this, other, this);
         return this;
     }
     div(other) {
         if (!isF64x2Value(other))
-            mixedBackends('div');
+            mixedBackends$1('div');
         F64x2.div(this, other, this);
         return this;
     }
@@ -2407,7 +2409,7 @@ class F64x2 {
     divNumber(f) { F64x2.divNumber(this, f, this); return this; }
     cmp(other) {
         if (!isF64x2Value(other))
-            mixedBackends('cmp');
+            mixedBackends$1('cmp');
         return F64x2.cmp(this, other);
     }
     eq(other) { return this.cmp(other) === 0; }
@@ -2420,13 +2422,13 @@ class F64x2 {
     sign() { return F64x2.sign(this); }
     max(y) {
         if (!isF64x2Value(y))
-            mixedBackends('max');
+            mixedBackends$1('max');
         F64x2.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x2Value(y))
-            mixedBackends('min');
+            mixedBackends$1('min');
         F64x2.min(this, y, this);
         return this;
     }
@@ -2738,7 +2740,7 @@ class F64x3 {
     }
     copy(X) {
         if (!isF64x3Value(X))
-            mixedBackends('copy');
+            mixedBackends$1('copy');
         this.x0 = X.x0;
         this.x1 = X.x1;
         this.x2 = X.x2;
@@ -3205,25 +3207,25 @@ class F64x3 {
     isZero() { return F64x3.isZero(this); }
     add(y) {
         if (!isF64x3Value(y))
-            mixedBackends('add');
+            mixedBackends$1('add');
         F64x3.add(this, y, this);
         return this;
     }
     sub(y) {
         if (!isF64x3Value(y))
-            mixedBackends('sub');
+            mixedBackends$1('sub');
         F64x3.sub(this, y, this);
         return this;
     }
     mul(y) {
         if (!isF64x3Value(y))
-            mixedBackends('mul');
+            mixedBackends$1('mul');
         F64x3.mul(this, y, this);
         return this;
     }
     div(y) {
         if (!isF64x3Value(y))
-            mixedBackends('div');
+            mixedBackends$1('div');
         F64x3.div(this, y, this);
         return this;
     }
@@ -3239,13 +3241,13 @@ class F64x3 {
     sign() { return F64x3.sign(this); }
     max(y) {
         if (!isF64x3Value(y))
-            mixedBackends('max');
+            mixedBackends$1('max');
         F64x3.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x3Value(y))
-            mixedBackends('min');
+            mixedBackends$1('min');
         F64x3.min(this, y, this);
         return this;
     }
@@ -3255,7 +3257,7 @@ class F64x3 {
     sqrt() { F64x3.sqrt(this, this); return this; }
     cmp(y) {
         if (!isF64x3Value(y))
-            mixedBackends('cmp');
+            mixedBackends$1('cmp');
         return F64x3.cmp(this, y);
     }
     eq(y) { return F64x3.eq(this, y); }
@@ -3662,7 +3664,7 @@ class F64x4 {
     }
     copy(X) {
         if (!isF64x4Value(X))
-            mixedBackends('copy');
+            mixedBackends$1('copy');
         this.x0 = X.x0;
         this.x1 = X.x1;
         this.x2 = X.x2;
@@ -4028,25 +4030,25 @@ class F64x4 {
     isZero() { return F64x4.isZero(this); }
     add(y) {
         if (!isF64x4Value(y))
-            mixedBackends('add');
+            mixedBackends$1('add');
         F64x4.add(this, y, this);
         return this;
     }
     sub(y) {
         if (!isF64x4Value(y))
-            mixedBackends('sub');
+            mixedBackends$1('sub');
         F64x4.sub(this, y, this);
         return this;
     }
     mul(y) {
         if (!isF64x4Value(y))
-            mixedBackends('mul');
+            mixedBackends$1('mul');
         F64x4.mul(this, y, this);
         return this;
     }
     div(y) {
         if (!isF64x4Value(y))
-            mixedBackends('div');
+            mixedBackends$1('div');
         F64x4.div(this, y, this);
         return this;
     }
@@ -4062,13 +4064,13 @@ class F64x4 {
     sign() { return F64x4.sign(this); }
     max(y) {
         if (!isF64x4Value(y))
-            mixedBackends('max');
+            mixedBackends$1('max');
         F64x4.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x4Value(y))
-            mixedBackends('min');
+            mixedBackends$1('min');
         F64x4.min(this, y, this);
         return this;
     }
@@ -4078,7 +4080,7 @@ class F64x4 {
     sqrt() { F64x4.sqrt(this, this); return this; }
     cmp(y) {
         if (!isF64x4Value(y))
-            mixedBackends('cmp');
+            mixedBackends$1('cmp');
         return F64x4.cmp(this, y);
     }
     eq(y) { return F64x4.eq(this, y); }
@@ -4140,6 +4142,12 @@ function initPow10$2() {
 }
 initPow10$2();
 
+function mixedBackends$2(op) {
+    throw new TypeError(`${op}: mixed backends`);
+}
+function asBackend(x) {
+    return x;
+}
 const NUM_MAX_DIGITS = F64.MAX_ORBIT_DIGITS;
 const DD_MAX_DIGITS = F64x2.MAX_ORBIT_DIGITS;
 const TD_MAX_DIGITS = F64x3.MAX_ORBIT_DIGITS;
@@ -4186,29 +4194,32 @@ function alloc(spec) {
     return new Fixed(0n, fixedBitsFor(spec), 0);
 }
 function tierOf(x) {
-    if (x instanceof F64)
+    const v = asBackend(x);
+    if (v instanceof F64)
         return 'f64';
-    if (x instanceof F64x2)
+    if (v instanceof F64x2)
         return 'f64x2';
-    if (x instanceof F64x3)
+    if (v instanceof F64x3)
         return 'f64x3';
-    if (x instanceof F64x4)
+    if (v instanceof F64x4)
         return 'f64x4';
-    if (x instanceof Fixed)
+    if (v instanceof Fixed)
         return 'fixed';
     throw new TypeError('expected a Real value');
 }
 function assertSameBackend(a, b, op) {
     if (tierOf(a) !== tierOf(b))
-        mixedBackends(op);
-    if (a instanceof Fixed && b instanceof Fixed && a.bits !== b.bits)
-        mixedBackends(op);
+        mixedBackends$2(op);
+    const left = asBackend(a);
+    const right = asBackend(b);
+    if (left instanceof Fixed && right instanceof Fixed && left.bits !== right.bits)
+        mixedBackends$2(op);
 }
 function RealCtor(spec) {
     return alloc(spec);
 }
 function realFrom(v, spec) {
-    const out = alloc(spec);
+    const out = asBackend(alloc(spec));
     if (out instanceof F64)
         out.from(v);
     else if (out instanceof F64x2)
@@ -4227,52 +4238,49 @@ function realOne(spec) {
 function destBin(op, a, b, out) {
     assertSameBackend(a, b, op);
     assertSameBackend(a, out, op);
-    if (a instanceof F64) {
-        F64[op](a, b, out);
+    const left = asBackend(a);
+    const right = asBackend(b);
+    const dst = asBackend(out);
+    if (left instanceof F64) {
+        F64[op](left, right, dst);
     }
-    else if (a instanceof F64x2) {
-        F64x2[op](a, b, out);
+    else if (left instanceof F64x2) {
+        F64x2[op](left, right, dst);
     }
-    else if (a instanceof F64x3) {
-        F64x3[op](a, b, out);
+    else if (left instanceof F64x3) {
+        F64x3[op](left, right, dst);
     }
-    else if (a instanceof F64x4) {
-        F64x4[op](a, b, out);
+    else if (left instanceof F64x4) {
+        F64x4[op](left, right, dst);
     }
     else {
-        Fixed[op](a, b, out);
+        Fixed[op](left, right, dst);
     }
     return out;
 }
 function destUn(op, a, out) {
     assertSameBackend(a, out, op);
-    if (a instanceof F64) {
-        F64[op](a, out);
+    const src = asBackend(a);
+    const dst = asBackend(out);
+    if (src instanceof F64) {
+        F64[op](src, dst);
     }
-    else if (a instanceof F64x2) {
-        F64x2[op](a, out);
+    else if (src instanceof F64x2) {
+        F64x2[op](src, dst);
     }
-    else if (a instanceof F64x3) {
-        F64x3[op](a, out);
+    else if (src instanceof F64x3) {
+        F64x3[op](src, dst);
     }
-    else if (a instanceof F64x4) {
-        F64x4[op](a, out);
+    else if (src instanceof F64x4) {
+        F64x4[op](src, dst);
     }
     else {
-        Fixed[op](a, out);
+        Fixed[op](src, dst);
     }
     return out;
 }
 function clone(x) {
-    if (x instanceof F64)
-        return x.clone();
-    if (x instanceof F64x2)
-        return x.clone();
-    if (x instanceof F64x3)
-        return x.clone();
-    if (x instanceof F64x4)
-        return x.clone();
-    return x.clone();
+    return asBackend(x).clone();
 }
 const RealFn = RealCtor;
 RealFn.from = realFrom;
@@ -4325,34 +4333,30 @@ function sqr(a) {
 }
 function cmp(a, b) {
     assertSameBackend(a, b, 'cmp');
-    if (a instanceof F64)
-        return a.cmp(b);
-    if (a instanceof F64x2)
-        return a.cmp(b);
-    if (a instanceof F64x3)
-        return a.cmp(b);
-    if (a instanceof F64x4)
-        return a.cmp(b);
-    return a.cmp(b);
+    return asBackend(a).cmp(asBackend(b));
 }
 function csqrAdd(zx, zy, cx, cy) {
     assertSameBackend(zx, zy, 'csqrAdd');
     assertSameBackend(zx, cx, 'csqrAdd');
     assertSameBackend(zx, cy, 'csqrAdd');
-    if (zx instanceof F64) {
-        F64.csqrAdd(zx, zy, cx, cy);
+    const x = asBackend(zx);
+    const y = asBackend(zy);
+    const cxb = asBackend(cx);
+    const cyb = asBackend(cy);
+    if (x instanceof F64) {
+        F64.csqrAdd(x, y, cxb, cyb);
     }
-    else if (zx instanceof F64x2) {
-        F64x2.csqrAdd(zx, zy, cx, cy);
+    else if (x instanceof F64x2) {
+        F64x2.csqrAdd(x, y, cxb, cyb);
     }
-    else if (zx instanceof F64x3) {
-        F64x3.csqrAdd(zx, zy, cx, cy);
+    else if (x instanceof F64x3) {
+        F64x3.csqrAdd(x, y, cxb, cyb);
     }
-    else if (zx instanceof F64x4) {
-        F64x4.csqrAdd(zx, zy, cx, cy);
+    else if (x instanceof F64x4) {
+        F64x4.csqrAdd(x, y, cxb, cyb);
     }
     else {
-        Fixed.csqrAdd(zx, zy, cx, cy);
+        Fixed.csqrAdd(x, y, cxb, cyb);
     }
 }
 

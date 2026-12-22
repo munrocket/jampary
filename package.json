@@ -4,7 +4,7 @@
   "description": "Modern arbitrary-precision arithmetic library using floating-point expansions.",
   "author": "munrocket",
   "license": "MIT",
-  "main": "dist/jampary.js",
+  "main": "dist/jampary.esm.js",
   "module": "dist/jampary.esm.js",
   "types": "dist/jampary.d.ts",
   "type": "module",
@@ -46,5 +46,17 @@
     "arb",
     "arbitrary-precision",
     "double-double"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/munrocket/jampary.git"
+  },
+  "bugs": {
+    "url": "https://github.com/munrocket/jampary/issues"
+  },
+  "homepage": "https://github.com/munrocket/jampary#readme",
+  "directories": {
+    "doc": "docs",
+    "test": "test"
+  }
 }

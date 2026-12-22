@@ -1,35 +1,4 @@
-function parseSpecialFloat(s) {
-    const t = s.trim();
-    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
-        return NaN;
-    if (t === 'Infinity' || t === '+Infinity')
-        return Infinity;
-    if (t === '-Infinity')
-        return -Infinity;
-    return null;
-}
-const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
-function isDecimalString(s) {
-    return DECIMAL_RE.test(s.trim());
-}
-function invalidNumber(kind, str) {
-    throw new Error(`${kind}: invalid number "${str}"`);
-}
-function mixedBackends(op) {
-    throw new TypeError(`${op}: mixed backends`);
-}
-function isF64x4Value(x) {
-    return x != null && typeof x.x3 === 'number';
-}
-function isF64x3Value(x) {
-    return x != null && typeof x.x2 === 'number' && typeof x.x3 !== 'number';
-}
-function isF64x2Value(x) {
-    return x != null && typeof x.hi === 'number' && typeof x.lo === 'number';
-}
-function isF64Value(x) {
-    return x != null && typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && typeof x.bn !== 'bigint';
-}
+import { Real } from './jampary.esm.js';
 
 const LOG10_2 = Math.LOG10E * Math.LN2;
 const INV_2_64 = 2 ** -64;
@@ -308,6 +277,38 @@ function formatFixed(bn, bits, sig, forceScientific, keepTrailingZeros = false) 
     return finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros);
 }
 
+function parseSpecialFloat(s) {
+    const t = s.trim();
+    if (t === 'NaN' || t === '+NaN' || t === '-NaN')
+        return NaN;
+    if (t === 'Infinity' || t === '+Infinity')
+        return Infinity;
+    if (t === '-Infinity')
+        return -Infinity;
+    return null;
+}
+const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+function isDecimalString(s) {
+    return DECIMAL_RE.test(s.trim());
+}
+function invalidNumber(kind, str) {
+    throw new Error(`${kind}: invalid number "${str}"`);
+}
+function mixedBackends(op) {
+    throw new TypeError(`${op}: mixed backends`);
+}
+function isF64x4Value(x) {
+    return x != null && typeof x.x3 === 'number';
+}
+function isF64x3Value(x) {
+    return x != null && typeof x.x2 === 'number' && typeof x.x3 !== 'number';
+}
+function isF64x2Value(x) {
+    return x != null && typeof x.hi === 'number' && typeof x.lo === 'number';
+}
+function isF64Value(x) {
+    return x != null && typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && typeof x.bn !== 'bigint';
+}
 const SPLITTER = 134217729.0;
 const LN2_DECIMAL = '0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542';
 const LOG10_2$1 = Math.LOG10E * Math.LN2;
@@ -3247,8 +3248,688 @@ function initPow10$2() {
 }
 initPow10$2();
 
+function mixedBackends$1(op) {
+    throw new TypeError(`${op}: mixed backends`);
+}
 const INV_LN2 = Math.LOG2E;
 const INV_HALF_PI = 2.0 / Math.PI;
+const _opsCache = new WeakMap();
+function getOpsCache(ops, X) {
+    let c = _opsCache.get(ops);
+    if (c !== undefined)
+        return c;
+    const bits = ops.precisionBits(X);
+    const one = ops.one();
+    const expS = bits <= 106 ? 6 : 8;
+    const expMinBits = expS + 1;
+    const expInvF = [];
+    const kTmp = ops.alloc();
+    let cur = ops.alloc();
+    ops.copy(one, cur);
+    let logFact = 0;
+    for (let k = 1;; k++) {
+        if (k > 1) {
+            ops.setNumber(kTmp, k);
+            ops.div(cur, kTmp, cur);
+            logFact += Math.log2(k);
+        }
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        expInvF.push(entry);
+        if (k * expMinBits + logFact >= bits + 12)
+            break;
+    }
+    const cosS = bits <= 106 ? 5 : 6;
+    const cosMinBits = 2 * cosS;
+    const cosInvEven = [];
+    ops.copy(one, cur);
+    logFact = 0;
+    for (let k = 1;; k++) {
+        ops.setNumber(kTmp, (2 * k - 1) * (2 * k));
+        ops.div(cur, kTmp, cur);
+        logFact += Math.log2((2 * k - 1) * (2 * k));
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        cosInvEven.push(entry);
+        if (k * cosMinBits + logFact >= bits + 12)
+            break;
+    }
+    const sinM = bits <= 106 ? 3 : 4;
+    const pow3 = Math.pow(3, sinM);
+    const invPow3 = ops.alloc();
+    ops.setNumber(kTmp, pow3);
+    ops.div(one, kTmp, invPow3);
+    const sinMinBits = Math.floor(sinM * 3.1699);
+    const sinInvOdd = [];
+    ops.copy(one, cur);
+    logFact = 0;
+    for (let k = 0;; k++) {
+        if (k > 0) {
+            ops.setNumber(kTmp, (2 * k) * (2 * k + 1));
+            ops.div(cur, kTmp, cur);
+            logFact += Math.log2((2 * k) * (2 * k + 1));
+        }
+        const entry = ops.alloc();
+        ops.copy(cur, entry);
+        sinInvOdd.push(entry);
+        if (k * sinMinBits + logFact >= bits + 12)
+            break;
+    }
+    const halfPi = ops.alloc();
+    ops.mulPow2(ops.pi(), -1, halfPi);
+    const quarterPi = ops.alloc();
+    ops.mulPow2(ops.pi(), -2, quarterPi);
+    const twoThirds = ops.alloc();
+    ops.setNumber(kTmp, 3);
+    ops.div(one, kTmp, twoThirds);
+    ops.mulPow2(twoThirds, 1, twoThirds);
+    c = {
+        bits,
+        expS, expInvF,
+        cosS, cosInvEven,
+        sinM, invPow3, sinInvOdd,
+        halfPi, quarterPi, twoThirds,
+        t0: ops.alloc(), t1: ops.alloc(), t2: ops.alloc(), t3: ops.alloc(), t4: ops.alloc(),
+    };
+    _opsCache.set(ops, c);
+    return c;
+}
+function realExp(ops, X, out) {
+    if (ops.isNaN(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (!ops.isFinite(X)) {
+        if (ops.isNeg(X))
+            ops.setNumber(out, 0);
+        else
+            ops.setInf(out, 1);
+        return;
+    }
+    if (ops.isZero(X)) {
+        ops.copy(ops.one(), out);
+        return;
+    }
+    const xf = ops.toNumber(X);
+    if (xf > 710.0) {
+        ops.setInf(out, 1);
+        return;
+    }
+    if (xf < -750.0) {
+        ops.setNumber(out, 0);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const r = c.t0;
+    const u = c.t1;
+    const sum = c.t2;
+    const tmp = c.t3;
+    const n = Math.round(xf * INV_LN2);
+    if (n !== 0) {
+        ops.mulNumber(ops.log2(), n, tmp);
+        ops.sub(X, tmp, r);
+    }
+    else {
+        ops.copy(X, r);
+    }
+    const s = c.expS;
+    ops.mulPow2(r, -s, u);
+    const invF = c.expInvF;
+    const K = invF.length - 1;
+    ops.copy(invF[K], sum);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(sum, u, sum);
+        ops.add(sum, invF[k], sum);
+    }
+    ops.mul(sum, u, sum);
+    for (let i = 0; i < s; i++) {
+        ops.sqr(sum, tmp);
+        ops.mulPow2(sum, 1, sum);
+        ops.add(sum, tmp, sum);
+    }
+    ops.add(sum, ops.one(), sum);
+    ops.mulPow2(sum, n, out);
+}
+function realLog(ops, X, out) {
+    if (ops.isNaN(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(X) || ops.isNeg(X)) {
+        ops.onNegativeLog();
+        if (ops.isZero(X))
+            ops.setInf(out, -1);
+        else
+            ops.setNaN(out);
+        return;
+    }
+    if (!ops.isFinite(X)) {
+        ops.setInf(out, 1);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const xCopy = ops.alloc();
+    ops.copy(X, xCopy);
+    const y = ops.alloc();
+    const ey = ops.alloc();
+    const num = ops.alloc();
+    const den = ops.alloc();
+    const r = ops.alloc();
+    const r2 = ops.alloc();
+    const xf = ops.toNumber(xCopy);
+    let seed;
+    if (Math.abs(xf - 1.0) < 1e-6) {
+        ops.sub(xCopy, ops.one(), num);
+        seed = Math.log1p(ops.toNumber(num));
+    }
+    else {
+        seed = Math.log(xf);
+    }
+    ops.setNumber(y, Number.isFinite(seed) ? seed : 0.0);
+    const maxSteps = c.bits <= 240 ? 2 : Math.ceil(Math.log(c.bits / 50) / Math.log(5)) + 1;
+    for (let i = 0; i < maxSteps; i++) {
+        realExp(ops, y, ey);
+        ops.sub(xCopy, ey, num);
+        ops.add(xCopy, ey, den);
+        ops.div(num, den, r);
+        const rf = Math.abs(ops.toNumber(r));
+        ops.mulPow2(r, 1, num);
+        if (rf > 1e-22) {
+            ops.sqr(r, r2);
+            ops.mul(r2, r, r2);
+            ops.mul(r2, c.twoThirds, r2);
+            ops.add(num, r2, num);
+        }
+        ops.add(y, num, y);
+        if (c.bits <= 220 && rf < 1e-14)
+            break;
+        if (rf === 0.0)
+            break;
+    }
+    ops.copy(y, out);
+}
+function integerPow(ops, base, exp, out) {
+    let n = exp;
+    const result = ops.alloc();
+    const b = ops.alloc();
+    ops.copy(ops.one(), result);
+    ops.copy(base, b);
+    if (n < 0)
+        n = -n;
+    while (n > 0) {
+        if (n & 1)
+            ops.mul(result, b, result);
+        n = Math.floor(n / 2);
+        if (n > 0)
+            ops.sqr(b, b);
+    }
+    if (exp < 0)
+        ops.div(ops.one(), result, out);
+    else
+        ops.copy(result, out);
+}
+function realPow(ops, X, Y, out) {
+    if (ops.isNaN(X) || ops.isNaN(Y)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(Y)) {
+        ops.copy(ops.one(), out);
+        return;
+    }
+    if (ops.isZero(X)) {
+        if (ops.isNeg(Y))
+            ops.setInf(out, 1);
+        else
+            ops.setNumber(out, 0);
+        return;
+    }
+    const yInt = ops.asSafeInt(Y);
+    if (yInt !== null) {
+        integerPow(ops, X, yInt, out);
+        return;
+    }
+    if (ops.isNeg(X)) {
+        ops.onNegativePow();
+        ops.setNaN(out);
+        return;
+    }
+    const lg = ops.alloc();
+    const prod = ops.alloc();
+    realLog(ops, X, lg);
+    ops.mul(Y, lg, prod);
+    realExp(ops, prod, out);
+}
+function evalCosReduced(ops, c, r, out) {
+    const u = c.t1;
+    const u2 = c.t2;
+    const v = c.t3;
+    const tmp = c.t4;
+    ops.mulPow2(r, -c.cosS, u);
+    ops.sqr(u, u2);
+    const invE = c.cosInvEven;
+    const K = invE.length - 1;
+    ops.copy(invE[K], v);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(v, u2, v);
+        ops.sub(invE[k], v, v);
+    }
+    ops.mul(v, u2, v);
+    for (let i = 0; i < c.cosS; i++) {
+        ops.sqr(v, tmp);
+        ops.mulPow2(tmp, 1, tmp);
+        ops.mulPow2(v, 2, v);
+        ops.sub(v, tmp, v);
+    }
+    ops.sub(ops.one(), v, out);
+}
+function evalSinReduced(ops, c, r, out) {
+    const u = c.t1;
+    const u2 = c.t2;
+    const s = c.t3;
+    const tmp = c.t4;
+    ops.mul(r, c.invPow3, u);
+    ops.sqr(u, u2);
+    const invO = c.sinInvOdd;
+    const K = invO.length - 1;
+    ops.copy(invO[K], s);
+    for (let k = K - 1; k >= 0; k--) {
+        ops.mul(s, u2, s);
+        ops.sub(invO[k], s, s);
+    }
+    ops.mul(s, u, s);
+    for (let i = 0; i < c.sinM; i++) {
+        ops.sqr(s, tmp);
+        ops.mul(tmp, s, tmp);
+        ops.mulPow2(tmp, 2, tmp);
+        ops.mulNumber(s, 3.0, s);
+        ops.sub(s, tmp, s);
+    }
+    ops.copy(s, out);
+}
+function trigCore(ops, X, out, wantCos) {
+    if (ops.isNaN(X) || !ops.isFinite(X)) {
+        ops.setNaN(out);
+        return;
+    }
+    if (ops.isZero(X)) {
+        if (wantCos)
+            ops.copy(ops.one(), out);
+        else
+            ops.setNumber(out, 0);
+        return;
+    }
+    const c = getOpsCache(ops, X);
+    const r = c.t0;
+    const tmp = c.t4;
+    const xf = ops.toNumber(X);
+    let q;
+    if (Math.abs(xf) < 1e13) {
+        q = Math.round(xf * INV_HALF_PI);
+    }
+    else {
+        ops.div(X, c.halfPi, tmp);
+        q = ops.roundToInt(tmp);
+    }
+    if (q !== 0) {
+        ops.mulNumber(c.halfPi, q, tmp);
+        ops.sub(X, tmp, r);
+    }
+    else {
+        ops.copy(X, r);
+    }
+    while (ops.cmp(r, c.quarterPi) > 0) {
+        ops.sub(r, c.halfPi, r);
+        q += 1;
+    }
+    ops.neg(c.quarterPi, tmp);
+    while (ops.cmp(r, tmp) < 0) {
+        ops.add(r, c.halfPi, r);
+        q -= 1;
+    }
+    const quad = ((q % 4) + 4) & 3;
+    const eff = wantCos ? ((quad + 1) & 3) : quad;
+    if ((eff & 1) !== 0) {
+        evalCosReduced(ops, c, r, out);
+    }
+    else {
+        evalSinReduced(ops, c, r, out);
+    }
+    if ((eff & 2) !== 0)
+        ops.neg(out, out);
+}
+function realSin(ops, X, out) {
+    trigCore(ops, X, out, false);
+}
+function realCos(ops, X, out) {
+    trigCore(ops, X, out, true);
+}
+function asReal(x) {
+    return x;
+}
+function isFixed(x) {
+    return x.bn !== undefined && typeof x.bits === 'number';
+}
+function isF64x4(x) {
+    return typeof x.x3 === 'number';
+}
+function isF64x3(x) {
+    return typeof x.x2 === 'number' && typeof x.x3 !== 'number';
+}
+function isF64x2(x) {
+    return typeof x.hi === 'number' && typeof x.lo === 'number';
+}
+function isF64(x) {
+    return typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && !isFixed(x);
+}
+function backendKey(x) {
+    if (isFixed(x))
+        return 'fixed:' + x.bits;
+    if (isF64x4(x))
+        return 'f64x4';
+    if (isF64x3(x))
+        return 'f64x3';
+    if (isF64x2(x))
+        return 'f64x2';
+    if (isF64(x))
+        return 'f64';
+    throw new TypeError('expected a Real value');
+}
+const doubleOps = {
+    alloc: () => new F64x2(),
+    copy: (src, dst) => { dst.copy(src); },
+    setNumber: (dst, n) => { dst.set(n, 0.0); },
+    toNumber: (x) => x.hi + x.lo,
+    add: F64x2.add, sub: F64x2.sub, mul: F64x2.mul, div: F64x2.div,
+    sqr: F64x2.sqr, mulNumber: F64x2.mulNumber, divNumber: F64x2.divNumber,
+    abs: F64x2.abs, neg: F64x2.neg, cmp: F64x2.cmp, isZero: F64x2.isZero,
+    isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
+    isFinite: (x) => Number.isFinite(x.hi),
+    isNaN: (x) => Number.isNaN(x.hi),
+    mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
+    log2: () => F64x2.Log2,
+    pi: () => F64x2.Pi,
+    one: () => F64x2.One,
+    precisionBits: () => 106,
+    setNaN: (out) => { out.set(NaN, NaN); },
+    setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
+    roundToInt: (x) => Math.round(x.hi + x.lo),
+    asSafeInt: (x) => {
+        const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
+        if (n === null)
+            return null;
+        return F64x2.cmp(x, F64x2.fromNumber(n)) === 0 ? n : null;
+    },
+    onNegativeLog: () => { },
+    onNegativePow: () => { },
+};
+const tripleOps = {
+    alloc: () => new F64x3(),
+    copy: (src, dst) => { dst.copy(src); },
+    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
+    toNumber: (x) => x.x0,
+    add: F64x3.add, sub: F64x3.sub, mul: F64x3.mul, div: F64x3.div,
+    sqr: F64x3.sqr, mulNumber: F64x3.mulNumber, divNumber: F64x3.divNumber,
+    abs: F64x3.abs, neg: F64x3.neg, cmp: F64x3.cmp, isZero: F64x3.isZero,
+    isNeg: (x) => x.x0 < 0.0,
+    isFinite: (x) => Number.isFinite(x.x0),
+    isNaN: (x) => Number.isNaN(x.x0),
+    mulPow2: (a, k, out) => {
+        out.x0 = scalePow2(a.x0, k);
+        out.x1 = scalePow2(a.x1, k);
+        out.x2 = scalePow2(a.x2, k);
+    },
+    log2: () => F64x3.Log2,
+    pi: () => F64x3.Pi,
+    one: () => F64x3.One,
+    precisionBits: () => 159,
+    setNaN: (out) => { out.set(NaN, NaN, NaN); },
+    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
+    roundToInt: (x) => Math.round(x.x0),
+    asSafeInt: (x) => {
+        const n = asSafeIntFromNumber(Math.round(x.x0));
+        if (n === null)
+            return null;
+        return F64x3.cmp(x, F64x3.fromNumber(n)) === 0 ? n : null;
+    },
+    onNegativeLog: () => { },
+    onNegativePow: () => { },
+};
+const quadOps = {
+    alloc: () => new F64x4(),
+    copy: (src, dst) => { dst.copy(src); },
+    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0, 0.0); },
+    toNumber: (x) => x.x0,
+    add: F64x4.add, sub: F64x4.sub, mul: F64x4.mul, div: F64x4.div,
+    sqr: F64x4.sqr, mulNumber: F64x4.mulNumber, divNumber: F64x4.divNumber,
+    abs: F64x4.abs, neg: F64x4.neg, cmp: F64x4.cmp, isZero: F64x4.isZero,
+    isNeg: (x) => x.x0 < 0.0,
+    isFinite: (x) => Number.isFinite(x.x0),
+    isNaN: (x) => Number.isNaN(x.x0),
+    mulPow2: (a, k, out) => {
+        out.x0 = scalePow2(a.x0, k);
+        out.x1 = scalePow2(a.x1, k);
+        out.x2 = scalePow2(a.x2, k);
+        out.x3 = scalePow2(a.x3, k);
+    },
+    log2: () => F64x4.Log2,
+    pi: () => F64x4.Pi,
+    one: () => F64x4.One,
+    precisionBits: () => 212,
+    setNaN: (out) => { out.set(NaN, NaN, NaN, NaN); },
+    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0); },
+    roundToInt: (x) => Math.round(x.x0),
+    asSafeInt: (x) => {
+        const n = asSafeIntFromNumber(Math.round(x.x0));
+        if (n === null)
+            return null;
+        return F64x4.cmp(x, F64x4.fromNumber(n)) === 0 ? n : null;
+    },
+    onNegativeLog: () => { },
+    onNegativePow: () => { },
+};
+function assertSame(a, b, op) {
+    if (backendKey(a) !== backendKey(b))
+        mixedBackends$1(op);
+}
+function destOf(a, out) {
+    if (out !== undefined)
+        return out;
+    if (isF64(a))
+        return a.clone();
+    if (isF64x2(a))
+        return a.clone();
+    if (isF64x3(a))
+        return a.clone();
+    if (isF64x4(a))
+        return a.clone();
+    return a.clone();
+}
+function fixedExp(X, out) {
+    out.bn = fixedExpBn(X.bn, X.bits);
+    out.bits = X.bits;
+    out.sig = 0;
+}
+function fixedLog(X, out) {
+    out.bn = fixedLogBn(X.bn, X.bits);
+    out.bits = X.bits;
+    out.sig = 0;
+}
+function fixedSin(X, out) {
+    out.bn = fixedTrigBn(X.bn, X.bits, false);
+    out.bits = X.bits;
+    out.sig = 0;
+}
+function fixedCos(X, out) {
+    out.bn = fixedTrigBn(X.bn, X.bits, true);
+    out.bits = X.bits;
+    out.sig = 0;
+}
+function fixedPow(X, Y, out) {
+    const outBits = X.bits;
+    const bits = Math.max(X.bits, Y.bits);
+    const xBn = X.bits === bits ? X.bn : (X.bn << shiftBig(bits - X.bits));
+    const yBn = Y.bits === bits ? Y.bn : (Y.bn << shiftBig(bits - Y.bits));
+    if (yBn === 0n) {
+        out.bn = 1n << shiftBig(outBits);
+        out.bits = outBits;
+        out.sig = 0;
+        return;
+    }
+    if (xBn === 0n) {
+        if (yBn < 0n)
+            throw new RangeError('pow: division by zero');
+        out.bn = 0n;
+        out.bits = outBits;
+        out.sig = 0;
+        return;
+    }
+    const mask = (1n << shiftBig(bits)) - 1n;
+    if ((yBn & mask) === 0n) {
+        const nBig = yBn >> shiftBig(bits);
+        if (nBig >= -9007199254740991n && nBig <= 9007199254740991n) {
+            const work = bits + 64;
+            const sw = shiftBig(work);
+            let n = Number(nBig);
+            const negExp = n < 0;
+            if (negExp)
+                n = -n;
+            let base = xBn << 64n;
+            let res = 1n << sw;
+            while (n > 0) {
+                if (n & 1)
+                    res = (res * base) >> sw;
+                n = Math.floor(n / 2);
+                if (n > 0)
+                    base = (base * base) >> sw;
+            }
+            if (negExp)
+                res = divRoundHalfEven(1n << shiftBig(work << 1), res);
+            out.bn = shiftRightRoundHalfEven(res, work - outBits);
+            out.bits = outBits;
+            out.sig = 0;
+            return;
+        }
+    }
+    if (xBn < 0n)
+        throw new RangeError('pow: negative base with non-integer exponent');
+    const work = bits + 64;
+    const lg = fixedLogBn(xBn << 64n, work);
+    const prod = ((yBn << 64n) * lg) >> shiftBig(work);
+    const res = fixedExpBn(prod, work);
+    out.bn = shiftRightRoundHalfEven(res, work - outBits);
+    out.bits = outBits;
+    out.sig = 0;
+}
+function applyUn(op, a, out) {
+    if (isF64(a)) {
+        const x = a.x;
+        const dst = out;
+        if (op === 'sin')
+            dst.x = Math.sin(x);
+        else if (op === 'cos')
+            dst.x = Math.cos(x);
+        else if (op === 'log')
+            dst.x = Math.log(x);
+        else
+            dst.x = Math.exp(x);
+        return;
+    }
+    if (isF64x2(a)) {
+        if (op === 'sin')
+            realSin(doubleOps, a, out);
+        else if (op === 'cos')
+            realCos(doubleOps, a, out);
+        else if (op === 'log')
+            realLog(doubleOps, a, out);
+        else
+            realExp(doubleOps, a, out);
+        return;
+    }
+    if (isF64x3(a)) {
+        if (op === 'sin')
+            realSin(tripleOps, a, out);
+        else if (op === 'cos')
+            realCos(tripleOps, a, out);
+        else if (op === 'log')
+            realLog(tripleOps, a, out);
+        else
+            realExp(tripleOps, a, out);
+        return;
+    }
+    if (isF64x4(a)) {
+        if (op === 'sin')
+            realSin(quadOps, a, out);
+        else if (op === 'cos')
+            realCos(quadOps, a, out);
+        else if (op === 'log')
+            realLog(quadOps, a, out);
+        else
+            realExp(quadOps, a, out);
+        return;
+    }
+    const x = a;
+    const dst = out;
+    if (op === 'sin')
+        fixedSin(x, dst);
+    else if (op === 'cos')
+        fixedCos(x, dst);
+    else if (op === 'log')
+        fixedLog(x, dst);
+    else
+        fixedExp(x, dst);
+}
+function sin(a, out) {
+    const src = asReal(a);
+    const dst = destOf(src, out !== undefined ? asReal(out) : undefined);
+    assertSame(src, dst, 'sin');
+    applyUn('sin', src, dst);
+    return dst;
+}
+function cos(a, out) {
+    const src = asReal(a);
+    const dst = destOf(src, out !== undefined ? asReal(out) : undefined);
+    assertSame(src, dst, 'cos');
+    applyUn('cos', src, dst);
+    return dst;
+}
+function log(a, out) {
+    const src = asReal(a);
+    const dst = destOf(src, out !== undefined ? asReal(out) : undefined);
+    assertSame(src, dst, 'log');
+    applyUn('log', src, dst);
+    return dst;
+}
+function exp(a, out) {
+    const src = asReal(a);
+    const dst = destOf(src, out !== undefined ? asReal(out) : undefined);
+    assertSame(src, dst, 'exp');
+    applyUn('exp', src, dst);
+    return dst;
+}
+function pow(a, b, out) {
+    const src = asReal(a);
+    const expn = asReal(b);
+    const dst = destOf(src, out !== undefined ? asReal(out) : undefined);
+    assertSame(src, expn, 'pow');
+    assertSame(src, dst, 'pow');
+    if (isF64(src)) {
+        dst.x = Math.pow(src.x, expn.x);
+    }
+    else if (isF64x2(src)) {
+        realPow(doubleOps, src, expn, dst);
+    }
+    else if (isF64x3(src)) {
+        realPow(tripleOps, src, expn, dst);
+    }
+    else if (isF64x4(src)) {
+        realPow(quadOps, src, expn, dst);
+    }
+    else {
+        fixedPow(src, expn, dst);
+    }
+    return dst;
+}
 const TRANS_CACHE_MAX = 16;
 function cacheSet(map, key, val) {
     if (map.size >= TRANS_CACHE_MAX) {
@@ -3874,676 +4555,53 @@ function fixedLogBn(xBn, bits) {
         res += BigInt(e) * getLn2Bn(w);
     return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
 }
-
-const INV_LN2$1 = Math.LOG2E;
-const INV_HALF_PI$1 = 2.0 / Math.PI;
-const _opsCache = new WeakMap();
-function getOpsCache(ops, X) {
-    let c = _opsCache.get(ops);
-    if (c !== undefined)
-        return c;
-    const bits = ops.precisionBits(X);
-    const one = ops.one();
-    const expS = bits <= 106 ? 6 : 8;
-    const expMinBits = expS + 1;
-    const expInvF = [];
-    const kTmp = ops.alloc();
-    let cur = ops.alloc();
-    ops.copy(one, cur);
-    let logFact = 0;
-    for (let k = 1;; k++) {
-        if (k > 1) {
-            ops.setNumber(kTmp, k);
-            ops.div(cur, kTmp, cur);
-            logFact += Math.log2(k);
-        }
-        const entry = ops.alloc();
-        ops.copy(cur, entry);
-        expInvF.push(entry);
-        if (k * expMinBits + logFact >= bits + 12)
-            break;
-    }
-    const cosS = bits <= 106 ? 5 : 6;
-    const cosMinBits = 2 * cosS;
-    const cosInvEven = [];
-    ops.copy(one, cur);
-    logFact = 0;
-    for (let k = 1;; k++) {
-        ops.setNumber(kTmp, (2 * k - 1) * (2 * k));
-        ops.div(cur, kTmp, cur);
-        logFact += Math.log2((2 * k - 1) * (2 * k));
-        const entry = ops.alloc();
-        ops.copy(cur, entry);
-        cosInvEven.push(entry);
-        if (k * cosMinBits + logFact >= bits + 12)
-            break;
-    }
-    const sinM = bits <= 106 ? 3 : 4;
-    const pow3 = Math.pow(3, sinM);
-    const invPow3 = ops.alloc();
-    ops.setNumber(kTmp, pow3);
-    ops.div(one, kTmp, invPow3);
-    const sinMinBits = Math.floor(sinM * 3.1699);
-    const sinInvOdd = [];
-    ops.copy(one, cur);
-    logFact = 0;
-    for (let k = 0;; k++) {
-        if (k > 0) {
-            ops.setNumber(kTmp, (2 * k) * (2 * k + 1));
-            ops.div(cur, kTmp, cur);
-            logFact += Math.log2((2 * k) * (2 * k + 1));
-        }
-        const entry = ops.alloc();
-        ops.copy(cur, entry);
-        sinInvOdd.push(entry);
-        if (k * sinMinBits + logFact >= bits + 12)
-            break;
-    }
-    const halfPi = ops.alloc();
-    ops.mulPow2(ops.pi(), -1, halfPi);
-    const quarterPi = ops.alloc();
-    ops.mulPow2(ops.pi(), -2, quarterPi);
-    const twoThirds = ops.alloc();
-    ops.setNumber(kTmp, 3);
-    ops.div(one, kTmp, twoThirds);
-    ops.mulPow2(twoThirds, 1, twoThirds);
-    c = {
-        bits,
-        expS, expInvF,
-        cosS, cosInvEven,
-        sinM, invPow3, sinInvOdd,
-        halfPi, quarterPi, twoThirds,
-        t0: ops.alloc(), t1: ops.alloc(), t2: ops.alloc(), t3: ops.alloc(), t4: ops.alloc(),
-    };
-    _opsCache.set(ops, c);
-    return c;
-}
-function realExp(ops, X, out) {
-    if (ops.isNaN(X)) {
-        ops.setNaN(out);
+function copyConst(out, kind) {
+    if (isF64(out)) {
+        const src = kind === 'pi' ? F64.Pi : kind === 'e' ? F64.E : F64.Log2;
+        out.copy(src);
         return;
     }
-    if (!ops.isFinite(X)) {
-        if (ops.isNeg(X))
-            ops.setNumber(out, 0);
-        else
-            ops.setInf(out, 1);
+    if (isF64x2(out)) {
+        const src = kind === 'pi' ? F64x2.Pi : kind === 'e' ? F64x2.E : F64x2.Log2;
+        out.copy(src);
         return;
     }
-    if (ops.isZero(X)) {
-        ops.copy(ops.one(), out);
+    if (isF64x3(out)) {
+        const src = kind === 'pi' ? F64x3.Pi : kind === 'e' ? F64x3.E : F64x3.Log2;
+        out.copy(src);
         return;
     }
-    const xf = ops.toNumber(X);
-    if (xf > 710.0) {
-        ops.setInf(out, 1);
+    if (isF64x4(out)) {
+        const src = kind === 'pi' ? F64x4.Pi : kind === 'e' ? F64x4.E : F64x4.Log2;
+        out.copy(src);
         return;
     }
-    if (xf < -750.0) {
-        ops.setNumber(out, 0);
-        return;
-    }
-    const c = getOpsCache(ops, X);
-    const r = c.t0;
-    const u = c.t1;
-    const sum = c.t2;
-    const tmp = c.t3;
-    const n = Math.round(xf * INV_LN2$1);
-    if (n !== 0) {
-        ops.mulNumber(ops.log2(), n, tmp);
-        ops.sub(X, tmp, r);
-    }
-    else {
-        ops.copy(X, r);
-    }
-    const s = c.expS;
-    ops.mulPow2(r, -s, u);
-    const invF = c.expInvF;
-    const K = invF.length - 1;
-    ops.copy(invF[K], sum);
-    for (let k = K - 1; k >= 0; k--) {
-        ops.mul(sum, u, sum);
-        ops.add(sum, invF[k], sum);
-    }
-    ops.mul(sum, u, sum);
-    for (let i = 0; i < s; i++) {
-        ops.sqr(sum, tmp);
-        ops.mulPow2(sum, 1, sum);
-        ops.add(sum, tmp, sum);
-    }
-    ops.add(sum, ops.one(), sum);
-    ops.mulPow2(sum, n, out);
-}
-function realLog(ops, X, out) {
-    if (ops.isNaN(X)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (ops.isZero(X) || ops.isNeg(X)) {
-        ops.onNegativeLog();
-        if (ops.isZero(X))
-            ops.setInf(out, -1);
-        else
-            ops.setNaN(out);
-        return;
-    }
-    if (!ops.isFinite(X)) {
-        ops.setInf(out, 1);
-        return;
-    }
-    const c = getOpsCache(ops, X);
-    const xCopy = ops.alloc();
-    ops.copy(X, xCopy);
-    const y = ops.alloc();
-    const ey = ops.alloc();
-    const num = ops.alloc();
-    const den = ops.alloc();
-    const r = ops.alloc();
-    const r2 = ops.alloc();
-    const xf = ops.toNumber(xCopy);
-    let seed;
-    if (Math.abs(xf - 1.0) < 1e-6) {
-        ops.sub(xCopy, ops.one(), num);
-        seed = Math.log1p(ops.toNumber(num));
-    }
-    else {
-        seed = Math.log(xf);
-    }
-    ops.setNumber(y, Number.isFinite(seed) ? seed : 0.0);
-    const maxSteps = c.bits <= 240 ? 2 : Math.ceil(Math.log(c.bits / 50) / Math.log(5)) + 1;
-    for (let i = 0; i < maxSteps; i++) {
-        realExp(ops, y, ey);
-        ops.sub(xCopy, ey, num);
-        ops.add(xCopy, ey, den);
-        ops.div(num, den, r);
-        const rf = Math.abs(ops.toNumber(r));
-        ops.mulPow2(r, 1, num);
-        if (rf > 1e-22) {
-            ops.sqr(r, r2);
-            ops.mul(r2, r, r2);
-            ops.mul(r2, c.twoThirds, r2);
-            ops.add(num, r2, num);
-        }
-        ops.add(y, num, y);
-        if (c.bits <= 220 && rf < 1e-14)
-            break;
-        if (rf === 0.0)
-            break;
-    }
-    ops.copy(y, out);
-}
-function integerPow(ops, base, exp, out) {
-    let n = exp;
-    const result = ops.alloc();
-    const b = ops.alloc();
-    ops.copy(ops.one(), result);
-    ops.copy(base, b);
-    if (n < 0)
-        n = -n;
-    while (n > 0) {
-        if (n & 1)
-            ops.mul(result, b, result);
-        n = Math.floor(n / 2);
-        if (n > 0)
-            ops.sqr(b, b);
-    }
-    if (exp < 0)
-        ops.div(ops.one(), result, out);
-    else
-        ops.copy(result, out);
-}
-function realPow(ops, X, Y, out) {
-    if (ops.isNaN(X) || ops.isNaN(Y)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (ops.isZero(Y)) {
-        ops.copy(ops.one(), out);
-        return;
-    }
-    if (ops.isZero(X)) {
-        if (ops.isNeg(Y))
-            ops.setInf(out, 1);
-        else
-            ops.setNumber(out, 0);
-        return;
-    }
-    const yInt = ops.asSafeInt(Y);
-    if (yInt !== null) {
-        integerPow(ops, X, yInt, out);
-        return;
-    }
-    if (ops.isNeg(X)) {
-        ops.onNegativePow();
-        ops.setNaN(out);
-        return;
-    }
-    const lg = ops.alloc();
-    const prod = ops.alloc();
-    realLog(ops, X, lg);
-    ops.mul(Y, lg, prod);
-    realExp(ops, prod, out);
-}
-function evalCosReduced(ops, c, r, out) {
-    const u = c.t1;
-    const u2 = c.t2;
-    const v = c.t3;
-    const tmp = c.t4;
-    ops.mulPow2(r, -c.cosS, u);
-    ops.sqr(u, u2);
-    const invE = c.cosInvEven;
-    const K = invE.length - 1;
-    ops.copy(invE[K], v);
-    for (let k = K - 1; k >= 0; k--) {
-        ops.mul(v, u2, v);
-        ops.sub(invE[k], v, v);
-    }
-    ops.mul(v, u2, v);
-    for (let i = 0; i < c.cosS; i++) {
-        ops.sqr(v, tmp);
-        ops.mulPow2(tmp, 1, tmp);
-        ops.mulPow2(v, 2, v);
-        ops.sub(v, tmp, v);
-    }
-    ops.sub(ops.one(), v, out);
-}
-function evalSinReduced(ops, c, r, out) {
-    const u = c.t1;
-    const u2 = c.t2;
-    const s = c.t3;
-    const tmp = c.t4;
-    ops.mul(r, c.invPow3, u);
-    ops.sqr(u, u2);
-    const invO = c.sinInvOdd;
-    const K = invO.length - 1;
-    ops.copy(invO[K], s);
-    for (let k = K - 1; k >= 0; k--) {
-        ops.mul(s, u2, s);
-        ops.sub(invO[k], s, s);
-    }
-    ops.mul(s, u, s);
-    for (let i = 0; i < c.sinM; i++) {
-        ops.sqr(s, tmp);
-        ops.mul(tmp, s, tmp);
-        ops.mulPow2(tmp, 2, tmp);
-        ops.mulNumber(s, 3.0, s);
-        ops.sub(s, tmp, s);
-    }
-    ops.copy(s, out);
-}
-function trigCore(ops, X, out, wantCos) {
-    if (ops.isNaN(X) || !ops.isFinite(X)) {
-        ops.setNaN(out);
-        return;
-    }
-    if (ops.isZero(X)) {
-        if (wantCos)
-            ops.copy(ops.one(), out);
-        else
-            ops.setNumber(out, 0);
-        return;
-    }
-    const c = getOpsCache(ops, X);
-    const r = c.t0;
-    const tmp = c.t4;
-    const xf = ops.toNumber(X);
-    let q;
-    if (Math.abs(xf) < 1e13) {
-        q = Math.round(xf * INV_HALF_PI$1);
-    }
-    else {
-        ops.div(X, c.halfPi, tmp);
-        q = ops.roundToInt(tmp);
-    }
-    if (q !== 0) {
-        ops.mulNumber(c.halfPi, q, tmp);
-        ops.sub(X, tmp, r);
-    }
-    else {
-        ops.copy(X, r);
-    }
-    while (ops.cmp(r, c.quarterPi) > 0) {
-        ops.sub(r, c.halfPi, r);
-        q += 1;
-    }
-    ops.neg(c.quarterPi, tmp);
-    while (ops.cmp(r, tmp) < 0) {
-        ops.add(r, c.halfPi, r);
-        q -= 1;
-    }
-    const quad = ((q % 4) + 4) & 3;
-    const eff = wantCos ? ((quad + 1) & 3) : quad;
-    if ((eff & 1) !== 0) {
-        evalCosReduced(ops, c, r, out);
-    }
-    else {
-        evalSinReduced(ops, c, r, out);
-    }
-    if ((eff & 2) !== 0)
-        ops.neg(out, out);
-}
-function realSin(ops, X, out) {
-    trigCore(ops, X, out, false);
-}
-function realCos(ops, X, out) {
-    trigCore(ops, X, out, true);
-}
-function isFixed(x) {
-    return x.bn !== undefined && typeof x.bits === 'number';
-}
-function isF64x4(x) {
-    return typeof x.x3 === 'number';
-}
-function isF64x3(x) {
-    return typeof x.x2 === 'number' && typeof x.x3 !== 'number';
-}
-function isF64x2(x) {
-    return typeof x.hi === 'number' && typeof x.lo === 'number';
-}
-function isF64(x) {
-    return typeof x.x === 'number' && typeof x.hi !== 'number' && typeof x.x0 !== 'number' && !isFixed(x);
-}
-function backendKey(x) {
-    if (isFixed(x))
-        return 'fixed:' + x.bits;
-    if (isF64x4(x))
-        return 'f64x4';
-    if (isF64x3(x))
-        return 'f64x3';
-    if (isF64x2(x))
-        return 'f64x2';
-    if (isF64(x))
-        return 'f64';
-    throw new TypeError('expected a Real value');
-}
-const doubleOps = {
-    alloc: () => new F64x2(),
-    copy: (src, dst) => { dst.copy(src); },
-    setNumber: (dst, n) => { dst.set(n, 0.0); },
-    toNumber: (x) => x.hi + x.lo,
-    add: F64x2.add, sub: F64x2.sub, mul: F64x2.mul, div: F64x2.div,
-    sqr: F64x2.sqr, mulNumber: F64x2.mulNumber, divNumber: F64x2.divNumber,
-    abs: F64x2.abs, neg: F64x2.neg, cmp: F64x2.cmp, isZero: F64x2.isZero,
-    isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
-    isFinite: (x) => Number.isFinite(x.hi),
-    isNaN: (x) => Number.isNaN(x.hi),
-    mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
-    log2: () => F64x2.Log2,
-    pi: () => F64x2.Pi,
-    one: () => F64x2.One,
-    precisionBits: () => 106,
-    setNaN: (out) => { out.set(NaN, NaN); },
-    setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
-    roundToInt: (x) => Math.round(x.hi + x.lo),
-    asSafeInt: (x) => {
-        const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
-        if (n === null)
-            return null;
-        return F64x2.cmp(x, F64x2.fromNumber(n)) === 0 ? n : null;
-    },
-    onNegativeLog: () => { },
-    onNegativePow: () => { },
-};
-const tripleOps = {
-    alloc: () => new F64x3(),
-    copy: (src, dst) => { dst.copy(src); },
-    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
-    toNumber: (x) => x.x0,
-    add: F64x3.add, sub: F64x3.sub, mul: F64x3.mul, div: F64x3.div,
-    sqr: F64x3.sqr, mulNumber: F64x3.mulNumber, divNumber: F64x3.divNumber,
-    abs: F64x3.abs, neg: F64x3.neg, cmp: F64x3.cmp, isZero: F64x3.isZero,
-    isNeg: (x) => x.x0 < 0.0,
-    isFinite: (x) => Number.isFinite(x.x0),
-    isNaN: (x) => Number.isNaN(x.x0),
-    mulPow2: (a, k, out) => {
-        out.x0 = scalePow2(a.x0, k);
-        out.x1 = scalePow2(a.x1, k);
-        out.x2 = scalePow2(a.x2, k);
-    },
-    log2: () => F64x3.Log2,
-    pi: () => F64x3.Pi,
-    one: () => F64x3.One,
-    precisionBits: () => 159,
-    setNaN: (out) => { out.set(NaN, NaN, NaN); },
-    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
-    roundToInt: (x) => Math.round(x.x0),
-    asSafeInt: (x) => {
-        const n = asSafeIntFromNumber(Math.round(x.x0));
-        if (n === null)
-            return null;
-        return F64x3.cmp(x, F64x3.fromNumber(n)) === 0 ? n : null;
-    },
-    onNegativeLog: () => { },
-    onNegativePow: () => { },
-};
-const quadOps = {
-    alloc: () => new F64x4(),
-    copy: (src, dst) => { dst.copy(src); },
-    setNumber: (dst, n) => { dst.set(n, 0.0, 0.0, 0.0); },
-    toNumber: (x) => x.x0,
-    add: F64x4.add, sub: F64x4.sub, mul: F64x4.mul, div: F64x4.div,
-    sqr: F64x4.sqr, mulNumber: F64x4.mulNumber, divNumber: F64x4.divNumber,
-    abs: F64x4.abs, neg: F64x4.neg, cmp: F64x4.cmp, isZero: F64x4.isZero,
-    isNeg: (x) => x.x0 < 0.0,
-    isFinite: (x) => Number.isFinite(x.x0),
-    isNaN: (x) => Number.isNaN(x.x0),
-    mulPow2: (a, k, out) => {
-        out.x0 = scalePow2(a.x0, k);
-        out.x1 = scalePow2(a.x1, k);
-        out.x2 = scalePow2(a.x2, k);
-        out.x3 = scalePow2(a.x3, k);
-    },
-    log2: () => F64x4.Log2,
-    pi: () => F64x4.Pi,
-    one: () => F64x4.One,
-    precisionBits: () => 212,
-    setNaN: (out) => { out.set(NaN, NaN, NaN, NaN); },
-    setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0); },
-    roundToInt: (x) => Math.round(x.x0),
-    asSafeInt: (x) => {
-        const n = asSafeIntFromNumber(Math.round(x.x0));
-        if (n === null)
-            return null;
-        return F64x4.cmp(x, F64x4.fromNumber(n)) === 0 ? n : null;
-    },
-    onNegativeLog: () => { },
-    onNegativePow: () => { },
-};
-function assertSame(a, b, op) {
-    if (backendKey(a) !== backendKey(b))
-        mixedBackends(op);
-}
-function destOf(a, out) {
-    if (out !== undefined)
-        return out;
-    if (isF64(a))
-        return a.clone();
-    if (isF64x2(a))
-        return a.clone();
-    if (isF64x3(a))
-        return a.clone();
-    if (isF64x4(a))
-        return a.clone();
-    return a.clone();
-}
-function fixedExp(X, out) {
-    out.bn = fixedExpBn(X.bn, X.bits);
-    out.bits = X.bits;
-    out.sig = 0;
-}
-function fixedLog(X, out) {
-    out.bn = fixedLogBn(X.bn, X.bits);
-    out.bits = X.bits;
-    out.sig = 0;
-}
-function fixedSin(X, out) {
-    out.bn = fixedTrigBn(X.bn, X.bits, false);
-    out.bits = X.bits;
-    out.sig = 0;
-}
-function fixedCos(X, out) {
-    out.bn = fixedTrigBn(X.bn, X.bits, true);
-    out.bits = X.bits;
-    out.sig = 0;
-}
-function fixedPow(X, Y, out) {
-    const outBits = X.bits;
-    const bits = Math.max(X.bits, Y.bits);
-    const xBn = X.bits === bits ? X.bn : (X.bn << shiftBig(bits - X.bits));
-    const yBn = Y.bits === bits ? Y.bn : (Y.bn << shiftBig(bits - Y.bits));
-    if (yBn === 0n) {
-        out.bn = 1n << shiftBig(outBits);
-        out.bits = outBits;
-        out.sig = 0;
-        return;
-    }
-    if (xBn === 0n) {
-        if (yBn < 0n)
-            throw new RangeError('pow: division by zero');
-        out.bn = 0n;
-        out.bits = outBits;
-        out.sig = 0;
-        return;
-    }
-    const mask = (1n << shiftBig(bits)) - 1n;
-    if ((yBn & mask) === 0n) {
-        const nBig = yBn >> shiftBig(bits);
-        if (nBig >= -9007199254740991n && nBig <= 9007199254740991n) {
-            const work = bits + 64;
-            const sw = shiftBig(work);
-            let n = Number(nBig);
-            const negExp = n < 0;
-            if (negExp)
-                n = -n;
-            let base = xBn << 64n;
-            let res = 1n << sw;
-            while (n > 0) {
-                if (n & 1)
-                    res = (res * base) >> sw;
-                n = Math.floor(n / 2);
-                if (n > 0)
-                    base = (base * base) >> sw;
-            }
-            if (negExp)
-                res = divRoundHalfEven(1n << shiftBig(work << 1), res);
-            out.bn = shiftRightRoundHalfEven(res, work - outBits);
-            out.bits = outBits;
-            out.sig = 0;
-            return;
-        }
-    }
-    if (xBn < 0n)
-        throw new RangeError('pow: negative base with non-integer exponent');
-    const work = bits + 64;
-    const lg = fixedLogBn(xBn << 64n, work);
-    const prod = ((yBn << 64n) * lg) >> shiftBig(work);
-    const res = fixedExpBn(prod, work);
-    out.bn = shiftRightRoundHalfEven(res, work - outBits);
-    out.bits = outBits;
-    out.sig = 0;
-}
-function applyUn(op, a, out) {
-    if (isF64(a)) {
-        const x = a.x;
-        const dst = out;
-        if (op === 'sin')
-            dst.x = Math.sin(x);
-        else if (op === 'cos')
-            dst.x = Math.cos(x);
-        else if (op === 'log')
-            dst.x = Math.log(x);
-        else
-            dst.x = Math.exp(x);
-        return;
-    }
-    if (isF64x2(a)) {
-        if (op === 'sin')
-            realSin(doubleOps, a, out);
-        else if (op === 'cos')
-            realCos(doubleOps, a, out);
-        else if (op === 'log')
-            realLog(doubleOps, a, out);
-        else
-            realExp(doubleOps, a, out);
-        return;
-    }
-    if (isF64x3(a)) {
-        if (op === 'sin')
-            realSin(tripleOps, a, out);
-        else if (op === 'cos')
-            realCos(tripleOps, a, out);
-        else if (op === 'log')
-            realLog(tripleOps, a, out);
-        else
-            realExp(tripleOps, a, out);
-        return;
-    }
-    if (isF64x4(a)) {
-        if (op === 'sin')
-            realSin(quadOps, a, out);
-        else if (op === 'cos')
-            realCos(quadOps, a, out);
-        else if (op === 'log')
-            realLog(quadOps, a, out);
-        else
-            realExp(quadOps, a, out);
-        return;
-    }
-    const x = a;
     const dst = out;
-    if (op === 'sin')
-        fixedSin(x, dst);
-    else if (op === 'cos')
-        fixedCos(x, dst);
-    else if (op === 'log')
-        fixedLog(x, dst);
+    if (kind === 'pi')
+        dst.bn = getPiBn(dst.bits);
+    else if (kind === 'ln2')
+        dst.bn = getLn2Bn(dst.bits);
     else
-        fixedExp(x, dst);
+        dst.bn = fixedExpBn(1n << shiftBig(dst.bits), dst.bits);
+    dst.sig = 0;
 }
-function sin(a, out) {
-    const dst = destOf(a, out);
-    assertSame(a, dst, 'sin');
-    applyUn('sin', a, dst);
-    return dst;
+function realConst(spec, kind) {
+    const out = Real(spec);
+    copyConst(asReal(out), kind);
+    return out;
 }
-function cos(a, out) {
-    const dst = destOf(a, out);
-    assertSame(a, dst, 'cos');
-    applyUn('cos', a, dst);
-    return dst;
+function realPi(spec) {
+    return realConst(spec, 'pi');
 }
-function log(a, out) {
-    const dst = destOf(a, out);
-    assertSame(a, dst, 'log');
-    applyUn('log', a, dst);
-    return dst;
+function realE(spec) {
+    return realConst(spec, 'e');
 }
-function exp(a, out) {
-    const dst = destOf(a, out);
-    assertSame(a, dst, 'exp');
-    applyUn('exp', a, dst);
-    return dst;
+function realLn2(spec) {
+    return realConst(spec, 'ln2');
 }
-function pow(a, b, out) {
-    const dst = destOf(a, out);
-    assertSame(a, b, 'pow');
-    assertSame(a, dst, 'pow');
-    if (isF64(a)) {
-        dst.x = Math.pow(a.x, b.x);
-    }
-    else if (isF64x2(a)) {
-        realPow(doubleOps, a, b, dst);
-    }
-    else if (isF64x3(a)) {
-        realPow(tripleOps, a, b, dst);
-    }
-    else if (isF64x4(a)) {
-        realPow(quadOps, a, b, dst);
-    }
-    else {
-        fixedPow(a, b, dst);
-    }
-    return dst;
-}
+const RealMath = Real;
+RealMath.Pi = realPi;
+RealMath.E = realE;
+RealMath.Ln2 = realLn2;
 
 export { cos, exp, log, pow, sin };

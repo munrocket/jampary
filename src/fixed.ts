@@ -13,7 +13,13 @@
  *     built directly in.
  */
 
-import { mixedBackends, isFixedValue } from './parse';
+function mixedBackends(op: string): never {
+  throw new TypeError(`${op}: mixed backends`);
+}
+
+function isFixedValue(x: any): boolean {
+  return x != null && typeof x.bn === 'bigint' && typeof x.bits === 'number';
+}
 
 type float = number;
 type int = number;

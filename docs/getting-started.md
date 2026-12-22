@@ -6,7 +6,7 @@
 npm install jampary
 ```
 
-The package ships ESM (`dist/jampary.esm.js`), a browser IIFE (`dist/jampary.js`), TypeScript declarations (`dist/jampary.d.ts`), and an optional math module (`dist/math.esm.js`).
+The package is ESM-only. Node and bundlers load `dist/jampary.esm.js`. Browser pages load the IIFE `dist/jampary.js`. TypeScript declarations are `dist/jampary.d.ts`. Optional transcendentals ship as `dist/math.esm.js`.
 
 ## First program
 
@@ -33,6 +33,7 @@ const x = Real.from('0.5', 40);
 console.log(sin(x).toString(40));
 console.log(exp(x).toString(40));
 console.log(log(Real.from('2', 40)).toString(40));
+console.log(Real.Pi(40).toString(40));
 ```
 
 ## Browser

@@ -1,13 +1,11 @@
 import {
-  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64x3Value,
-} from './parse';
-import {
   F64, SPLITTER, LN2_DECIMAL, P10_HI, P10_LO,
   _scanChunks, _scanChunkCount, _scanNeg, _scanSig, _scanMag10, _scanLastLen,
   _f64Mant, _f64Divex, f64ToBigIntParts,
   bigIntFixedToF64, parseDecimalToBigIntFixed, frexpScalar, log10AbsScalar, negLog10AbsScalar,
   scanPlainDecimal, assembleDecimal, needsTrim, cmpDoublePow10, floorLog10Double,
   formatLimbsExact, padDigits, extractFloor, applyDigitCarry, roundHalfEvenDigit,
+  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64x3Value,
 } from './f64';
 import { F64x2 } from './f64x2';
 

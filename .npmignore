@@ -1,7 +1,7 @@
 .DS_Store
 .gitmodules
+.github
 .travis.yml
-.vscode
 .cursor
 npm-debug.log
 reference

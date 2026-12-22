@@ -29,9 +29,10 @@ const OPS = [
   { key: 'sin', label: 'sin', chartId: 'chart-sin', wasmId: 6 },
   { key: 'cos', label: 'cos', chartId: 'chart-cos', wasmId: 7 },
   { key: 'exp', label: 'exp', chartId: 'chart-exp', wasmId: 8 },
-  { key: 'log', label: 'log', chartId: 'chart-log', wasmId: 9 }
+  { key: 'log', label: 'log', chartId: 'chart-log', wasmId: 9 },
+  { key: 'pow', label: 'pow', chartId: 'chart-pow', wasmId: 10 }
 ];
-const TRANS_KEYS = ['sin', 'cos', 'exp', 'log'];
+const MATH_KEYS = ['sin', 'cos', 'exp', 'log', 'pow'];
 
 let bigDecimalMc = MC(DECIMAL_PLACES);
 let yaffleRounding = {
@@ -105,14 +106,18 @@ function makeDomainStrings(count, digits, domain) {
   return strings;
 }
 
+function wasmPoolKey(op) {
+  if (op.key === 'exp') return 'exp';
+  if (op.key === 'log' || op.key === 'pow') return 'log';
+  return 'main';
+}
+
 function wasmStringsForOp(op, sets) {
-  if (op.key === 'exp') return sets.exp;
-  if (op.key === 'log') return sets.log;
-  return sets.main;
+  return sets[wasmPoolKey(op)];
 }
 
 function missingOpResult(op) {
-  return TRANS_KEYS.indexOf(op.key) !== -1 ? '-' : null;
+  return MATH_KEYS.indexOf(op.key) !== -1 ? '-' : null;
 }
 
 function wasiImports(getMemory) {
@@ -290,7 +295,7 @@ function makeJsUnaryRunner(pool, fn) {
 function makeWasmAdapter(name, exports, sets) {
   let loadedKey = null;
   function ensurePool(op) {
-    const key = op.key === 'exp' || op.key === 'log' ? op.key : 'main';
+    const key = wasmPoolKey(op);
     if (loadedKey === key) return;
     initWasmBench(exports, wasmStringsForOp(op, sets));
     loadedKey = key;
@@ -336,7 +341,8 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
         sin: makeJsUnaryRunner(pool, a => JamparyMath.sin(a, out)),
         cos: makeJsUnaryRunner(pool, a => JamparyMath.cos(a, out)),
         exp: makeJsUnaryRunner(expPool, a => JamparyMath.exp(a, out)),
-        log: makeJsUnaryRunner(logPool, a => JamparyMath.log(a, out))
+        log: makeJsUnaryRunner(logPool, a => JamparyMath.log(a, out)),
+        pow: makeJsPoolRunner(logPool, (a, b) => JamparyMath.pow(a, b, out))
       },
       toNumber: v => v.toNumber()
     });
@@ -360,7 +366,8 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
         sin: makeJsUnaryRunner(pool, a => a.sin()),
         cos: makeJsUnaryRunner(pool, a => a.cos()),
         exp: makeJsUnaryRunner(expPool, a => a.exp()),
-        log: makeJsUnaryRunner(logPool, a => a.ln())
+        log: makeJsUnaryRunner(logPool, a => a.ln()),
+        pow: makeJsPoolRunner(logPool, (a, b) => a.pow(b))
       },
       toNumber: v => v.toNumber()
     });
@@ -575,7 +582,8 @@ function expectedOps(strings, expStrings, logStrings) {
     sin: Math.sin(a0),
     cos: Math.cos(a0),
     exp: Math.exp(exp0),
-    log: Math.log(log0)
+    log: Math.log(log0),
+    pow: Math.pow(log0, parseFloat(logStrings[PAIR_OFFSET]))
   };
 }
 
@@ -635,8 +643,8 @@ function formatNs(v) {
 }
 
 const OPS_KEYS = ['add', 'sub', 'mul', 'div'];
-const CONV_KEYS = ['parse', 'format'];
 const TRIG_KEYS = ['sin', 'cos', 'exp', 'log'];
+const MATH_MEAN_KEYS = MATH_KEYS;
 
 function geomMeanValues(vals) {
   const nums = vals.filter(v => typeof v === 'number' && v > 0);
@@ -666,9 +674,9 @@ function showTextResults(rows) {
   const headers = [
     { text: 'library' },
     ...OPS.map(op => ({ text: op.label })),
-    { text: 'ops geomean', className: 'ops-geomean' },
-    { text: 'trigs geomean', className: 'trigs-geomean' },
-    { text: 'conv geomean', className: 'conv-geomean' }
+    { text: 'ops mean', className: 'ops-mean' },
+    { text: 'trigs mean', className: 'trigs-mean' },
+    { text: 'math mean', className: 'math-mean' }
   ];
   for (const h of headers) {
     const th = document.createElement('th');
@@ -685,9 +693,9 @@ function showTextResults(rows) {
     const cells = [
       { text: row.name },
       ...OPS.map(op => ({ text: formatNs(row.results[op.key]) })),
-      { text: formatNs(geomMeanKeys(row, OPS_KEYS)), className: 'ops-geomean' },
-      { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-geomean' },
-      { text: formatNs(geomMeanKeys(row, CONV_KEYS)), className: 'conv-geomean' }
+      { text: formatNs(geomMeanKeys(row, OPS_KEYS)), className: 'ops-mean' },
+      { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-mean' },
+      { text: formatNs(geomMeanKeys(row, MATH_MEAN_KEYS)), className: 'math-mean' }
     ];
     for (const cell of cells) {
       const td = document.createElement('td');
@@ -734,14 +742,14 @@ function drawCharts(rows) {
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
-    const convItems = rows
-      .map(r => [r.name, geomMeanKeys(r, CONV_KEYS)])
+    const mathItems = rows
+      .map(r => [r.name, geomMeanKeys(r, MATH_MEAN_KEYS)])
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
-    drawBarChart('chart-ops-geomean', opsItems);
-    drawBarChart('chart-trigs-geomean', trigItems);
-    drawBarChart('chart-conv-geomean', convItems);
+    drawBarChart('chart-ops-mean', opsItems);
+    drawBarChart('chart-trigs-mean', trigItems);
+    drawBarChart('chart-math-mean', mathItems);
     for (const op of OPS) {
       const items = rows
         .filter(r => typeof r.results[op.key] === 'number')
