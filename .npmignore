@@ -2,6 +2,7 @@
 .gitmodules
 .travis.yml
 .vscode
+.cursor
 npm-debug.log
 reference
 test

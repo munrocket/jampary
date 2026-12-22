@@ -1,0 +1,11 @@
+declare type float = number;
+export declare function parseSpecialFloat(s: string): float | null;
+export declare function isDecimalString(s: string): boolean;
+export declare function invalidNumber(kind: string, str: string): never;
+export declare function mixedBackends(op: string): never;
+export declare function isFixedValue(x: any): boolean;
+export declare function isF64x4Value(x: any): boolean;
+export declare function isF64x3Value(x: any): boolean;
+export declare function isF64x2Value(x: any): boolean;
+export declare function isF64Value(x: any): boolean;
+export {};

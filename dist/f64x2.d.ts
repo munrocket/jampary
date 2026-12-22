@@ -8,6 +8,8 @@ export declare class F64x2 {
     constructor(hi?: float, lo?: float);
     set(hi: float, lo?: float): this;
     copy(X: F64x2): this;
+    clone(): F64x2;
+    from(v: any): this;
     static clone(X: F64x2): F64x2;
     static fromNumber(x: float): F64x2;
     static fromParts(hi: float, lo: float, out: F64x2): F64x2;
@@ -56,11 +58,6 @@ export declare class F64x2 {
     static inv(X: F64x2, out: F64x2): void;
     static sqr(X: F64x2, out: F64x2): void;
     static sqrt(X: F64x2, out: F64x2): void;
-    static exp(X: F64x2, out: F64x2): void;
-    static log(X: F64x2, out: F64x2): void;
-    static sin(X: F64x2, out: F64x2): void;
-    static cos(X: F64x2, out: F64x2): void;
-    static pow(X: F64x2, Y: F64x2, out: F64x2): void;
     static csqrAdd(zx: F64x2, zy: F64x2, cx: F64x2, cy: F64x2): void;
     static isZero(X: F64x2): boolean;
     static cmp(X: F64x2, Y: F64x2): int;
@@ -103,10 +100,5 @@ export declare class F64x2 {
     inv(): this;
     sqr(): this;
     sqrt(): this;
-    exp(): this;
-    log(): this;
-    sin(): this;
-    cos(): this;
-    pow(y: F64x2): this;
 }
 export {};

@@ -72,6 +72,8 @@ export declare class F64 {
     constructor(x?: float);
     set(x: float): this;
     copy(X: F64): this;
+    clone(): F64;
+    from(v: any): this;
     static clone(X: F64): F64;
     static fromNumber(x: float): F64;
     static fromString(s: string): F64;
@@ -117,11 +119,6 @@ export declare class F64 {
     static inv(X: F64, out: F64): void;
     static sqr(X: F64, out: F64): void;
     static sqrt(X: F64, out: F64): void;
-    static exp(X: F64, out: F64): void;
-    static log(X: F64, out: F64): void;
-    static sin(X: F64, out: F64): void;
-    static cos(X: F64, out: F64): void;
-    static pow(X: F64, Y: F64, out: F64): void;
     static csqrAdd(zx: F64, zy: F64, cx: F64, cy: F64): void;
     static get Zero(): F64;
     static get One(): F64;
@@ -149,11 +146,6 @@ export declare class F64 {
     inv(): this;
     sqr(): this;
     sqrt(): this;
-    exp(): this;
-    log(): this;
-    sin(): this;
-    cos(): this;
-    pow(y: F64): this;
     cmp(y: F64): int;
     eq(y: F64): boolean;
     ne(y: F64): boolean;

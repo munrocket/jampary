@@ -12,6 +12,8 @@ export declare class F64x4 {
     constructor(x0?: float, x1?: float, x2?: float, x3?: float);
     set(x0: float, x1?: float, x2?: float, x3?: float): this;
     copy(X: F64x4): this;
+    clone(): F64x4;
+    from(v: any): this;
     static get Zero(): F64x4;
     static get One(): F64x4;
     static get Pi(): F64x4;
@@ -63,11 +65,6 @@ export declare class F64x4 {
     static sqr(X: F64x4, out: F64x4): void;
     static inv(X: F64x4, out: F64x4): void;
     static sqrt(X: F64x4, out: F64x4): void;
-    static exp(X: F64x4, out: F64x4): void;
-    static log(X: F64x4, out: F64x4): void;
-    static sin(X: F64x4, out: F64x4): void;
-    static cos(X: F64x4, out: F64x4): void;
-    static pow(X: F64x4, Y: F64x4, out: F64x4): void;
     static csqrAdd(zx: F64x4, zy: F64x4, cx: F64x4, cy: F64x4): void;
     static cmp(X: F64x4, Y: F64x4): int;
     static eq(X: F64x4, Y: F64x4): boolean;
@@ -97,11 +94,6 @@ export declare class F64x4 {
     inv(): this;
     sqr(): this;
     sqrt(): this;
-    exp(): this;
-    log(): this;
-    sin(): this;
-    cos(): this;
-    pow(y: F64x4): this;
     cmp(y: F64x4): int;
     eq(y: F64x4): boolean;
     ne(y: F64x4): boolean;

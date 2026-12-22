@@ -1,7 +1,6 @@
 import {
-  realCos, realExp, realLog, realPow, realSin,
-  parseSpecialFloat, isDecimalString, invalidNumber, RealOps,
-} from './transcendental';
+  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64x3Value,
+} from './parse';
 import {
   F64, SPLITTER, LN2_DECIMAL, P10_HI, P10_LO,
   _scanChunks, _scanChunkCount, _scanNeg, _scanSig, _scanMag10, _scanLastLen,
@@ -9,7 +8,6 @@ import {
   bigIntFixedToF64, parseDecimalToBigIntFixed, frexpScalar, log10AbsScalar, negLog10AbsScalar,
   scanPlainDecimal, assembleDecimal, needsTrim, cmpDoublePow10, floorLog10Double,
   formatLimbsExact, padDigits, extractFloor, applyDigitCarry, roundHalfEvenDigit,
-  scalePow2, asSafeIntFromNumber,
 } from './f64';
 import { F64x2 } from './f64x2';
 
@@ -231,9 +229,19 @@ export class F64x3 {
   }
 
   copy(X: F64x3): this {
+    if (!isF64x3Value(X)) mixedBackends('copy');
     this.x0 = X.x0;
     this.x1 = X.x1;
     this.x2 = X.x2;
+    return this;
+  }
+
+  clone(): F64x3 {
+    return new F64x3(this.x0, this.x1, this.x2);
+  }
+
+  from(v: any): this {
+    F64x3.fromInto(v, this);
     return this;
   }
 
@@ -529,12 +537,6 @@ export class F64x3 {
     }
   }
 
-  static exp(X: F64x3, out: F64x3): void { realExp(tripleOps, X, out); }
-  static log(X: F64x3, out: F64x3): void { realLog(tripleOps, X, out); }
-  static sin(X: F64x3, out: F64x3): void { realSin(tripleOps, X, out); }
-  static cos(X: F64x3, out: F64x3): void { realCos(tripleOps, X, out); }
-  static pow(X: F64x3, Y: F64x3, out: F64x3): void { realPow(tripleOps, X, Y, out); }
-
   /**
    * Fused zero-allocation register-only 159-bit Mandelbrot step:
    *   (zx + i*zy) <- (zx + i*zy)^2 + (cx + i*cy)
@@ -645,10 +647,26 @@ export class F64x3 {
   /* Instance wrappers (in-place; kernels snapshot inputs before writing `this`) */
 
   isZero(): boolean { return F64x3.isZero(this); }
-  add(y: F64x3): this { F64x3.add(this, y, this); return this; }
-  sub(y: F64x3): this { F64x3.sub(this, y, this); return this; }
-  mul(y: F64x3): this { F64x3.mul(this, y, this); return this; }
-  div(y: F64x3): this { F64x3.div(this, y, this); return this; }
+  add(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('add');
+    F64x3.add(this, y, this);
+    return this;
+  }
+  sub(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('sub');
+    F64x3.sub(this, y, this);
+    return this;
+  }
+  mul(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('mul');
+    F64x3.mul(this, y, this);
+    return this;
+  }
+  div(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('div');
+    F64x3.div(this, y, this);
+    return this;
+  }
   addFrom(v: any): this { F64x3.add(this, F64x3.from(v), this); return this; }
   subFrom(v: any): this { F64x3.sub(this, F64x3.from(v), this); return this; }
   mulFrom(v: any): this { F64x3.mul(this, F64x3.from(v), this); return this; }
@@ -659,18 +677,24 @@ export class F64x3 {
   divNumber(f: float): this { F64x3.divNumber(this, f, this); return this; }
   abs(): this { F64x3.abs(this, this); return this; }
   sign(): int { return F64x3.sign(this); }
-  max(y: F64x3): this { F64x3.max(this, y, this); return this; }
-  min(y: F64x3): this { F64x3.min(this, y, this); return this; }
+  max(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('max');
+    F64x3.max(this, y, this);
+    return this;
+  }
+  min(y: F64x3): this {
+    if (!isF64x3Value(y)) mixedBackends('min');
+    F64x3.min(this, y, this);
+    return this;
+  }
   neg(): this { F64x3.neg(this, this); return this; }
   inv(): this { F64x3.inv(this, this); return this; }
   sqr(): this { F64x3.sqr(this, this); return this; }
   sqrt(): this { F64x3.sqrt(this, this); return this; }
-  exp(): this { F64x3.exp(this, this); return this; }
-  log(): this { F64x3.log(this, this); return this; }
-  sin(): this { F64x3.sin(this, this); return this; }
-  cos(): this { F64x3.cos(this, this); return this; }
-  pow(y: F64x3): this { F64x3.pow(this, y, this); return this; }
-  cmp(y: F64x3): int { return F64x3.cmp(this, y); }
+  cmp(y: F64x3): int {
+    if (!isF64x3Value(y)) mixedBackends('cmp');
+    return F64x3.cmp(this, y);
+  }
   eq(y: F64x3): boolean { return F64x3.eq(this, y); }
   ne(y: F64x3): boolean { return F64x3.ne(this, y); }
   gt(y: F64x3): boolean { return F64x3.gt(this, y); }
@@ -728,32 +752,3 @@ function initPow10(): void {
 
 initPow10();
 
-const tripleOps: RealOps<F64x3> = {
-  alloc: () => new F64x3(),
-  copy: (src, dst) => { dst.copy(src); },
-  setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
-  toNumber: (x) => x.x0,
-  add: F64x3.add, sub: F64x3.sub, mul: F64x3.mul, div: F64x3.div,
-  sqr: F64x3.sqr, mulNumber: F64x3.mulNumber, divNumber: F64x3.divNumber,
-  abs: F64x3.abs, neg: F64x3.neg, cmp: F64x3.cmp, isZero: F64x3.isZero,
-  isNeg: (x) => x.x0 < 0.0,
-  isFinite: (x) => Number.isFinite(x.x0),
-  isNaN: (x) => Number.isNaN(x.x0),
-  mulPow2: (a, k, out) => {
-    out.x0 = scalePow2(a.x0, k); out.x1 = scalePow2(a.x1, k); out.x2 = scalePow2(a.x2, k);
-  },
-  log2: () => F64x3.Log2,
-  pi: () => F64x3.Pi,
-  one: () => F64x3.One,
-  precisionBits: () => 159,
-  setNaN: (out) => { out.set(NaN, NaN, NaN); },
-  setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
-  roundToInt: (x) => Math.round(x.x0),
-  asSafeInt: (x) => {
-    const n = asSafeIntFromNumber(Math.round(x.x0));
-    if (n === null) return null;
-    return F64x3.cmp(x, F64x3.fromNumber(n)) === 0 ? n : null;
-  },
-  onNegativeLog: () => {},
-  onNegativePow: () => {},
-};

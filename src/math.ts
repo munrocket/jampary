@@ -1,12 +1,25 @@
 /**
- * Shared exp / log / pow / sin / cos kernels for expansion backends (F64x2 / F64x3 / F64x4).
- * F64 uses native Math.*; Fixed uses dedicated BigInt kernels in fixed.ts.
+ * Optional transcendental module for JAMPARY.
+ *
+ * Same conventions as core arithmetic:
+ *   sin(a)           allocates
+ *   sin(a, out)      dest last, writes out
+ *
+ * Core `jampary` does not import this file.
  */
+import { F64, scalePow2, asSafeIntFromNumber } from './f64';
+import { F64x2 } from './f64x2';
+import { F64x3 } from './f64x3';
+import { F64x4 } from './f64x4';
+import { Fixed, shiftBig, shiftRightRoundHalfEven, divRoundHalfEven } from './fixed';
+import { mixedBackends } from './parse';
+import { fixedExpBn, fixedLogBn, fixedTrigBn } from './fixed-math';
+
 
 type float = number;
 type int = number;
 
-export interface RealOps<T> {
+interface RealOps<T> {
   alloc(): T;
   copy(src: T, dst: T): void;
   setNumber(dst: T, n: float): void;
@@ -154,7 +167,7 @@ function copyIfNeeded<T>(ops: RealOps<T>, src: T, dst: T): void {
 }
 
 /** exp(x) via range reduction `x = n ln2 + r`, halving `u = r * 2^-s`, zero-div Horner `expm1`, and `s` doublings `y <- 2y + y^2`. */
-export function realExp<T>(ops: RealOps<T>, X: T, out: T): void {
+function realExp<T>(ops: RealOps<T>, X: T, out: T): void {
   if (ops.isNaN(X)) { ops.setNaN(out); return; }
   if (!ops.isFinite(X)) {
     if (ops.isNeg(X)) ops.setNumber(out, 0);
@@ -204,7 +217,7 @@ export function realExp<T>(ops: RealOps<T>, X: T, out: T): void {
 }
 
 /** Natural log via 53-bit seed + quintic Halley `r = (x - e^y)/(x + e^y)`, `y += 2r + (2/3)r^3`. */
-export function realLog<T>(ops: RealOps<T>, X: T, out: T): void {
+function realLog<T>(ops: RealOps<T>, X: T, out: T): void {
   if (ops.isNaN(X)) { ops.setNaN(out); return; }
   if (ops.isZero(X) || ops.isNeg(X)) {
     ops.onNegativeLog();
@@ -277,7 +290,7 @@ function integerPow<T>(ops: RealOps<T>, base: T, exp: int, out: T): void {
 }
 
 /** x^y. Integer exponents use binary powering; otherwise `exp(y log x)`. */
-export function realPow<T>(ops: RealOps<T>, X: T, Y: T, out: T): void {
+function realPow<T>(ops: RealOps<T>, X: T, Y: T, out: T): void {
   if (ops.isNaN(X) || ops.isNaN(Y)) { ops.setNaN(out); return; }
   if (ops.isZero(Y)) { ops.copy(ops.one(), out); return; }
   if (ops.isZero(X)) {
@@ -404,30 +417,304 @@ function trigCore<T>(ops: RealOps<T>, X: T, out: T, wantCos: boolean): void {
   if ((eff & 2) !== 0) ops.neg(out, out);
 }
 
-export function realSin<T>(ops: RealOps<T>, X: T, out: T): void {
+function realSin<T>(ops: RealOps<T>, X: T, out: T): void {
   trigCore(ops, X, out, false);
 }
 
-export function realCos<T>(ops: RealOps<T>, X: T, out: T): void {
+function realCos<T>(ops: RealOps<T>, X: T, out: T): void {
   trigCore(ops, X, out, true);
 }
+type RealLike = F64 | F64x2 | F64x3 | F64x4 | Fixed;
 
-export function parseSpecialFloat(s: string): float | null {
-  const t = s.trim();
-  if (t === 'NaN' || t === '+NaN' || t === '-NaN') return NaN;
-  if (t === 'Infinity' || t === '+Infinity') return Infinity;
-  if (t === '-Infinity') return -Infinity;
-  return null;
+/** Shape checks so this module works with values created by the core bundle. */
+function isFixed(x: RealLike): x is Fixed {
+  return (x as Fixed).bn !== undefined && typeof (x as Fixed).bits === 'number';
+}
+function isF64x4(x: RealLike): x is F64x4 {
+  return typeof (x as F64x4).x3 === 'number';
+}
+function isF64x3(x: RealLike): x is F64x3 {
+  return typeof (x as F64x3).x2 === 'number' && typeof (x as F64x4).x3 !== 'number';
+}
+function isF64x2(x: RealLike): x is F64x2 {
+  return typeof (x as F64x2).hi === 'number' && typeof (x as F64x2).lo === 'number';
+}
+function isF64(x: RealLike): x is F64 {
+  return typeof (x as F64).x === 'number' && typeof (x as F64x2).hi !== 'number' && typeof (x as F64x3).x0 !== 'number' && !isFixed(x);
 }
 
-const DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
-
-export function isDecimalString(s: string): boolean {
-  return DECIMAL_RE.test(s.trim());
+function backendKey(x: RealLike): string {
+  if (isFixed(x)) return 'fixed:' + (x as Fixed).bits;
+  if (isF64x4(x)) return 'f64x4';
+  if (isF64x3(x)) return 'f64x3';
+  if (isF64x2(x)) return 'f64x2';
+  if (isF64(x)) return 'f64';
+  throw new TypeError('expected a Real value');
 }
 
-export function invalidNumber(kind: string, str: string): never {
-  throw new Error(`${kind}: invalid number "${str}"`);
+const doubleOps: RealOps<F64x2> = {
+  alloc: () => new F64x2(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0); },
+  toNumber: (x) => x.hi + x.lo,
+  add: F64x2.add, sub: F64x2.sub, mul: F64x2.mul, div: F64x2.div,
+  sqr: F64x2.sqr, mulNumber: F64x2.mulNumber, divNumber: F64x2.divNumber,
+  abs: F64x2.abs, neg: F64x2.neg, cmp: F64x2.cmp, isZero: F64x2.isZero,
+  isNeg: (x) => x.hi < 0.0 || (x.hi === 0.0 && x.lo < 0.0),
+  isFinite: (x) => Number.isFinite(x.hi),
+  isNaN: (x) => Number.isNaN(x.hi),
+  mulPow2: (a, k, out) => { out.hi = scalePow2(a.hi, k); out.lo = scalePow2(a.lo, k); },
+  log2: () => F64x2.Log2,
+  pi: () => F64x2.Pi,
+  one: () => F64x2.One,
+  precisionBits: () => 106,
+  setNaN: (out) => { out.set(NaN, NaN); },
+  setInf: (out, sign) => { const v = sign < 0 ? -Infinity : Infinity; out.set(v, 0.0); },
+  roundToInt: (x) => Math.round(x.hi + x.lo),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.hi + x.lo));
+    if (n === null) return null;
+    return F64x2.cmp(x, F64x2.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
+
+const tripleOps: RealOps<F64x3> = {
+  alloc: () => new F64x3(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0, 0.0); },
+  toNumber: (x) => x.x0,
+  add: F64x3.add, sub: F64x3.sub, mul: F64x3.mul, div: F64x3.div,
+  sqr: F64x3.sqr, mulNumber: F64x3.mulNumber, divNumber: F64x3.divNumber,
+  abs: F64x3.abs, neg: F64x3.neg, cmp: F64x3.cmp, isZero: F64x3.isZero,
+  isNeg: (x) => x.x0 < 0.0,
+  isFinite: (x) => Number.isFinite(x.x0),
+  isNaN: (x) => Number.isNaN(x.x0),
+  mulPow2: (a, k, out) => {
+    out.x0 = scalePow2(a.x0, k); out.x1 = scalePow2(a.x1, k); out.x2 = scalePow2(a.x2, k);
+  },
+  log2: () => F64x3.Log2,
+  pi: () => F64x3.Pi,
+  one: () => F64x3.One,
+  precisionBits: () => 159,
+  setNaN: (out) => { out.set(NaN, NaN, NaN); },
+  setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0); },
+  roundToInt: (x) => Math.round(x.x0),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.x0));
+    if (n === null) return null;
+    return F64x3.cmp(x, F64x3.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
+
+const quadOps: RealOps<F64x4> = {
+  alloc: () => new F64x4(),
+  copy: (src, dst) => { dst.copy(src); },
+  setNumber: (dst, n) => { dst.set(n, 0.0, 0.0, 0.0); },
+  toNumber: (x) => x.x0,
+  add: F64x4.add, sub: F64x4.sub, mul: F64x4.mul, div: F64x4.div,
+  sqr: F64x4.sqr, mulNumber: F64x4.mulNumber, divNumber: F64x4.divNumber,
+  abs: F64x4.abs, neg: F64x4.neg, cmp: F64x4.cmp, isZero: F64x4.isZero,
+  isNeg: (x) => x.x0 < 0.0,
+  isFinite: (x) => Number.isFinite(x.x0),
+  isNaN: (x) => Number.isNaN(x.x0),
+  mulPow2: (a, k, out) => {
+    out.x0 = scalePow2(a.x0, k); out.x1 = scalePow2(a.x1, k);
+    out.x2 = scalePow2(a.x2, k); out.x3 = scalePow2(a.x3, k);
+  },
+  log2: () => F64x4.Log2,
+  pi: () => F64x4.Pi,
+  one: () => F64x4.One,
+  precisionBits: () => 212,
+  setNaN: (out) => { out.set(NaN, NaN, NaN, NaN); },
+  setInf: (out, sign) => { out.set(sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0); },
+  roundToInt: (x) => Math.round(x.x0),
+  asSafeInt: (x) => {
+    const n = asSafeIntFromNumber(Math.round(x.x0));
+    if (n === null) return null;
+    return F64x4.cmp(x, F64x4.fromNumber(n)) === 0 ? n : null;
+  },
+  onNegativeLog: () => {},
+  onNegativePow: () => {},
+};
+
+function assertSame(a: RealLike, b: RealLike, op: string): void {
+  if (backendKey(a) !== backendKey(b)) mixedBackends(op);
 }
 
-export { LN2, PI, copyIfNeeded };
+function destOf(a: RealLike, out: RealLike | undefined): RealLike {
+  if (out !== undefined) return out;
+  if (isF64(a)) return (a as F64).clone();
+  if (isF64x2(a)) return (a as F64x2).clone();
+  if (isF64x3(a)) return (a as F64x3).clone();
+  if (isF64x4(a)) return (a as F64x4).clone();
+  return (a as Fixed).clone();
+}
+
+function fixedExp(X: Fixed, out: Fixed): void {
+  out.bn = fixedExpBn(X.bn, X.bits);
+  out.bits = X.bits;
+  out.sig = 0;
+}
+
+function fixedLog(X: Fixed, out: Fixed): void {
+  out.bn = fixedLogBn(X.bn, X.bits);
+  out.bits = X.bits;
+  out.sig = 0;
+}
+
+function fixedSin(X: Fixed, out: Fixed): void {
+  out.bn = fixedTrigBn(X.bn, X.bits, false);
+  out.bits = X.bits;
+  out.sig = 0;
+}
+
+function fixedCos(X: Fixed, out: Fixed): void {
+  out.bn = fixedTrigBn(X.bn, X.bits, true);
+  out.bits = X.bits;
+  out.sig = 0;
+}
+
+function fixedPow(X: Fixed, Y: Fixed, out: Fixed): void {
+  const outBits = X.bits;
+  const bits = Math.max(X.bits, Y.bits);
+  const xBn = X.bits === bits ? X.bn : (X.bn << shiftBig(bits - X.bits));
+  const yBn = Y.bits === bits ? Y.bn : (Y.bn << shiftBig(bits - Y.bits));
+  if (yBn === 0n) {
+    out.bn = 1n << shiftBig(outBits);
+    out.bits = outBits;
+    out.sig = 0;
+    return;
+  }
+  if (xBn === 0n) {
+    if (yBn < 0n) throw new RangeError('pow: division by zero');
+    out.bn = 0n;
+    out.bits = outBits;
+    out.sig = 0;
+    return;
+  }
+  const mask = (1n << shiftBig(bits)) - 1n;
+  if ((yBn & mask) === 0n) {
+    const nBig = yBn >> shiftBig(bits);
+    if (nBig >= -9007199254740991n && nBig <= 9007199254740991n) {
+      const work = bits + 64;
+      const sw = shiftBig(work);
+      let n = Number(nBig);
+      const negExp = n < 0;
+      if (negExp) n = -n;
+      let base = xBn << 64n;
+      let res = 1n << sw;
+      while (n > 0) {
+        if (n & 1) res = (res * base) >> sw;
+        n = Math.floor(n / 2);
+        if (n > 0) base = (base * base) >> sw;
+      }
+      if (negExp) res = divRoundHalfEven(1n << shiftBig(work << 1), res);
+      out.bn = shiftRightRoundHalfEven(res, work - outBits);
+      out.bits = outBits;
+      out.sig = 0;
+      return;
+    }
+  }
+  if (xBn < 0n) throw new RangeError('pow: negative base with non-integer exponent');
+  const work = bits + 64;
+  const lg = fixedLogBn(xBn << 64n, work);
+  const prod = ((yBn << 64n) * lg) >> shiftBig(work);
+  const res = fixedExpBn(prod, work);
+  out.bn = shiftRightRoundHalfEven(res, work - outBits);
+  out.bits = outBits;
+  out.sig = 0;
+}
+
+function applyUn(op: 'sin' | 'cos' | 'log' | 'exp', a: RealLike, out: RealLike): void {
+  if (isF64(a)) {
+    const x = (a as F64).x;
+    const dst = out as F64;
+    if (op === 'sin') dst.x = Math.sin(x);
+    else if (op === 'cos') dst.x = Math.cos(x);
+    else if (op === 'log') dst.x = Math.log(x);
+    else dst.x = Math.exp(x);
+    return;
+  }
+  if (isF64x2(a)) {
+    if (op === 'sin') realSin(doubleOps, a as F64x2, out as F64x2);
+    else if (op === 'cos') realCos(doubleOps, a as F64x2, out as F64x2);
+    else if (op === 'log') realLog(doubleOps, a as F64x2, out as F64x2);
+    else realExp(doubleOps, a as F64x2, out as F64x2);
+    return;
+  }
+  if (isF64x3(a)) {
+    if (op === 'sin') realSin(tripleOps, a as F64x3, out as F64x3);
+    else if (op === 'cos') realCos(tripleOps, a as F64x3, out as F64x3);
+    else if (op === 'log') realLog(tripleOps, a as F64x3, out as F64x3);
+    else realExp(tripleOps, a as F64x3, out as F64x3);
+    return;
+  }
+  if (isF64x4(a)) {
+    if (op === 'sin') realSin(quadOps, a as F64x4, out as F64x4);
+    else if (op === 'cos') realCos(quadOps, a as F64x4, out as F64x4);
+    else if (op === 'log') realLog(quadOps, a as F64x4, out as F64x4);
+    else realExp(quadOps, a as F64x4, out as F64x4);
+    return;
+  }
+  const x = a as Fixed;
+  const dst = out as Fixed;
+  if (op === 'sin') fixedSin(x, dst);
+  else if (op === 'cos') fixedCos(x, dst);
+  else if (op === 'log') fixedLog(x, dst);
+  else fixedExp(x, dst);
+}
+
+/** Allocate `sin(a)`, or write into `out` when provided. */
+export function sin(a: RealLike, out?: RealLike): RealLike {
+  const dst = destOf(a, out);
+  assertSame(a, dst, 'sin');
+  applyUn('sin', a, dst);
+  return dst;
+}
+
+/** Allocate `cos(a)`, or write into `out` when provided. */
+export function cos(a: RealLike, out?: RealLike): RealLike {
+  const dst = destOf(a, out);
+  assertSame(a, dst, 'cos');
+  applyUn('cos', a, dst);
+  return dst;
+}
+
+/** Allocate `log(a)`, or write into `out` when provided. */
+export function log(a: RealLike, out?: RealLike): RealLike {
+  const dst = destOf(a, out);
+  assertSame(a, dst, 'log');
+  applyUn('log', a, dst);
+  return dst;
+}
+
+/** Allocate `exp(a)`, or write into `out` when provided. */
+export function exp(a: RealLike, out?: RealLike): RealLike {
+  const dst = destOf(a, out);
+  assertSame(a, dst, 'exp');
+  applyUn('exp', a, dst);
+  return dst;
+}
+
+/** Allocate `a^b`, or write into `out` when provided. */
+export function pow(a: RealLike, b: RealLike, out?: RealLike): RealLike {
+  const dst = destOf(a, out);
+  assertSame(a, b, 'pow');
+  assertSame(a, dst, 'pow');
+  if (isF64(a)) {
+    (dst as F64).x = Math.pow((a as F64).x, (b as F64).x);
+  } else if (isF64x2(a)) {
+    realPow(doubleOps, a as F64x2, b as F64x2, dst as F64x2);
+  } else if (isF64x3(a)) {
+    realPow(tripleOps, a as F64x3, b as F64x3, dst as F64x3);
+  } else if (isF64x4(a)) {
+    realPow(quadOps, a as F64x4, b as F64x4, dst as F64x4);
+  } else {
+    fixedPow(a as Fixed, b as Fixed, dst as Fixed);
+  }
+  return dst;
+}

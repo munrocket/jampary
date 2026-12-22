@@ -120,27 +120,47 @@ function chudnovsky(ops, digits) {
   return ops.div(ops.mul(ops.from(426880), ops.sqrt(ops.from(10005))), sum);
 }
 
-function jamparyBackendName() {
-  const sample = Jampary.from('1');
-  if (sample instanceof Jampary.F64) return 'F64';
-  if (sample instanceof Jampary.F64x2) return 'F64x2';
-  if (sample instanceof Jampary.F64x3) return 'F64x3';
-  if (sample instanceof Jampary.F64x4) return 'F64x4';
-  return 'Fixed';
+function jamparyBackendName(sample) {
+  if (sample && typeof sample.bn === 'bigint') return 'Fixed';
+  if (sample && typeof sample.x3 === 'number') return 'F64x4';
+  if (sample && typeof sample.x2 === 'number') return 'F64x3';
+  if (sample && typeof sample.hi === 'number') return 'F64x2';
+  return 'F64';
 }
 
-function jamparyOps(work, digits) {
-  Jampary.setMode('auto');
-  Jampary.setPrecision(digits);
-  return {
-    from(v) { return Jampary.from(typeof v === 'bigint' ? v : String(v)); },
-    add(a, b) { return Jampary.clone(a).add(b); },
-    sub(a, b) { return Jampary.clone(a).sub(b); },
-    mul(a, b) { return Jampary.clone(a).mul(b); },
-    div(a, b) { return Jampary.clone(a).div(b); },
-    sqrt(a) { return Jampary.clone(a).sqrt(); },
-    toString(v, digits) { return formatPi(v.toString(digits + GUARD_DIGITS), digits); }
-  };
+function jamparyChudnovsky(digits, work) {
+  const Real = Jampary.Real;
+  const spec = work;
+  const terms = termCount(digits);
+  const sum = Real(spec);
+  const m = Real.from('1', spec);
+  const l = Real.from(String(LINEAR0), spec);
+  const x = Real.from('1', spec);
+  const c = Real.from(C3_OVER_24, spec);
+  const linear = Real.from(String(LINEAR), spec);
+  const term = Real(spec);
+  const tmp = Real(spec);
+  const num = Real(spec);
+  const den = Real(spec);
+  for (let k = 0; k < terms; k++) {
+    term.copy(m).mul(l).div(x);
+    if (k === 0) sum.copy(term);
+    else if (k & 1) sum.sub(term);
+    else sum.add(term);
+    const kk = k + 1;
+    num.from(String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1)));
+    den.from(String(kk * kk * kk));
+    tmp.copy(m).mul(num).div(den);
+    m.copy(tmp);
+    l.add(linear);
+    x.mul(c);
+  }
+  const s = Real.from('10005', spec);
+  s.sqrt();
+  const scale = Real.from('426880', spec);
+  const pi = Real(spec);
+  pi.copy(scale).mul(s).div(sum);
+  return { value: pi, spec };
 }
 
 function decimalOps(work) {
@@ -251,7 +271,7 @@ function fixedPointOps(work) {
 }
 
 const LIBRARIES = [
-  { name: 'Jampary', setup: jamparyOps },
+  { name: 'Jampary', setup: null },
   { name: 'NaviaryBigDecimal', setup: naviaryOps },
   { name: 'FixedPoint', setup: fixedPointOps },
   { name: 'GmpWasm', wasmKey: 'mpfr' },
@@ -330,14 +350,19 @@ async function computeAll(digits) {
         elapsed = now() - t0;
         text = formatPi(raw, digits);
       } else {
-        const ops = lib.setup(work, digits);
         if (lib.name === 'Jampary') {
-          nameCell.textContent = 'Jampary (' + jamparyBackendName() + ')';
+          const t0 = now();
+          const got = jamparyChudnovsky(digits, work);
+          elapsed = now() - t0;
+          nameCell.textContent = 'Jampary (' + jamparyBackendName(got.value) + ')';
+          text = formatPi(got.value.toString(digits + GUARD_DIGITS), digits);
+        } else {
+          const ops = lib.setup(work, digits);
+          const t0 = now();
+          const value = chudnovsky(ops, digits);
+          elapsed = now() - t0;
+          text = ops.toString(value, digits);
         }
-        const t0 = now();
-        const value = chudnovsky(ops, digits);
-        elapsed = now() - t0;
-        text = ops.toString(value, digits);
       }
       const ok = digitsMatch(text, reference, digits);
       timeCell.textContent = elapsed.toFixed(2) + ' ms';

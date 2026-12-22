@@ -316,26 +316,29 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
 
   // 1. Jampary
   {
-    const J = Jampary;
-    const pool = strings.map(s => J.from(s));
-    const expPool = expStrings.map(s => J.from(s));
-    const logPool = logStrings.map(s => J.from(s));
+    const Real = Jampary.Real;
+    const spec = DECIMAL_PLACES;
+    const pool = strings.map(s => Real.from(s, spec));
+    const expPool = expStrings.map(s => Real.from(s, spec));
+    const logPool = logStrings.map(s => Real.from(s, spec));
+    const out = Real(spec);
+    const parsed = Real(spec);
     libs.push({
       name: 'Jampary',
       pool,
       ops: {
-        add: makeJsPoolRunner(pool, (a, b) => J.add(a, b)),
-        sub: makeJsPoolRunner(pool, (a, b) => J.sub(a, b)),
-        mul: makeJsPoolRunner(pool, (a, b) => J.mul(a, b)),
-        div: makeJsPoolRunner(pool, (a, b) => J.div(a, b)),
-        parse: makeJsParseRunner(strings, s => J.from(s)),
+        add: makeJsPoolRunner(pool, (a, b) => out.copy(a).add(b)),
+        sub: makeJsPoolRunner(pool, (a, b) => out.copy(a).sub(b)),
+        mul: makeJsPoolRunner(pool, (a, b) => out.copy(a).mul(b)),
+        div: makeJsPoolRunner(pool, (a, b) => out.copy(a).div(b)),
+        parse: makeJsParseRunner(strings, s => parsed.from(s)),
         format: makeJsFormatRunner(pool, v => v.toString(DECIMAL_PLACES)),
-        sin: makeJsUnaryRunner(pool, a => J.sin(a)),
-        cos: makeJsUnaryRunner(pool, a => J.cos(a)),
-        exp: makeJsUnaryRunner(expPool, a => J.exp(a)),
-        log: makeJsUnaryRunner(logPool, a => J.log(a))
+        sin: makeJsUnaryRunner(pool, a => JamparyMath.sin(a, out)),
+        cos: makeJsUnaryRunner(pool, a => JamparyMath.cos(a, out)),
+        exp: makeJsUnaryRunner(expPool, a => JamparyMath.exp(a, out)),
+        log: makeJsUnaryRunner(logPool, a => JamparyMath.log(a, out))
       },
-      toNumber: v => J.toNumber(v)
+      toNumber: v => v.toNumber()
     });
   }
 
@@ -793,8 +796,6 @@ async function runBenchmark(digits) {
     FixedPoint.setPrecision(DECIMAL_PLACES);
     FixedPoint.setRounding('trunc');
     naviarySetPrecision(PRECISION_BITS);
-    Jampary.setMode('auto');
-    Jampary.setPrecision(DECIMAL_PLACES);
 
     if (!wasmModules) {
       const [mpfr, libbf, dashu] = await Promise.all([

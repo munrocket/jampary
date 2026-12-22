@@ -91,18 +91,46 @@ function chudnovsky(ops, digitCount) {
   return ops.div(ops.mul(ops.from(426880), ops.sqrt(ops.from(10005))), sum);
 }
 
-function jamparyTierOps(mode, work) {
-  Jampary.setMode(mode);
-  Jampary.setPrecision(mode === 'fixed' ? Math.max(work, 57) : Math.max(work, 2));
-  return {
-    from(v) { return Jampary.from(String(v)); },
-    add(a, b) { return Jampary.clone(a).add(b); },
-    sub(a, b) { return Jampary.clone(a).sub(b); },
-    mul(a, b) { return Jampary.clone(a).mul(b); },
-    div(a, b) { return Jampary.clone(a).div(b); },
-    sqrt(a) { return Jampary.clone(a).sqrt(); },
-    toString(v, digits) { return formatPi(v.toString(digits + FIXED_GUARD_DIGITS), digits); }
-  };
+function jamparyChudnovsky(digitCount, spec) {
+  const Real = Jampary.Real;
+  const terms = termCount(digitCount);
+  const sum = Real.from('0', spec);
+  const m = Real.from('1', spec);
+  const l = Real.from(String(LINEAR0), spec);
+  const x = Real.from('1', spec);
+  const c = Real.from(C3_OVER_24, spec);
+  const linear = Real.from(String(LINEAR), spec);
+  const term = Real(spec);
+  const tmp = Real(spec);
+  const num = Real(spec);
+  const den = Real(spec);
+  for (let k = 0; k < terms; k++) {
+    term.copy(m).mul(l).div(x);
+    if (k === 0) sum.copy(term);
+    else if (k & 1) sum.sub(term);
+    else sum.add(term);
+    const kk = k + 1;
+    num.from(String((6 * kk - 5) * (2 * kk - 1) * (6 * kk - 1)));
+    den.from(String(kk * kk * kk));
+    tmp.copy(m).mul(num).div(den);
+    m.copy(tmp);
+    l.add(linear);
+    x.mul(c);
+  }
+  const s = Real.from('10005', spec);
+  s.sqrt();
+  const scale = Real.from('426880', spec);
+  const pi = Real(spec);
+  pi.copy(scale).mul(s).div(sum);
+  return pi;
+}
+
+function jamparyBackendName(sample) {
+  if (sample && typeof sample.bn === 'bigint') return 'Fixed';
+  if (sample && typeof sample.x3 === 'number') return 'F64x4';
+  if (sample && typeof sample.x2 === 'number') return 'F64x3';
+  if (sample && typeof sample.hi === 'number') return 'F64x2';
+  return 'F64';
 }
 
 function decimalOps(work) {
@@ -243,13 +271,12 @@ function computeStep(digitCount) {
   if (libraryName === 'Jampary') {
     const guard = guardForJampary(digitCount);
     const work = digitCount + guard;
-    const mode = grades.jamparyModeFor(work);
-    const ops = jamparyTierOps(mode === 'f64' ? 'f64x2' : mode, work);
-    const value = chudnovsky(ops, work);
+    const spec = work <= 15 ? 16 : work;
+    const value = jamparyChudnovsky(work, spec);
     return {
-      text: ops.toString(value, digitCount),
+      text: formatPi(value.toString(digitCount + FIXED_GUARD_DIGITS), digitCount),
       work,
-      backend: TIER_LABEL[mode === 'f64' ? 'f64x2' : mode]
+      backend: jamparyBackendName(value)
     };
   }
 

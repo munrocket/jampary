@@ -31,5 +31,13 @@ export default [
       { file: pkg.module, name: 'Jampary', format: 'esm', exports: 'named' },
     ],
     plugins: [ tsPlugin() ]
+  },
+  {
+    input: 'src/math.ts',
+    output: [
+      { file: 'dist/math.js', name: 'JamparyMath', format: 'iife', exports: 'named' },
+      { file: 'dist/math.esm.js', name: 'JamparyMath', format: 'esm', exports: 'named' },
+    ],
+    plugins: [ tsPlugin() ]
   }
 ];

@@ -120,8 +120,6 @@ function applyMandelbrotPrecision(digits) {
   FixedPoint.setPrecision(DECIMAL_PLACES);
   FixedPoint.setRounding('trunc');
   naviarySetPrecision(PRECISION_BITS);
-  Jampary.setMode('auto');
-  Jampary.setPrecision(DECIMAL_PLACES);
 }
 
 function renderDigitsButtons(active) {
@@ -256,38 +254,63 @@ window.onload = async function() {
 */
 
 function withJampary(maxIter, target, buffer, pixel) {
-  let J = Jampary;
+  const Real = Jampary.Real;
+  const spec = DECIMAL_PLACES;
+  const x = Real(spec), y = Real(spec);
+  const cx = Real(spec), cy = Real(spec);
+  const tx = Real.from(String(target.x), spec);
+  const ty = Real.from(String(target.y), spec);
+  const tdx = Real.from(String(target.dx), spec);
+  const tdy = Real.from(String(target.dy), spec);
+  const tmp = Real(spec);
+  cx.copy(tx).sub(tdx);
+  tmp.copy(tdx).mulNumber(2 * pixel.i).divNumber(buffer.width);
+  cx.add(tmp);
+  cy.copy(ty).add(tdy);
+  tmp.copy(tdy).mulNumber(2 * pixel.j).divNumber(buffer.height);
+  cy.sub(tmp);
   let iter = 0;
-  let x = J.float(0), y = J.float(0);
-  let cx = J.add(J.sub(target.x, target.dx), J.div(J.mul(target.dx, 2 * pixel.i), buffer.width));
-  let cy = J.sub(J.add(target.y, target.dy), J.div(J.mul(target.dy, 2 * pixel.j), buffer.height));
+  x.from('0');
+  y.from('0');
   while (iter < maxIter) {
-    const fx = J.toNumber(x), fy = J.toNumber(y);
+    const fx = x.toNumber(), fy = y.toNumber();
     if (fx * fx + fy * fy >= 4) break;
     iter++;
-    J.csqrAdd(x, y, cx, cy);
+    Jampary.csqrAdd(x, y, cx, cy);
   }
   colorizer(maxIter, iter, buffer, pixel);
 }
 withJampary.render = function(maxIter, target, buffer) {
-  const J = Jampary;
+  const Real = Jampary.Real;
+  const spec = DECIMAL_PLACES;
   const w = buffer.width, h = buffer.height;
-  const tx0 = J.sub(target.x, target.dx), ty0 = J.add(target.y, target.dy);
-  const x = J.float(0), y = J.float(0);
-  const zero = J.float(0);
+  const tx = Real.from(String(target.x), spec);
+  const ty = Real.from(String(target.y), spec);
+  const tdx = Real.from(String(target.dx), spec);
+  const tdy = Real.from(String(target.dy), spec);
+  const tx0 = Real(spec), ty0 = Real(spec);
+  tx0.copy(tx).sub(tdx);
+  ty0.copy(ty).add(tdy);
+  const x = Real(spec), y = Real(spec);
+  const cx = Real(spec), cy = Real(spec);
+  const tmp = Real(spec);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
-    const cy = J.sub(ty0, J.div(J.mul(target.dy, 2 * j), h));
+    cy.copy(ty0);
+    tmp.copy(tdy).mulNumber(2 * j).divNumber(h);
+    cy.sub(tmp);
     for (let i = 0; i < w; i++) {
-      const cx = J.add(tx0, J.div(J.mul(target.dx, 2 * i), w));
+      cx.copy(tx0);
+      tmp.copy(tdx).mulNumber(2 * i).divNumber(w);
+      cx.add(tmp);
       let iter = 0;
-      J.clone(zero, x);
-      J.clone(zero, y);
+      x.from('0');
+      y.from('0');
       while (iter < maxIter) {
-        const fx = J.toNumber(x), fy = J.toNumber(y);
+        const fx = x.toNumber(), fy = y.toNumber();
         if (fx * fx + fy * fy >= 4) break;
         iter++;
-        J.csqrAdd(x, y, cx, cy);
+        Jampary.csqrAdd(x, y, cx, cy);
       }
       colorizer(maxIter, iter, buffer, pixel);
     }

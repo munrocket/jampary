@@ -8,6 +8,18 @@
   "module": "dist/jampary.esm.js",
   "types": "dist/jampary.d.ts",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/jampary.d.ts",
+      "import": "./dist/jampary.esm.js",
+      "default": "./dist/jampary.esm.js"
+    },
+    "./math": {
+      "types": "./dist/math.d.ts",
+      "import": "./dist/math.esm.js",
+      "default": "./dist/math.esm.js"
+    }
+  },
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -cw",

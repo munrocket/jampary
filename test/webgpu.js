@@ -305,15 +305,18 @@ function vecLit(type, limbs) {
 }
 
 function splitF32(str, n) {
-  const J = window.Jampary;
-  J.setMode('fixed');
-  J.setPrecision(220);
-  let rest = J.from(str);
+  const Real = window.Jampary.Real;
+  const spec = 220;
+  let rest = Real.from(str, spec);
   const limbs = [];
+  const hiR = Real(spec);
+  const next = Real(spec);
   for (let i = 0; i < n; i++) {
-    const hi = Math.fround(J.toNumber(rest));
+    const hi = Math.fround(rest.toNumber());
     limbs.push(hi);
-    rest = J.clone(rest).sub(J.from(hi));
+    hiR.from(hi);
+    next.copy(rest).sub(hiR);
+    rest = next.clone();
   }
   return limbs;
 }
@@ -723,42 +726,50 @@ async function renderGpu(name, snippet, width, height) {
 
 function cpuMandelbrot(name, width, height, maxIter, scale) {
   const J = window.Jampary;
+  const Real = J.Real;
   const tier = tierOf(name);
+  let spec;
   let cx0;
   let cy0;
   let scaleJ;
   if (tier.kind === 'fixed') {
-    const prec = Math.max(tier.digits, Math.ceil(tier.limbs * 32 * Math.LN2 * Math.LOG10E) + 4);
-    J.setMode('fixed');
-    J.setPrecision(prec);
-    cx0 = J.from(limbsToDecimal(takeLimbs(POI_PACK.x, tier.limbs)));
-    cy0 = J.from(limbsToDecimal(takeLimbs(POI_PACK.y, tier.limbs)));
-    scaleJ = J.from(limbsToDecimal(takeLimbs(fixedViewScale(tier).pack, tier.limbs)));
+    spec = Math.max(tier.digits, Math.ceil(tier.limbs * 32 * Math.LN2 * Math.LOG10E) + 4);
+    cx0 = Real.from(limbsToDecimal(takeLimbs(POI_PACK.x, tier.limbs)), spec);
+    cy0 = Real.from(limbsToDecimal(takeLimbs(POI_PACK.y, tier.limbs)), spec);
+    scaleJ = Real.from(limbsToDecimal(takeLimbs(fixedViewScale(tier).pack, tier.limbs)), spec);
   } else {
-    J.setMode('fixed');
-    J.setPrecision(220);
-    const px = J.from(POI.x);
-    const py = J.from(POI.y);
-    const sc = J.from(String(scale));
-    J.setMode(tier.cpuMode);
-    J.setPrecision(tier.cpuDigits);
-    cx0 = J.from(px.toString(tier.cpuDigits + 8));
-    cy0 = J.from(py.toString(tier.cpuDigits + 8));
-    scaleJ = J.from(sc.toString(tier.cpuDigits + 8));
+    const px = Real.from(POI.x, 220);
+    const py = Real.from(POI.y, 220);
+    const sc = Real.from(String(scale), 220);
+    spec = tier.cpuMode;
+    cx0 = Real.from(px.toString(tier.cpuDigits + 8), spec);
+    cy0 = Real.from(py.toString(tier.cpuDigits + 8), spec);
+    scaleJ = Real.from(sc.toString(tier.cpuDigits + 8), spec);
   }
   const iters = new Uint32Array(width * height);
+  const cy = Real(spec);
+  const cx = Real(spec);
+  const zx = Real(spec);
+  const zy = Real(spec);
+  const tmp = Real(spec);
+  const vv = Real(spec);
+  const uu = Real(spec);
   for (let j = 0; j < height; j++) {
     const v = 1 - (2 * (j + 0.5)) / height;
-    const cy = J.add(cy0, J.mul(scaleJ, v));
+    vv.from(v);
+    tmp.copy(scaleJ).mul(vv);
+    cy.copy(cy0).add(tmp);
     for (let i = 0; i < width; i++) {
       const u = (2 * (i + 0.5)) / width - 1;
-      const cx = J.add(cx0, J.mul(scaleJ, u));
-      const zx = J.float(0);
-      const zy = J.float(0);
+      uu.from(u);
+      tmp.copy(scaleJ).mul(uu);
+      cx.copy(cx0).add(tmp);
+      zx.from('0');
+      zy.from('0');
       let iter = 0;
       while (iter < maxIter) {
-        const fx = J.toNumber(zx);
-        const fy = J.toNumber(zy);
+        const fx = zx.toNumber();
+        const fy = zy.toNumber();
         if (fx * fx + fy * fy > 4) break;
         J.csqrAdd(zx, zy, cx, cy);
         iter++;

@@ -6,27 +6,33 @@
 npm install jampary
 ```
 
-The package ships ESM (`dist/jampary.esm.js`), a browser IIFE (`dist/jampary.js`), and TypeScript declarations (`dist/jampary.d.ts`).
+The package ships ESM (`dist/jampary.esm.js`), a browser IIFE (`dist/jampary.js`), TypeScript declarations (`dist/jampary.d.ts`), and an optional math module (`dist/math.esm.js`).
 
 ## First program
 
 ```js
-import { setMode, setPrecision, from, clone, add, exp, log } from 'jampary';
+import { Real, add, clone } from 'jampary';
 
-setMode('auto');
-setPrecision(40);
+const a = Real.from('1.4142135623730950488016887242096980785696', 40);
+const b = Real.from('1.7320508075688772935274463415058723669428', 40);
 
-const a = from('1.4142135623730950488016887242096980785696');
-const b = from('1.7320508075688772935274463415058723669428');
-
-// Instance methods mutate. Clone first if you still need `a`.
-const sum = clone(a).add(b);
+const sum = add(a, b);          // allocates; a and b stay unchanged
 console.log(sum.toString(40));
 
-// Free functions allocate a new value and round to the current digit budget.
-console.log(add(a, b).toString(40));
-console.log(exp(1).toString(40));
-console.log(log(2).toString(40));
+a.add(b);                       // mutates a
+console.log(clone(a).toString(40));
+```
+
+Optional transcendentals live in `jampary/math`:
+
+```js
+import { Real } from 'jampary';
+import { sin, exp, log } from 'jampary/math';
+
+const x = Real.from('0.5', 40);
+console.log(sin(x).toString(40));
+console.log(exp(x).toString(40));
+console.log(log(Real.from('2', 40)).toString(40));
 ```
 
 ## Browser
@@ -34,13 +40,14 @@ console.log(log(2).toString(40));
 ```html
 <script src="https://unpkg.com/jampary/dist/jampary.js"></script>
 <script>
-  Jampary.setMode('fixed');
-  Jampary.setPrecision(50);
-  const x = Jampary.from('3.14159265358979323846264338327950288419716939937510');
-  const y = Jampary.clone(x).mul(Jampary.from('2'));
+  const Real = Jampary.Real;
+  const x = Real.from('3.14159265358979323846264338327950288419716939937510', 50);
+  const y = Real.clone(x).mul(Real.from('2', 50));
   console.log(y.toString(50));
 </script>
 ```
+
+Load `dist/math.js` as `JamparyMath` when you need `sin` / `cos` / `exp` / `log` / `pow`.
 
 ## Develop
 

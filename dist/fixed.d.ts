@@ -19,6 +19,7 @@ export interface QuadLike {
     x2: float;
     x3: float;
 }
+export declare function shiftBig(n: int): bigint;
 export declare function pow10(n: int): bigint;
 export declare function bitLength(mag: bigint): int;
 export declare function shiftRightRoundHalfEven(k: bigint, shift: int): bigint;
@@ -32,6 +33,8 @@ export declare class Fixed {
     constructor(bn?: bigint, bits?: int, sig?: int);
     set(bn: bigint, bits?: int, sig?: int): Fixed;
     copy(X: Fixed): Fixed;
+    clone(): Fixed;
+    from(v: any): this;
     rescale(targetBits: int): Fixed;
     static get LOG2_10(): float;
     static get LOG10_2(): float;
@@ -85,11 +88,6 @@ export declare class Fixed {
     static sqr(X: Fixed, out: Fixed): void;
     static inv(X: Fixed, out: Fixed): void;
     static sqrt(X: Fixed, out: Fixed): void;
-    static exp(X: Fixed, out: Fixed): void;
-    static log(X: Fixed, out: Fixed): void;
-    static sin(X: Fixed, out: Fixed): void;
-    static cos(X: Fixed, out: Fixed): void;
-    static pow(X: Fixed, Y: Fixed, out: Fixed): void;
     static csqrAdd(zx: Fixed, zy: Fixed, cx: Fixed, cy: Fixed): void;
     static roundToDigits(X: Fixed, digits?: int): Fixed;
     static trimToDigits(X: Fixed, digits: int): Fixed;
@@ -121,11 +119,6 @@ export declare class Fixed {
     inv(): this;
     sqr(): this;
     sqrt(): this;
-    exp(): this;
-    log(): this;
-    sin(): this;
-    cos(): this;
-    pow(y: Fixed): this;
     cmp(y: Fixed): int;
     eq(y: Fixed): boolean;
     ne(y: Fixed): boolean;

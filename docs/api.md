@@ -1,86 +1,85 @@
 # API
 
-Import from `'jampary'`. Browser global: `Jampary`.
+Import from `'jampary'`. Browser global: `Jampary`. Optional math: `'jampary/math'` / `JamparyMath`.
 
-## Mode and precision
-
-| Function | Description |
-| --- | --- |
-| `setMode(mode)` | `'auto' \| 'f64' \| 'f64x2' \| 'f64x3' \| 'f64x4' \| 'fixed'` |
-| `getMode()` | Current mode |
-| `setPrecision(digits)` | Digit budget; in `'auto'` also switches backend |
-| `getPrecision()` | Current digit budget |
-| `backendTierFor(digits, mode?)` | Concrete tier name |
-| `backendFor(mode?)` | Active class: `F64`, `F64x2`, `F64x3`, `F64x4`, or `Fixed` |
-| `createFloat(mode?, digits?)` | Isolated handle with bound ops |
-| `rounding(digits)` | `{ digits, bits }` |
-
-## Conversion
+## Construction
 
 | Function | Description |
 | --- | --- |
-| `from(v)` | New value on the active backend |
-| `float(v)` | Convert; may alias if `v` is already the active type |
-| `clone(x, out?)` | Copy |
-| `toNumber(v)` | Native `number` approximation |
-| `trimToDigits(v, digits)` | Round to significant decimal digits |
+| `Real(spec)` | Allocate a zero of the chosen backend |
+| `Real.One(spec)` | Allocate a one of the chosen backend |
+| `Real.from(v, spec)` | Allocate and convert `v` |
+| `x.from(v)` | Parse or convert `v` into existing `x`; keeps `x`’s backend |
+| `Real.clone(x)` / `clone(x)` / `x.clone()` | New object, same backend as `x` |
+| `dst.copy(src)` | Write `src` into existing `dst`; same backend required |
+| `backendTierFor(digits)` | `'f64' \| 'f64x2' \| 'f64x3' \| 'f64x4' \| 'fixed'` |
+
+`spec` is a digit count or a backend name: `'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed'`.
+
+```js
+const x = Real.from('1.5', 40);
+const y = Real.from('2', 'f64x3');
+const out = Real(40);
+const one = Real.One(40);
+const f = Real('fixed');
+const a = Real(50);
+a.from('1.34');
+```
 
 Invalid strings throw. See [Precision](precision.md).
 
 ## Arithmetic
 
-Free functions allocate and round to the digit budget:
+Free functions allocate and leave inputs unchanged:
 
-- `add(a, b, r?)`, `sub`, `mul`, `div`
-- `exp(a, r?)`, `log(a, r?)`, `sin(a, r?)`, `cos(a, r?)`
-- `pow(a, b, r?)`
+- `add(a, b)`, `sub`, `mul`, `div`
+- `sqrt(a)`, `abs`, `neg`, `inv`, `sqr`
 - `cmp(a, b)` → `-1 | 0 | 1`
 
-Instance methods mutate and keep working precision. See [Mutation](mutation.md) and [Fastest code](performance.md).
+Instance methods mutate and return `this`. See [Mutation](mutation.md) and [Fastest code](performance.md).
+
+Dest-last kernels write `out`, allocate nothing, and return `out`:
+
+- `Real.add(a, b, out)`, `Real.sub`, `Real.mul`, `Real.div`
+- `Real.sqrt(a, out)`, `Real.abs`, `Real.neg`, `Real.inv`, `Real.sqr`
 
 ```js
-const x = from('2');
-x.sqrt();
-clone(x).exp();
-from('9').pow(from('0.5'));
+const sum = add(x, y);          // allocates
+x.add(y);                       // mutates x
+out.copy(x).add(y);             // hot loop
+Real.add(x, y, out);            // dest last
 ```
+
+`add(a, b)` takes existing `Real` values. Strings and numbers go through `Real.from(..., spec)` or `x.from(...)` first.
+
+Mixed backends throw. Convert with `Real.from(value, digits)` or `Real.from(value, 'f64x3')`.
 
 ## Hot-loop helpers
 
-- `addInPlace`, `subInPlace`, `mulInPlace`, `sqrInPlace`
-- `csqrAdd(zx, zy, cx, cy)` — Mandelbrot step
-- `frexp(v, out?)`, `deltaDivScale`, `negLog10Abs`
-- `ZERO`, `ONE`
+- `csqrAdd(zx, zy, cx, cy)` — Mandelbrot step; mutates `zx` and `zy`
 
-## Backend classes
-
-`F64`, `F64x2`, `F64x3`, `F64x4`, and `Fixed` share this shape:
-
-**Returning static methods:** `clone`, `from`, `fromNumber`, `fromString`, `cmp`, `isZero`, `sign`, `roundToDigits`, `trimToDigits`, `deltaDivScale`
-
-**Kernel static methods** (`out` required): `add`, `sub`, `mul`, `div`, `abs`, `neg`, `inv`, `sqr`, `sqrt`, `max`, `min`, `exp`, `log`, `sin`, `cos`, `pow`, `addNumber`, `subNumber`, `mulNumber`, `divNumber`, `csqrAdd`
-
-**Instance methods** (mutate `this`): the same arithmetic names, plus `addFrom` / `*Number`, comparisons (`eq`, `lt`, …), `sign` (query, returns `-1 | 0 | 1`), `toNumber`, `toString`, `toScientific`, `toExponential`
-
-Expansion backends also expose `Pi`, `E`, and `Log2`.
-
-`Fixed.fromString(str, bits?)` can take an explicit fractional bit width.
-
-## `createFloat` handle
+## Optional math
 
 ```js
-const F = createFloat('f64x4', 50);
-const x = F.float('1.25');
-console.log(F.exp(x).toString(40));
-console.log(F.pow('2', '10').toString(20));
+import { Real } from 'jampary';
+import { sin, cos, log, exp, pow } from 'jampary/math';
+
+const x = Real.from('0.5', 40);
+const out = Real(40);
+
+const y = sin(x);     // allocates
+sin(x, out);          // dest last
 ```
 
-The handle includes `add`/`sub`/`mul`/`div`, `exp`/`log`/`sin`/`cos`/`pow`, in-place ops, `clone`, `cmp`, and conversion helpers. It does not change the process-wide mode.
+- `sin(a)` / `cos(a)` / `log(a)` / `exp(a)` / `pow(a, b)` allocate
+- `sin(a, out)` and friends write `out`
+- same-backend checks; mixed types throw
+
+Core `jampary` does not export `sin` / `cos` / `log` / `exp` / `pow`.
 
 ## Types
 
-- `FloatMode`, `BackendTier`, `FloatValue`, `FloatInput`
-- `Rounding`, `RoundingArg`, `FloatHandle`, `FrexpParts`
+- `RealSpec`, `BackendTier`, `RealValue`, `RealInput`
 
 ## WebGPU `Real`
 
@@ -114,4 +113,4 @@ zx = add22(sub22(xx, yy), cx);
 zy = add22(add22(xy, xy), cy);
 ```
 
-How to prepend a prelude and call these functions is in [WGSL](wgsl.md). `fromF32` cannot carry a magnitude below the `f32` range, so an expansion snippet widens a deep-zoom scale such as `3.333e-157` before upload. A fixed snippet stores that POI as `u32` limbs (`sign`, `exp`, little-endian `d[]`) and copies the limbs the current digit count uses. One `f32` significand is 24 bits, so `k` limbs support `floor(k × 24 × log10(2))` decimal digits. The [WGSL accuracy test](../test/webgpu.html) compares `f32`, `f32x2`, `f32x3`, `f32x4`, and `fixed` on one canvas. The snippet pane is the shader fragment you can edit and apply.
+How to prepend a prelude and call these functions is in [WGSL](webgpu.md). `fromF32` cannot carry a magnitude below the `f32` range, so an expansion snippet widens a deep-zoom scale such as `3.333e-157` before upload. A fixed snippet stores that POI as `u32` limbs (`sign`, `exp`, little-endian `d[]`) and copies the limbs the current digit count uses. One `f32` significand is 24 bits, so `k` limbs support `floor(k × 24 × log10(2))` decimal digits. The [WGSL accuracy test](../test/webgpu.html) compares `f32`, `f32x2`, `f32x3`, `f32x4`, and `fixed` on one canvas. The snippet pane is the shader fragment you can edit and apply.

@@ -25,8 +25,8 @@
 
 import { divRoundHalfEven, formatFixed, pow10 } from './fixed';
 import {
-  parseSpecialFloat, isDecimalString, invalidNumber,
-} from './transcendental';
+  parseSpecialFloat, isDecimalString, invalidNumber, mixedBackends, isF64Value,
+} from './parse';
 
 type float = number;
 type int = number;
@@ -407,8 +407,22 @@ export class F64 {
   }
 
   copy(X: F64): this {
+    if (!isF64Value(X)) mixedBackends('copy');
     this.x = X.x;
     return this;
+  }
+
+  clone(): F64 {
+    return new F64(this.x);
+  }
+
+  from(v: any): this {
+    if (typeof v === 'number') {
+      this.x = v;
+      return this;
+    }
+    if (v instanceof F64) return this.copy(v);
+    return this.copy(F64.from(v));
   }
 
   static clone(X: F64): F64 {
@@ -517,11 +531,6 @@ export class F64 {
   static inv(X: F64, out: F64): void { out.x = 1.0 / X.x; }
   static sqr(X: F64, out: F64): void { out.x = X.x * X.x; }
   static sqrt(X: F64, out: F64): void { out.x = Math.sqrt(X.x); }
-  static exp(X: F64, out: F64): void { out.x = Math.exp(X.x); }
-  static log(X: F64, out: F64): void { out.x = Math.log(X.x); }
-  static sin(X: F64, out: F64): void { out.x = Math.sin(X.x); }
-  static cos(X: F64, out: F64): void { out.x = Math.cos(X.x); }
-  static pow(X: F64, Y: F64, out: F64): void { out.x = Math.pow(X.x, Y.x); }
 
   static csqrAdd(zx: F64, zy: F64, cx: F64, cy: F64): void {
     const x = zx.x, y = zy.x;
@@ -536,10 +545,26 @@ export class F64 {
   static get Log2(): F64 { return _S_LOG2; }
 
   isZero(): boolean { return this.x === 0.0; }
-  add(y: F64): this { this.x += y.x; return this; }
-  sub(y: F64): this { this.x -= y.x; return this; }
-  mul(y: F64): this { this.x *= y.x; return this; }
-  div(y: F64): this { this.x /= y.x; return this; }
+  add(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('add');
+    this.x += y.x;
+    return this;
+  }
+  sub(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('sub');
+    this.x -= y.x;
+    return this;
+  }
+  mul(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('mul');
+    this.x *= y.x;
+    return this;
+  }
+  div(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('div');
+    this.x /= y.x;
+    return this;
+  }
   addFrom(v: any): this { this.x += F64.from(v).x; return this; }
   subFrom(v: any): this { this.x -= F64.from(v).x; return this; }
   mulFrom(v: any): this { this.x *= F64.from(v).x; return this; }
@@ -550,18 +575,24 @@ export class F64 {
   divNumber(f: float): this { this.x /= f; return this; }
   abs(): this { this.x = Math.abs(this.x); return this; }
   sign(): int { return F64.sign(this); }
-  max(y: F64): this { F64.max(this, y, this); return this; }
-  min(y: F64): this { F64.min(this, y, this); return this; }
+  max(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('max');
+    F64.max(this, y, this);
+    return this;
+  }
+  min(y: F64): this {
+    if (!isF64Value(y)) mixedBackends('min');
+    F64.min(this, y, this);
+    return this;
+  }
   neg(): this { this.x = -this.x; return this; }
   inv(): this { this.x = 1.0 / this.x; return this; }
   sqr(): this { this.x *= this.x; return this; }
   sqrt(): this { this.x = Math.sqrt(this.x); return this; }
-  exp(): this { this.x = Math.exp(this.x); return this; }
-  log(): this { this.x = Math.log(this.x); return this; }
-  sin(): this { this.x = Math.sin(this.x); return this; }
-  cos(): this { this.x = Math.cos(this.x); return this; }
-  pow(y: F64): this { this.x = Math.pow(this.x, y.x); return this; }
-  cmp(y: F64): int { return F64.cmp(this, y); }
+  cmp(y: F64): int {
+    if (!isF64Value(y)) mixedBackends('cmp');
+    return F64.cmp(this, y);
+  }
   eq(y: F64): boolean { return this.x === y.x; }
   ne(y: F64): boolean { return this.x !== y.x; }
   gt(y: F64): boolean { return this.x > y.x; }
