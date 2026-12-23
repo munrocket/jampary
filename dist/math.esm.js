@@ -48,17 +48,26 @@ function drop64Big(bits) {
     }
     return s;
 }
-const _pow10Cache = new Map([
-    [0, 1n],
-    [1, 10n],
-    [2, 100n],
-    [4, 10000n],
-    [8, 100000000n],
-    [16, 10000000000000000n],
-]);
+const _pow10Arr = new Array(1024);
+_pow10Arr[0] = 1n;
+_pow10Arr[1] = 10n;
+_pow10Arr[2] = 100n;
+_pow10Arr[4] = 10000n;
+_pow10Arr[8] = 100000000n;
+_pow10Arr[16] = 10000000000000000n;
+const _pow10Cache = new Map();
 function pow10(n) {
     if (n <= 0)
         return 1n;
+    if (n < 1024) {
+        let v = _pow10Arr[n];
+        if (v !== undefined)
+            return v;
+        const half = pow10(n >>> 1);
+        v = (n & 1) ? half * half * 10n : half * half;
+        _pow10Arr[n] = v;
+        return v;
+    }
     let v = _pow10Cache.get(n);
     if (v !== undefined)
         return v;
@@ -120,6 +129,7 @@ function ldexp(m, exp) {
 }
 const _halfBitArr = new Array(4096);
 const _stickyMaskArr = new Array(4096);
+const _fracMaskArr = new Array(4096);
 function halfBitBig(shift) {
     if (shift > 0 && shift < 4096) {
         let s = _halfBitArr[shift];
@@ -141,6 +151,14 @@ function stickyMaskBig(shift) {
         return s;
     }
     return halfBitBig(shift) - 1n;
+}
+function fracMaskBig(bits) {
+    let s = _fracMaskArr[bits];
+    if (s === undefined) {
+        s = (1n << shiftBig(bits)) - 1n;
+        _fracMaskArr[bits] = s;
+    }
+    return s;
 }
 function shiftRightRoundHalfEven(k, shift) {
     if (shift <= 0)
@@ -215,6 +233,42 @@ function binToNumber(bn, bits, drop64) {
     const v = ldexp(mant, shift - bits);
     return neg ? -v : v;
 }
+const _TEN15_N = 1000000000000000n;
+const _PAD15 = '000000000000000';
+function padWidth(x, w) {
+    const s = '' + x;
+    return s.length < w ? _PAD15.slice(15 - (w - s.length)) + s : s;
+}
+function decExact(v, d) {
+    if (d <= 15)
+        return padWidth(Number(v), d);
+    if (d <= 30) {
+        const hi = v / _TEN15_N;
+        const lo = v - hi * _TEN15_N;
+        return padWidth(Number(hi), d - 15) + padWidth(Number(lo), 15);
+    }
+    const half = d >>> 1;
+    const p = pow10(half);
+    const hi = v / p;
+    const lo = v - hi * p;
+    return decExact(hi, d - half) + decExact(lo, half);
+}
+function bigIntToDecimal(v, d) {
+    if (d <= 15)
+        return '' + Number(v);
+    if (d <= 30) {
+        const hi = v / _TEN15_N;
+        const lo = v - hi * _TEN15_N;
+        return hi === 0n ? ('' + Number(lo)) : ('' + Number(hi) + padWidth(Number(lo), 15));
+    }
+    const half = d >>> 1;
+    const p = pow10(half);
+    const hi = v / p;
+    const lo = v - hi * p;
+    if (hi === 0n)
+        return bigIntToDecimal(lo, half);
+    return bigIntToDecimal(hi, d - half) + decExact(lo, half);
+}
 function computeScaledDigits(mag, bits, d, e10) {
     const p = d - 1 - e10;
     if (p >= 0)
@@ -222,11 +276,18 @@ function computeScaledDigits(mag, bits, d, e10) {
     return divRoundHalfEven(mag, pow10(-p) << shiftBig(bits));
 }
 function finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros) {
-    let rawDigits = scaled.toString();
-    if (keepTrailingZeros && rawDigits.length < d)
-        rawDigits += '0'.repeat(d - rawDigits.length);
-    else if (!keepTrailingZeros)
-        rawDigits = rawDigits.replace(/0+$/, '') || '0';
+    let rawDigits = bigIntToDecimal(scaled, d);
+    if (keepTrailingZeros) {
+        if (rawDigits.length < d)
+            rawDigits += '0'.repeat(d - rawDigits.length);
+    }
+    else {
+        let end = rawDigits.length;
+        while (end > 1 && rawDigits.charCodeAt(end - 1) === 48)
+            end--;
+        if (end < rawDigits.length)
+            rawDigits = rawDigits.slice(0, end);
+    }
     const sign = neg ? '-' : '';
     if (forceScientific || exp10 < -300 || exp10 >= 300) {
         const mant = rawDigits.length > 1 ? `${rawDigits[0]}.${rawDigits.slice(1)}` : rawDigits;
@@ -239,12 +300,109 @@ function finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros)
         return `${sign}${rawDigits}${'0'.repeat(dotPos - rawDigits.length)}`;
     return `${sign}${rawDigits.slice(0, dotPos)}.${rawDigits.slice(dotPos)}`;
 }
+const _POW10_NUM = [
+    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000,
+    1000000000, 10000000000, 100000000000, 1000000000000,
+    10000000000000, 100000000000000, 1000000000000000,
+];
+const _fmtChunks = new Array(16);
+function tryFormatFixedFast(neg, mag, bits, d, keepTrailingZeros) {
+    const sh = shiftBig(bits);
+    const mask = fracMaskBig(bits);
+    const half = halfBitBig(bits);
+    const intBig = mag >> sh;
+    let prefix;
+    let frac;
+    let moreDigits;
+    let hasDotPrefix;
+    if (intBig > 0n) {
+        if (intBig >= _TEN15_N)
+            return null;
+        const ipStr = '' + Number(intBig);
+        const ipLen = ipStr.length;
+        if (d <= ipLen)
+            return null;
+        prefix = (neg ? '-' : '') + ipStr;
+        frac = mag & mask;
+        moreDigits = d - ipLen;
+        hasDotPrefix = false;
+    }
+    else {
+        frac = mag * _TEN15_N;
+        const q0 = Number(frac >> sh);
+        if (q0 === 0)
+            return null;
+        frac &= mask;
+        const q0Str = '' + q0;
+        const have = q0Str.length;
+        if (d <= have)
+            return null;
+        const leadZeros = 15 - have;
+        prefix = (neg ? '-0.' : '0.') + (leadZeros > 0 ? _PAD15.slice(15 - leadZeros) : '') + q0Str;
+        moreDigits = d - have;
+        hasDotPrefix = true;
+    }
+    const nChunks = Math.floor(moreDigits / 15);
+    const rem = moreDigits - nChunks * 15;
+    for (let i = 0; i < nChunks; i++) {
+        frac *= _TEN15_N;
+        _fmtChunks[i] = Number(frac >> sh);
+        frac &= mask;
+    }
+    let last = 0;
+    if (rem > 0) {
+        frac *= pow10(rem);
+        last = Number(frac >> sh);
+        frac &= mask;
+        if (frac > half || (frac === half && (last & 1) === 1)) {
+            last += 1;
+            if (last >= _POW10_NUM[rem])
+                return null;
+        }
+    }
+    else {
+        last = _fmtChunks[nChunks - 1];
+        if (frac > half || (frac === half && (last & 1) === 1)) {
+            last += 1;
+            if (last >= 1000000000000000)
+                return null;
+            _fmtChunks[nChunks - 1] = last;
+        }
+    }
+    let fracStr = '';
+    for (let i = 0; i < nChunks; i++) {
+        fracStr += padWidth(_fmtChunks[i], 15);
+    }
+    if (rem > 0)
+        fracStr += padWidth(last, rem);
+    if (keepTrailingZeros) {
+        return hasDotPrefix ? prefix + fracStr : prefix + '.' + fracStr;
+    }
+    let end = fracStr.length;
+    while (end > 0 && fracStr.charCodeAt(end - 1) === 48)
+        end--;
+    if (end === 0) {
+        if (!hasDotPrefix)
+            return prefix;
+        let pe = prefix.length;
+        while (pe > 1 && prefix.charCodeAt(pe - 1) === 48)
+            pe--;
+        return pe < prefix.length ? prefix.slice(0, pe) : prefix;
+    }
+    const trimmed = end < fracStr.length ? fracStr.slice(0, end) : fracStr;
+    return hasDotPrefix ? prefix + trimmed : prefix + '.' + trimmed;
+}
 function formatFixed(bn, bits, sig, forceScientific, keepTrailingZeros = false) {
     if (bn === 0n)
         return '0';
     const neg = bn < 0n;
     const mag = neg ? -bn : bn;
     const d = Math.max(1, sig | 0);
+    if (!forceScientific && d <= 220 && bits > 0 && bits < 4096) {
+        const fast = tryFormatFixedFast(neg, mag, bits, d, keepTrailingZeros);
+        if (fast !== null)
+            return fast;
+    }
     const hiBound = pow10(d);
     const loBound = pow10(d - 1);
     const approx = binToNumber(bn, bits);
@@ -803,10 +961,18 @@ class F64 {
     static inv(X, out) { out.x = 1.0 / X.x; }
     static sqr(X, out) { out.x = X.x * X.x; }
     static sqrt(X, out) { out.x = Math.sqrt(X.x); }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x = zx.x, y = zy.x;
-        zx.x = x * x - y * y + cx.x;
-        zy.x = 2.0 * x * y + cy.x;
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        let u = x.x, v = y.x, uu = xx.x, vv = yy.x, uv = xy.x;
+        u = uu - vv + cx.x;
+        v = uv + uv + cy.x;
+        uu = u * u;
+        vv = v * v;
+        uv = u * v;
+        x.x = u;
+        y.x = v;
+        xx.x = uu;
+        yy.x = vv;
+        xy.x = uv;
     }
     static get Zero() { return _S_ZERO; }
     static get One() { return _S_ONE; }
@@ -1422,40 +1588,47 @@ class F64x2 {
         out.hi = rh;
         out.lo = e - (rh - s);
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const xh = zx.hi, xl = zx.lo, yh = zy.hi, yl = zy.lo;
-        let t = SPLITTER * xh;
-        const axh = t + (xh - t), axl = xh - axh;
-        t = SPLITTER * yh;
-        const ayh = t + (yh - t), ayl = yh - ayh;
-        const x2h = xh * xh;
-        const xhl = axl * axh;
-        const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * xh * xl;
-        const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
-        const y2h = yh * yh;
-        const yhl = ayl * ayh;
-        const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * yh * yl;
-        const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
-        const xyh0 = xh * yh;
-        const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (xh * yl + xl * yh);
-        const xyth = xyh0 + xyl0;
-        const xyh = xyth * 2.0, xyl = (xyl0 - (xyth - xyh0)) * 2.0;
-        let sh = xxh - yyh, sb = sh - xxh;
-        let sl = ((-yyh - sb) + (xxh - (sh - sb))) + (xxl - yyl);
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        const oxxh = xx.hi, oxxl = xx.lo, oyyh = yy.hi, oyyl = yy.lo;
+        let sh = oxxh - oyyh, sb = sh - oxxh;
+        let sl = ((-oyyh - sb) + (oxxh - (sh - sb))) + (oxxl - oyyl);
         let nxh = sh + sl, nxl = sl - (nxh - sh);
         sh = nxh + cx.hi;
         sb = sh - nxh;
         sl = ((cx.hi - sb) + (nxh - (sh - sb))) + (nxl + cx.lo);
         nxh = sh + sl;
         nxl = sl - (nxh - sh);
-        sh = xyh + cy.hi;
-        sb = sh - xyh;
-        sl = ((cy.hi - sb) + (xyh - (sh - sb))) + (xyl + cy.lo);
+        const xyh2 = 2.0 * xy.hi, xyl2 = 2.0 * xy.lo;
+        sh = xyh2 + cy.hi;
+        sb = sh - xyh2;
+        sl = ((cy.hi - sb) + (xyh2 - (sh - sb))) + (xyl2 + cy.lo);
         const nyh = sh + sl, nyl = sl - (nyh - sh);
-        zx.hi = nxh;
-        zx.lo = nxl;
-        zy.hi = nyh;
-        zy.lo = nyl;
+        let t = SPLITTER * nxh;
+        const axh = t + (nxh - t), axl = nxh - axh;
+        t = SPLITTER * nyh;
+        const ayh = t + (nyh - t), ayl = nyh - ayh;
+        const x2h = nxh * nxh;
+        const xhl = axl * axh;
+        const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * nxh * nxl;
+        const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
+        const y2h = nyh * nyh;
+        const yhl = ayl * ayh;
+        const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * nyh * nyl;
+        const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
+        const xyh0 = nxh * nyh;
+        const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (nxh * nyl + nxl * nyh);
+        const xyth = xyh0 + xyl0;
+        const xyh = xyth, xyl = xyl0 - (xyth - xyh0);
+        x.hi = nxh;
+        x.lo = nxl;
+        y.hi = nyh;
+        y.lo = nyl;
+        xx.hi = xxh;
+        xx.lo = xxl;
+        yy.hi = yyh;
+        yy.lo = yyl;
+        xy.hi = xyh;
+        xy.lo = xyl;
     }
     static isZero(X) { return X.hi === 0.0 && X.lo === 0.0; }
     static cmp(X, Y) {
@@ -2151,67 +2324,17 @@ class F64x3 {
             out.x2 *= 0.5;
         }
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2;
-        const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2;
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
         let t, v, r, r2, s, b0, d1, d2, e1, e2, e3;
-        t = SPLITTER * x0;
-        const x0h = t + (x0 - t), x0l = x0 - x0h;
-        t = SPLITTER * x1;
-        const x1h = t + (x1 - t), x1l = x1 - x1h;
-        t = SPLITTER * y0;
-        const y0h = t + (y0 - t), y0l = y0 - y0h;
-        t = SPLITTER * y1;
-        const y1h = t + (y1 - t), y1l = y1 - y1h;
-        const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
-        const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
-        const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
-        const xs1 = xp1 + xq0;
-        v = xs1 - xp1;
-        const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
-        const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
-        s = xs1 + xs2;
-        e2 = xs2 - (s - xs1);
-        const xx0 = xp0 + s;
-        e1 = s - (xx0 - xp0);
-        const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
-        const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
-        const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
-        const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
-        const ys1 = yp1 + yq0;
-        v = ys1 - yp1;
-        const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
-        const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
-        s = ys1 + ys2;
-        e2 = ys2 - (s - ys1);
-        const yy0 = yp0 + s;
-        e1 = s - (yy0 - yp0);
-        const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
-        const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
-        const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
-        const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
-        r = mp1 + mp2;
-        v = r - mp1;
-        const mu1 = (mp2 - v) + (mp1 - (r - v));
-        const ms1 = r + mq0;
-        v = ms1 - r;
-        const mu2 = (mq0 - v) + (r - (ms1 - v));
-        const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
-        s = ms1 + ms2;
-        e2 = ms2 - (s - ms1);
-        const m0 = mp0 + s;
-        e1 = s - (m0 - mp0);
-        const m1 = e1 + e2, m2 = e2 - (m1 - e1);
-        const xy0 = 2.0 * m0, xy1 = 2.0 * m1, xy2 = 2.0 * m2;
-        let s0 = xx0 - yy0;
-        v = s0 - xx0;
-        let t0 = (-yy0 - v) + (xx0 - (s0 - v));
-        let s1 = xx1 - yy1;
-        v = s1 - xx1;
-        let t1 = (-yy1 - v) + (xx1 - (s1 - v));
-        let s2 = xx2 - yy2;
-        v = s2 - xx2;
-        let t2 = (-yy2 - v) + (xx2 - (s2 - v));
+        let s0 = xx.x0 - yy.x0;
+        v = s0 - xx.x0;
+        let t0 = (-yy.x0 - v) + (xx.x0 - (s0 - v));
+        let s1 = xx.x1 - yy.x1;
+        v = s1 - xx.x1;
+        let t1 = (-yy.x1 - v) + (xx.x1 - (s1 - v));
+        let s2 = xx.x2 - yy.x2;
+        v = s2 - xx.x2;
+        let t2 = (-yy.x2 - v) + (xx.x2 - (s2 - v));
         r = s1 + t0;
         v = r - s1;
         t0 = (t0 - v) + (s1 - (r - v));
@@ -2260,20 +2383,21 @@ class F64x3 {
         e2 = s - (t - s1);
         b0 = s0 + t;
         e1 = t - (b0 - s0);
-        zx.x0 = b0 + e1;
-        d1 = e1 - (zx.x0 - b0);
-        zx.x1 = d1 + e2;
-        d2 = e2 - (zx.x1 - d1);
-        zx.x2 = d2 + e3;
-        s0 = xy0 + cy.x0;
-        v = s0 - xy0;
-        t0 = (cy.x0 - v) + (xy0 - (s0 - v));
-        s1 = xy1 + cy.x1;
-        v = s1 - xy1;
-        t1 = (cy.x1 - v) + (xy1 - (s1 - v));
-        s2 = xy2 + cy.x2;
-        v = s2 - xy2;
-        t2 = (cy.x2 - v) + (xy2 - (s2 - v));
+        const x0 = b0 + e1;
+        d1 = e1 - (x0 - b0);
+        const x1 = d1 + e2;
+        d2 = e2 - (x1 - d1);
+        const x2 = d2 + e3;
+        const xy02 = 2.0 * xy.x0, xy12 = 2.0 * xy.x1, xy22 = 2.0 * xy.x2;
+        s0 = xy02 + cy.x0;
+        v = s0 - xy02;
+        t0 = (cy.x0 - v) + (xy02 - (s0 - v));
+        s1 = xy12 + cy.x1;
+        v = s1 - xy12;
+        t1 = (cy.x1 - v) + (xy12 - (s1 - v));
+        s2 = xy22 + cy.x2;
+        v = s2 - xy22;
+        t2 = (cy.x2 - v) + (xy22 - (s2 - v));
         r = s1 + t0;
         v = r - s1;
         t0 = (t0 - v) + (s1 - (r - v));
@@ -2291,11 +2415,73 @@ class F64x3 {
         e2 = s - (t - s1);
         b0 = s0 + t;
         e1 = t - (b0 - s0);
-        zy.x0 = b0 + e1;
-        d1 = e1 - (zy.x0 - b0);
-        zy.x1 = d1 + e2;
-        d2 = e2 - (zy.x1 - d1);
-        zy.x2 = d2 + e3;
+        const y0 = b0 + e1;
+        d1 = e1 - (y0 - b0);
+        const y1 = d1 + e2;
+        d2 = e2 - (y1 - d1);
+        const y2 = d2 + e3;
+        t = SPLITTER * x0;
+        const x0h = t + (x0 - t), x0l = x0 - x0h;
+        t = SPLITTER * x1;
+        const x1h = t + (x1 - t), x1l = x1 - x1h;
+        t = SPLITTER * y0;
+        const y0h = t + (y0 - t), y0l = y0 - y0h;
+        t = SPLITTER * y1;
+        const y1h = t + (y1 - t), y1l = y1 - y1h;
+        const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
+        const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
+        const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
+        const xs1 = xp1 + xq0;
+        v = xs1 - xp1;
+        const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
+        const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
+        s = xs1 + xs2;
+        e2 = xs2 - (s - xs1);
+        const xx0 = xp0 + s;
+        e1 = s - (xx0 - xp0);
+        const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
+        const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
+        const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
+        const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
+        const ys1 = yp1 + yq0;
+        v = ys1 - yp1;
+        const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
+        const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
+        s = ys1 + ys2;
+        e2 = ys2 - (s - ys1);
+        const yy0 = yp0 + s;
+        e1 = s - (yy0 - yp0);
+        const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
+        const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
+        const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
+        const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
+        r = mp1 + mp2;
+        v = r - mp1;
+        const mu1 = (mp2 - v) + (mp1 - (r - v));
+        const ms1 = r + mq0;
+        v = ms1 - r;
+        const mu2 = (mq0 - v) + (r - (ms1 - v));
+        const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
+        s = ms1 + ms2;
+        e2 = ms2 - (s - ms1);
+        const xy0 = mp0 + s;
+        e1 = s - (xy0 - mp0);
+        const xy1 = e1 + e2, xy2 = e2 - (xy1 - e1);
+        x.x0 = x0;
+        x.x1 = x1;
+        x.x2 = x2;
+        y.x0 = y0;
+        y.x1 = y1;
+        y.x2 = y2;
+        xx.x0 = xx0;
+        xx.x1 = xx1;
+        xx.x2 = xx2;
+        yy.x0 = yy0;
+        yy.x1 = yy1;
+        yy.x2 = yy2;
+        xy.x0 = xy0;
+        xy.x1 = xy1;
+        xy.x2 = xy2;
     }
     static cmp(X, Y) {
         if (X.x0 !== Y.x0)
@@ -3108,15 +3294,15 @@ class F64x4 {
             out.x3 *= 0.5;
         }
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2, x3 = zx.x3;
-        const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2, y3 = zy.x3;
-        qdSqr(x0, x1, x2, x3, _qt1);
-        qdSqr(y0, y1, y2, y3, _qt2);
-        mul44(x0, x1, x2, x3, y0, y1, y2, y3, _qt3);
-        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, -_qt2.x0, -_qt2.x1, -_qt2.x2, -_qt2.x3, _qt1);
-        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, zx);
-        add44(2.0 * _qt3.x0, 2.0 * _qt3.x1, 2.0 * _qt3.x2, 2.0 * _qt3.x3, cy.x0, cy.x1, cy.x2, cy.x3, zy);
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        add44(xx.x0, xx.x1, xx.x2, xx.x3, -yy.x0, -yy.x1, -yy.x2, -yy.x3, _qt1);
+        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, x);
+        add44(2.0 * xy.x0, 2.0 * xy.x1, 2.0 * xy.x2, 2.0 * xy.x3, cy.x0, cy.x1, cy.x2, cy.x3, y);
+        const x0 = x.x0, x1 = x.x1, x2 = x.x2, x3 = x.x3;
+        const y0 = y.x0, y1 = y.x1, y2 = y.x2, y3 = y.x3;
+        qdSqr(x0, x1, x2, x3, xx);
+        qdSqr(y0, y1, y2, y3, yy);
+        mul44(x0, x1, x2, x3, y0, y1, y2, y3, xy);
     }
     static cmp(X, Y) {
         if (X.x0 !== Y.x0)
@@ -3729,6 +3915,11 @@ const quadOps = {
     onNegativePow: () => { },
 };
 function assertSame(a, b, op) {
+    if (isFixed(a)) {
+        if (!isFixed(b) || a.bits !== b.bits)
+            mixedBackends$1(op);
+        return;
+    }
     if (backendKey(a) !== backendKey(b))
         mixedBackends$1(op);
 }
@@ -3813,9 +4004,13 @@ function fixedPow(X, Y, out) {
     }
     if (xBn < 0n)
         throw new RangeError('pow: negative base with non-integer exponent');
-    const work = bits + 64;
-    const lg = fixedLogBn(xBn << 64n, work);
-    const prod = ((yBn << 64n) * lg) >> shiftBig(work);
+    const yAbs = yBn < 0n ? -yBn : yBn;
+    const yExtra = Math.max(0, bitLength(yAbs) - bits);
+    const pad = Math.max(32, yExtra + 24);
+    const work = bits + pad;
+    const sp = shiftBig(pad);
+    const lg = fixedLogBn(xBn << sp, work);
+    const prod = ((yBn << sp) * lg) >> shiftBig(work);
     const res = fixedExpBn(prod, work);
     out.bn = shiftRightRoundHalfEven(res, work - outBits);
     out.bits = outBits;
@@ -4046,23 +4241,37 @@ function getExpTable(w) {
     const sg = shiftBig(g);
     const invFg = buildInvFact(wg, 16);
     const e16 = evalExpHornerRaw(oneG >> 16n, wg, invFg);
-    const buildNibble = (step) => {
-        const raw = new Array(16);
-        const out = new Array(16);
+    const buildTable = (step, count) => {
+        const raw = new Array(count);
+        const out = new Array(count);
         raw[0] = oneG;
         out[0] = oneW;
         raw[1] = step;
         out[1] = (step + half) >> sg;
-        for (let j = 2; j < 16; j++) {
+        for (let j = 2; j < count; j++) {
             raw[j] = (raw[j - 1] * step) >> swg;
             out[j] = (raw[j] + half) >> sg;
         }
-        return { out, next: (raw[15] * step) >> swg };
+        return { out, next: (raw[count - 1] * step) >> swg };
     };
-    const b3 = buildNibble(e16);
-    const b2 = buildNibble(b3.next);
-    const b1 = buildNibble(b2.next);
-    const b0 = buildNibble(b1.next);
+    const twoLevel = w <= 512;
+    let t0, t1, t2 = null, t3 = null;
+    if (twoLevel) {
+        const b1 = buildTable(e16, 256);
+        const b0 = buildTable(b1.next, 179);
+        t0 = b0.out;
+        t1 = b1.out;
+    }
+    else {
+        const b3 = buildTable(e16, 16);
+        const b2 = buildTable(b3.next, 16);
+        const b1 = buildTable(b2.next, 16);
+        const b0 = buildTable(b1.next, 16);
+        t0 = b0.out;
+        t1 = b1.out;
+        t2 = b2.out;
+        t3 = b3.out;
+    }
     const invF = buildInvFact(w, 17);
     let drops = null;
     if (w >= 256) {
@@ -4076,7 +4285,7 @@ function getExpTable(w) {
                 invF[k] = invF[k] >> shiftBig(d);
         }
     }
-    tbl = { t0: b0.out, t1: b1.out, t2: b2.out, t3: b3.out, invF, drops };
+    tbl = { twoLevel, t0, t1, t2, t3, invF, drops };
     cacheSet(_expTableCache, w, tbl);
     return tbl;
 }
@@ -4156,18 +4365,28 @@ function fixedExpBn(xBn, bits) {
     const idx = Number((r + (1n << shiftBig(w - 17))) >> shift16);
     const u = r - (BigInt(idx) << shift16);
     let sum = evalExpHorner(u, w, tbl);
-    const i3 = idx & 15;
-    const i2 = (idx >> 4) & 15;
-    const i1 = (idx >> 8) & 15;
-    const i0 = (idx >> 12) & 15;
-    if (i3 !== 0)
-        sum = (sum * tbl.t3[i3]) >> sw;
-    if (i2 !== 0)
-        sum = (sum * tbl.t2[i2]) >> sw;
-    if (i1 !== 0)
-        sum = (sum * tbl.t1[i1]) >> sw;
-    if (i0 !== 0)
-        sum = (sum * tbl.t0[i0]) >> sw;
+    if (tbl.twoLevel) {
+        const i1 = idx & 255;
+        const i0 = idx >> 8;
+        if (i1 !== 0)
+            sum = (sum * tbl.t1[i1]) >> sw;
+        if (i0 !== 0)
+            sum = (sum * tbl.t0[i0]) >> sw;
+    }
+    else {
+        const i3 = idx & 15;
+        const i2 = (idx >> 4) & 15;
+        const i1 = (idx >> 8) & 15;
+        const i0 = (idx >> 12) & 15;
+        if (i3 !== 0)
+            sum = (sum * tbl.t3[i3]) >> sw;
+        if (i2 !== 0)
+            sum = (sum * tbl.t2[i2]) >> sw;
+        if (i1 !== 0)
+            sum = (sum * tbl.t1[i1]) >> sw;
+        if (i0 !== 0)
+            sum = (sum * tbl.t0[i0]) >> sw;
+    }
     const res = m >= 0 ? (sum << shiftBig(m)) : (sum >> shiftBig(-m));
     return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
 }
@@ -4224,10 +4443,10 @@ function getTrigTable(w) {
     const oneW = 1n << shiftBig(w);
     const half = 1n << shiftBig(g - 1);
     const sg = shiftBig(g);
-    const lvlBits = w <= 512 ? 7 : 6;
+    const lvlBits = w <= 512 ? 8 : 6;
     const totBits = lvlBits * 2;
     const fineCount = 1 << lvlBits;
-    const coarseCount = lvlBits === 7 ? 102 : 52;
+    const coarseCount = lvlBits === 8 ? 203 : 52;
     const invG = buildTrigInv(wg, totBits);
     const stepFine = evalSinCosRaw(oneG >> shiftBig(totBits), wg, invG.invEven, invG.invOdd);
     const buildLevel = (s1, c1, count) => {
@@ -4430,16 +4649,69 @@ function artanhExactBn(u, w) {
     }
     return sum << 1n;
 }
+function artanhRecipBn(m, swg) {
+    const m2 = m * m;
+    let term = (1n << swg) / m;
+    let sum = term;
+    for (let k = 1;; k++) {
+        term = term / m2;
+        if (term === 0n)
+            break;
+        const q = term / BigInt(2 * k + 1);
+        if (q === 0n)
+            break;
+        sum += q;
+    }
+    return sum << 1n;
+}
 function getLogTable(w) {
     let tbl = _logTableCache.get(w);
     if (tbl !== undefined)
         return tbl;
-    const g = 16;
+    const twoLevel = w <= 512;
+    const g = twoLevel ? 32 : 16;
     const wg = w + g;
     const swg = shiftBig(wg);
     const oneG = 1n << swg;
     const half = 1n << shiftBig(g - 1);
     const sg = shiftBig(g);
+    if (twoLevel) {
+        const buildIncr = (base, maxJ) => {
+            const inv = new Array(maxJ + 1);
+            const ln = new Array(maxJ + 1);
+            const bBig = BigInt(base);
+            let acc = 0n;
+            inv[0] = 1n << shiftBig(w);
+            ln[0] = 0n;
+            for (let j = 1; j <= maxJ; j++) {
+                inv[j] = (((bBig << swg) / BigInt(base + j)) + half) >> sg;
+                acc += artanhRecipBn(BigInt(2 * (base + j) - 1), swg);
+                ln[j] = (acc + half) >> sg;
+            }
+            return { inv, ln };
+        };
+        const l0 = buildIncr(256, 255);
+        const l1 = buildIncr(65536, 256);
+        const K = Math.ceil((w + 12) / 36);
+        const invOdd = new Array(K + 1);
+        for (let k = 0; k <= K; k++) {
+            invOdd[k] = (((oneG / BigInt(2 * k + 1)) + half) >> sg);
+        }
+        let drops = null;
+        if (w >= 256) {
+            drops = new Int32Array(K + 1);
+            const maxDrop = Math.max(0, (w - 64) & ~63);
+            for (let k = 0; k <= K; k++) {
+                const d = Math.min(maxDrop, Math.max(0, (k * 36 - 24) & ~63));
+                drops[k] = d;
+                if (d > 0)
+                    invOdd[k] = invOdd[k] >> shiftBig(d);
+            }
+        }
+        tbl = { twoLevel: true, inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: null, ln2: null, invOdd, drops };
+        cacheSet(_logTableCache, w, tbl);
+        return tbl;
+    }
     const buildLevel = (base) => {
         const inv = new Array(33);
         const ln = new Array(33);
@@ -4476,7 +4748,7 @@ function getLogTable(w) {
                 invOdd[k] = invOdd[k] >> shiftBig(d);
         }
     }
-    tbl = { inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: l2.inv, ln2: l2.ln, invOdd, drops };
+    tbl = { twoLevel: false, inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: l2.inv, ln2: l2.ln, invOdd, drops };
     cacheSet(_logTableCache, w, tbl);
     return tbl;
 }
@@ -4494,20 +4766,34 @@ function fixedLogBn(xBn, bits) {
     let m = shiftM >= 0 ? (xBn << shiftBig(shiftM)) : (xBn >> shiftBig(-shiftM));
     const tbl = getLogTable(w);
     let accLn = 0n;
-    const j0 = Number((m - one) >> shiftBig(w - 5));
-    if (j0 > 0) {
-        m = (m * tbl.inv0[j0]) >> sw;
-        accLn += tbl.ln0[j0];
+    if (tbl.twoLevel) {
+        const j0 = Number((m - one) >> shiftBig(w - 8));
+        if (j0 > 0) {
+            m = (m * tbl.inv0[j0]) >> sw;
+            accLn += tbl.ln0[j0];
+        }
+        const j1 = Number(((m - one) + (1n << shiftBig(w - 17))) >> shiftBig(w - 16));
+        if (j1 > 0) {
+            m = (m * tbl.inv1[j1]) >> sw;
+            accLn += tbl.ln1[j1];
+        }
     }
-    const j1 = Number((m - one) >> shiftBig(w - 10));
-    if (j1 > 0) {
-        m = (m * tbl.inv1[j1]) >> sw;
-        accLn += tbl.ln1[j1];
-    }
-    const j2 = Number(((m - one) + (1n << shiftBig(w - 16))) >> shiftBig(w - 15));
-    if (j2 > 0) {
-        m = (m * tbl.inv2[j2]) >> sw;
-        accLn += tbl.ln2[j2];
+    else {
+        const j0 = Number((m - one) >> shiftBig(w - 5));
+        if (j0 > 0) {
+            m = (m * tbl.inv0[j0]) >> sw;
+            accLn += tbl.ln0[j0];
+        }
+        const j1 = Number((m - one) >> shiftBig(w - 10));
+        if (j1 > 0) {
+            m = (m * tbl.inv1[j1]) >> sw;
+            accLn += tbl.ln1[j1];
+        }
+        const j2 = Number(((m - one) + (1n << shiftBig(w - 16))) >> shiftBig(w - 15));
+        if (j2 > 0) {
+            m = (m * tbl.inv2[j2]) >> sw;
+            accLn += tbl.ln2[j2];
+        }
     }
     const diff = m - one;
     let res;

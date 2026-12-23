@@ -250,69 +250,50 @@ window.onload = async function() {
 
 /* 
   different calculators — full-frame .render hoists target/constants once per image 
-  we have two almost identical functions to measure performance more precisely
 */
 
-function withJampary(maxIter, target, buffer, pixel) {
+function jamparyCtx(target) {
   const Real = Jampary.Real;
   const spec = DECIMAL_PLACES;
-  const x = Real(spec), y = Real(spec);
-  const cx = Real(spec), cy = Real(spec);
-  const tx = Real.from(String(target.x), spec);
-  const ty = Real.from(String(target.y), spec);
-  const tdx = Real.from(String(target.dx), spec);
-  const tdy = Real.from(String(target.dy), spec);
-  const tmp = Real(spec);
-  cx.copy(tx).sub(tdx);
-  tmp.copy(tdx).mulNumber(2 * pixel.i).divNumber(buffer.width);
-  cx.add(tmp);
-  cy.copy(ty).add(tdy);
-  tmp.copy(tdy).mulNumber(2 * pixel.j).divNumber(buffer.height);
-  cy.sub(tmp);
+  return {
+    csqrAdd: Jampary.csqrAdd(spec),
+    x: Real(spec), y: Real(spec),
+    xx: Real(spec), yy: Real(spec), xy: Real(spec),
+    cx: Real(spec), cy: Real(spec),
+    tx: Real.from(String(target.x), spec),
+    ty: Real.from(String(target.y), spec),
+    tdx: Real.from(String(target.dx), spec),
+    tdy: Real.from(String(target.dy), spec),
+    four: Real.from(4, spec),
+    tmp: Real(spec)
+  };
+}
+
+function withJampary(maxIter, target, buffer, pixel) {
+  const { csqrAdd, x, y, xx, yy, xy, cx, cy, tx, ty, tdx, tdy, four, tmp } = jamparyCtx(target);
+  cx.copy(tx).sub(tdx).add(tmp.copy(tdx).mulNumber(2 * pixel.i).divNumber(buffer.width));
+  cy.copy(ty).add(tdy).sub(tmp.copy(tdy).mulNumber(2 * pixel.j).divNumber(buffer.height));
   let iter = 0;
-  x.from('0');
-  y.from('0');
-  while (iter < maxIter) {
-    const fx = x.toNumber(), fy = y.toNumber();
-    if (fx * fx + fy * fy >= 4) break;
-    iter++;
-    Jampary.csqrAdd(x, y, cx, cy);
+  while (iter++ < maxIter && tmp.copy(xx).add(yy).lt(four)) {
+    csqrAdd(x, y, xx, yy, xy, cx, cy);
   }
-  colorizer(maxIter, iter, buffer, pixel);
+  colorizer(maxIter, iter - 1, buffer, pixel);
 }
 withJampary.render = function(maxIter, target, buffer) {
-  const Real = Jampary.Real;
-  const spec = DECIMAL_PLACES;
+  const { csqrAdd, x, y, xx, yy, xy, cx, cy, tx, ty, tdx, tdy, four, tmp } = jamparyCtx(target);
   const w = buffer.width, h = buffer.height;
-  const tx = Real.from(String(target.x), spec);
-  const ty = Real.from(String(target.y), spec);
-  const tdx = Real.from(String(target.dx), spec);
-  const tdy = Real.from(String(target.dy), spec);
-  const tx0 = Real(spec), ty0 = Real(spec);
-  tx0.copy(tx).sub(tdx);
-  ty0.copy(ty).add(tdy);
-  const x = Real(spec), y = Real(spec);
-  const cx = Real(spec), cy = Real(spec);
-  const tmp = Real(spec);
+  const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
-    cy.copy(ty0);
-    tmp.copy(tdy).mulNumber(2 * j).divNumber(h);
-    cy.sub(tmp);
+    cy.copy(ty0).sub(tmp.copy(tdy).mulNumber(2 * j).divNumber(h));
     for (let i = 0; i < w; i++) {
-      cx.copy(tx0);
-      tmp.copy(tdx).mulNumber(2 * i).divNumber(w);
-      cx.add(tmp);
+      cx.copy(tx0).add(tmp.copy(tdx).mulNumber(2 * i).divNumber(w));
+      x.from(0); y.from(0); xx.from(0); yy.from(0); xy.from(0);
       let iter = 0;
-      x.from('0');
-      y.from('0');
-      while (iter < maxIter) {
-        const fx = x.toNumber(), fy = y.toNumber();
-        if (fx * fx + fy * fy >= 4) break;
-        iter++;
-        Jampary.csqrAdd(x, y, cx, cy);
+      while (iter++ < maxIter && tmp.copy(xx).add(yy).lt(four)) {
+        csqrAdd(x, y, xx, yy, xy, cx, cy);
       }
-      colorizer(maxIter, iter, buffer, pixel);
+      colorizer(maxIter, iter - 1, buffer, pixel);
     }
   }
 };
@@ -330,89 +311,46 @@ function withNumber(maxIter, target, buffer, pixel) {
     yy = y * y;
     xy = x * y;
   }
-  colorizer(maxIter, iter - 1, buffer, pixel)
-}
-
-function withDecimalJs(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = new Decimal(0), y = new Decimal(0);
-  let xx = new Decimal(0), xy = new Decimal(0), yy = new Decimal(0);
-  let tx = new Decimal(target.x), ty = new Decimal(target.y);
-  let tdx = new Decimal(target.dx), tdy = new Decimal(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width));
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height));
-  let four = new Decimal(4);
-  while (iter++ < maxIter && xx.add(yy).lt(four)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
   colorizer(maxIter, iter - 1, buffer, pixel);
 }
+
+function withDecimalJs() {}
 withDecimalJs.render = function(maxIter, target, buffer) {
   const w = buffer.width, h = buffer.height;
   const tx = new Decimal(target.x), ty = new Decimal(target.y);
   const tdx = new Decimal(target.dx), tdy = new Decimal(target.dy);
   const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = new Decimal(4);
-  const zero = new Decimal(0);
+  const four = new Decimal(4), zero = new Decimal(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.sub(tdy.mul(2 * j).div(h));
     for (let i = 0; i < w; i++) {
       const cx = tx0.add(tdx.mul(2 * i).div(w));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.add(yy).lt(four)) {
         x = xx.sub(yy).add(cx);
         y = xy.add(xy).add(cy);
-        xx = x.mul(x);
-        yy = y.mul(y);
-        xy = x.mul(y);
+        xx = x.mul(x); yy = y.mul(y); xy = x.mul(y);
       }
       colorizer(maxIter, iter - 1, buffer, pixel);
     }
   }
 };
 
-function withBigNumberJs(maxIter, target, buffer, pixel) {
-  let BN = BigNumber;
-  let iter = 0;
-  let x = new BN(0), y = new BN(0);
-  let xx = new BN(0), xy = new BN(0), yy = new BN(0);
-  let tx = new BN(target.x), ty = new BN(target.y);
-  let tdx = new BN(target.dx), tdy = new BN(target.dy);
-  let cx = tx.minus(tdx).plus(tdx.times(2 * pixel.i).div(buffer.width)).dp(DECIMAL_PLACES);
-  let cy = ty.plus(tdy).minus(tdy.times(2 * pixel.j).div(buffer.height)).dp(DECIMAL_PLACES);
-  let four = new BN(4);
-  while (iter++ < maxIter && xx.plus(yy).lt(four)) {
-    x = xx.minus(yy).plus(cx);
-    y = xy.plus(xy).plus(cy);
-    xx = x.times(x).dp(DECIMAL_PLACES);
-    yy = y.times(y).dp(DECIMAL_PLACES);
-    xy = x.times(y).dp(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withBigNumberJs() {}
 withBigNumberJs.render = function(maxIter, target, buffer) {
   const BN = BigNumber;
   const w = buffer.width, h = buffer.height;
   const tx = new BN(target.x), ty = new BN(target.y);
   const tdx = new BN(target.dx), tdy = new BN(target.dy);
   const tx0 = tx.minus(tdx), ty0 = ty.plus(tdy);
-  const four = new BN(4);
-  const zero = new BN(0);
+  const four = new BN(4), zero = new BN(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.minus(tdy.times(2 * j).div(h)).dp(DECIMAL_PLACES);
     for (let i = 0; i < w; i++) {
       const cx = tx0.plus(tdx.times(2 * i).div(w)).dp(DECIMAL_PLACES);
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.plus(yy).lt(four)) {
         x = xx.minus(yy).plus(cx);
         y = xy.plus(xy).plus(cy);
@@ -425,36 +363,19 @@ withBigNumberJs.render = function(maxIter, target, buffer) {
   }
 };
 
-function withBigJs(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = new Big(0), y = new Big(0);
-  let xx = new Big(0), xy = new Big(0), yy = new Big(0);
-  let tx = new Big(target.x), ty = new Big(target.y);
-  let tdx = new Big(target.dx), tdy = new Big(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).div(buffer.width)).round(DECIMAL_PLACES);
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).div(buffer.height)).round(DECIMAL_PLACES);
-  while (iter++ < maxIter && xx.add(yy).lt(4)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x).round(DECIMAL_PLACES);
-    yy = y.mul(y).round(DECIMAL_PLACES);
-    xy = x.mul(y).round(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withBigJs() {}
 withBigJs.render = function(maxIter, target, buffer) {
   const w = buffer.width, h = buffer.height;
   const tx = new Big(target.x), ty = new Big(target.y);
   const tdx = new Big(target.dx), tdy = new Big(target.dy);
   const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
+  const zero = new Big(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.sub(tdy.mul(2 * j).div(h)).round(DECIMAL_PLACES);
     for (let i = 0; i < w; i++) {
       const cx = tx0.add(tdx.mul(2 * i).div(w)).round(DECIMAL_PLACES);
-      let iter = 0;
-      let x = new Big(0), y = new Big(0);
-      let xx = new Big(0), xy = new Big(0), yy = new Big(0);
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.add(yy).lt(4)) {
         x = xx.sub(yy).add(cx);
         y = xy.add(xy).add(cy);
@@ -477,70 +398,30 @@ function fp(v) {
   return new FixedPoint(String(v));
 }
 
-function withFixedPoint(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = fp(0), y = fp(0);
-  let xx = fp(0), xy = fp(0), yy = fp(0);
-  let tx = fp(target.x), ty = fp(target.y);
-  let tdx = fp(target.dx), tdy = fp(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(fp(2 * pixel.i)).div(fp(buffer.width)));
-  let cy = ty.add(tdy).sub(tdy.mul(fp(2 * pixel.j)).div(fp(buffer.height)));
-  let four = fp(4);
-  while (iter++ < maxIter && xx.add(yy).lt(four)) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x);
-    yy = y.mul(y);
-    xy = x.mul(y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withFixedPoint() {}
 withFixedPoint.render = function(maxIter, target, buffer) {
   const w = buffer.width, h = buffer.height;
   const tx = fp(target.x), ty = fp(target.y);
   const tdx = fp(target.dx), tdy = fp(target.dy);
   const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = fp(4);
-  const zero = fp(0);
+  const four = fp(4), zero = fp(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.sub(tdy.mul(fp(2 * j)).div(fp(h)));
     for (let i = 0; i < w; i++) {
       const cx = tx0.add(tdx.mul(fp(2 * i)).div(fp(w)));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.add(yy).lt(four)) {
         x = xx.sub(yy).add(cx);
         y = xy.add(xy).add(cy);
-        xx = x.mul(x);
-        yy = y.mul(y);
-        xy = x.mul(y);
+        xx = x.mul(x); yy = y.mul(y); xy = x.mul(y);
       }
       colorizer(maxIter, iter - 1, buffer, pixel);
     }
   }
 };
 
-function withBigFloat32(maxIter, target, buffer, pixel) {
-  let BF = bigfloat.BigFloat32;
-  let iter = 0;
-  let x = new BF(0), y = new BF(0);
-  let xx = new BF(0), xy = new BF(0), yy = new BF(0);
-  let tx = new BF(target.x), ty = new BF(target.y);
-  let tdx = new BF(target.dx), tdy = new BF(target.dy);
-  let cx = tx.sub(tdx).add(tdx.mul(2 * pixel.i).mul(1/buffer.width)).round(DECIMAL_PLACES);
-  let cy = ty.add(tdy).sub(tdy.mul(2 * pixel.j).mul(1/buffer.height)).round(DECIMAL_PLACES);
-  let four = new BF(4);
-  while (iter++ < maxIter && xx.add(yy).cmp(four) < 0) {
-    x = xx.sub(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.mul(x).round(DECIMAL_PLACES);
-    yy = y.mul(y).round(DECIMAL_PLACES);
-    xy = x.mul(y).round(DECIMAL_PLACES);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withBigFloat32() {}
 withBigFloat32.render = function(maxIter, target, buffer) {
   const BF = bigfloat.BigFloat32;
   const w = buffer.width, h = buffer.height;
@@ -548,16 +429,13 @@ withBigFloat32.render = function(maxIter, target, buffer) {
   const tx = new BF(target.x), ty = new BF(target.y);
   const tdx = new BF(target.dx), tdy = new BF(target.dy);
   const tx0 = tx.sub(tdx), ty0 = ty.add(tdy);
-  const four = new BF(4);
-  const zero = new BF(0);
+  const four = new BF(4), zero = new BF(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.sub(tdy.mul(2 * j).mul(invH)).round(DECIMAL_PLACES);
     for (let i = 0; i < w; i++) {
       const cx = tx0.add(tdx.mul(2 * i).mul(invW)).round(DECIMAL_PLACES);
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.add(yy).cmp(four) < 0) {
         x = xx.sub(yy).add(cx);
         y = xy.add(xy).add(cy);
@@ -570,25 +448,7 @@ withBigFloat32.render = function(maxIter, target, buffer) {
   }
 };
 
-function withYaffleBigDecimal(maxIter, target, buffer, pixel) {
-  const rounding = yaffleRounding;
-  let iter = 0;
-  let x = BigFloat.BigFloat(0), y = BigFloat.BigFloat(0);
-  let xx = BigFloat.BigFloat(0), xy = BigFloat.BigFloat(0), yy = BigFloat.BigFloat(0);
-  let tx = BigFloat.BigFloat(target.x), ty = BigFloat.BigFloat(target.y);
-  let tdx = BigFloat.BigFloat(target.dx), tdy = BigFloat.BigFloat(target.dy);
-  let cx = BigFloat.add(BigFloat.subtract(tx, tdx), BigFloat.divide(BigFloat.multiply(tdx, BigFloat.BigFloat(2 * pixel.i)), BigFloat.BigFloat(buffer.width), rounding));
-  let cy = BigFloat.subtract(BigFloat.add(ty, tdy), BigFloat.divide(BigFloat.multiply(tdy, BigFloat.BigFloat(2 * pixel.j)), BigFloat.BigFloat(buffer.height), rounding));
-  let four = BigFloat.BigFloat(4);
-  while (iter++ < maxIter && BigFloat.lessThan(BigFloat.add(xx, yy), four)) {
-    x = BigFloat.add(BigFloat.subtract(xx, yy), cx);
-    y = BigFloat.add(BigFloat.add(xy, xy), cy);
-    xx = BigFloat.multiply(x, x, rounding);
-    yy = BigFloat.multiply(y, y, rounding);
-    xy = BigFloat.multiply(x, y, rounding);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withYaffleBigDecimal() {}
 withYaffleBigDecimal.render = function(maxIter, target, buffer) {
   const rounding = yaffleRounding;
   const BF = BigFloat;
@@ -597,16 +457,13 @@ withYaffleBigDecimal.render = function(maxIter, target, buffer) {
   const tdx = BF.BigFloat(target.dx), tdy = BF.BigFloat(target.dy);
   const tx0 = BF.subtract(tx, tdx), ty0 = BF.add(ty, tdy);
   const W = BF.BigFloat(w), H = BF.BigFloat(h);
-  const four = BF.BigFloat(4);
-  const zero = BF.BigFloat(0);
+  const four = BF.BigFloat(4), zero = BF.BigFloat(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = BF.subtract(ty0, BF.divide(BF.multiply(tdy, BF.BigFloat(2 * j)), H, rounding));
     for (let i = 0; i < w; i++) {
       const cx = BF.add(tx0, BF.divide(BF.multiply(tdx, BF.BigFloat(2 * i)), W, rounding));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && BF.lessThan(BF.add(xx, yy), four)) {
         x = BF.add(BF.subtract(xx, yy), cx);
         y = BF.add(BF.add(xy, xy), cy);
@@ -619,26 +476,7 @@ withYaffleBigDecimal.render = function(maxIter, target, buffer) {
   }
 };
 
-function withSrknzlBigDecimal(maxIter, target, buffer, pixel) {
-  let Real = BigDecimalJs;
-  let mc = bigDecimalMc;
-  let iter = 0;
-  let x = Real(0), y = Real(0);
-  let xx = Real(0), xy = Real(0), yy = Real(0);
-  let tx = Real(target.x), ty = Real(target.y);
-  let tdx = Real(target.dx), tdy = Real(target.dy);
-  let cx = tx.subtract(tdx).add(tdx.multiply(2 * pixel.i, mc).divideWithMathContext(buffer.width, mc));
-  let cy = ty.add(tdy).subtract(tdy.multiply(2 * pixel.j, mc).divideWithMathContext(buffer.height, mc));
-  let four = Real(4);
-  while (iter++ < maxIter && xx.add(yy).compareTo(four) < 0) {
-    x = xx.subtract(yy).add(cx);
-    y = xy.add(xy).add(cy);
-    xx = x.multiply(x, mc);
-    yy = y.multiply(y, mc);
-    xy = x.multiply(y, mc);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withSrknzlBigDecimal() {}
 withSrknzlBigDecimal.render = function(maxIter, target, buffer) {
   const Real = BigDecimalJs;
   const mc = bigDecimalMc;
@@ -646,16 +484,13 @@ withSrknzlBigDecimal.render = function(maxIter, target, buffer) {
   const tx = Real(target.x), ty = Real(target.y);
   const tdx = Real(target.dx), tdy = Real(target.dy);
   const tx0 = tx.subtract(tdx), ty0 = ty.add(tdy);
-  const four = Real(4);
-  const zero = Real(0);
+  const four = Real(4), zero = Real(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = ty0.subtract(tdy.multiply(2 * j, mc).divideWithMathContext(h, mc));
     for (let i = 0; i < w; i++) {
       const cx = tx0.add(tdx.multiply(2 * i, mc).divideWithMathContext(w, mc));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && xx.add(yy).compareTo(four) < 0) {
         x = xx.subtract(yy).add(cx);
         y = xy.add(xy).add(cy);
@@ -668,40 +503,20 @@ withSrknzlBigDecimal.render = function(maxIter, target, buffer) {
   }
 };
 
-function withNaviaryBigDecimal(maxIter, target, buffer, pixel) {
-  let iter = 0;
-  let x = naviaryFromNumber(0), y = naviaryFromNumber(0);
-  let xx = naviaryFromNumber(0), xy = naviaryFromNumber(0), yy = naviaryFromNumber(0);
-  let tx = naviaryFromNumber(target.x), ty = naviaryFromNumber(target.y);
-  let tdx = naviaryFromNumber(target.dx), tdy = naviaryFromNumber(target.dy);
-  let cx = naviaryAdd(naviarySub(tx, tdx), naviaryDiv(naviaryMul(tdx, naviaryFromNumber(2 * pixel.i)), naviaryFromNumber(buffer.width)));
-  let cy = naviarySub(naviaryAdd(ty, tdy), naviaryDiv(naviaryMul(tdy, naviaryFromNumber(2 * pixel.j)), naviaryFromNumber(buffer.height)));
-  let four = naviaryFromNumber(4);
-  while (iter++ < maxIter && naviaryCompare(naviaryAdd(xx, yy), four) < 0) {
-    x = naviaryAdd(naviarySub(xx, yy), cx);
-    y = naviaryAdd(naviaryAdd(xy, xy), cy);
-    xx = naviaryMul(x, x);
-    yy = naviaryMul(y, y);
-    xy = naviaryMul(x, y);
-  }
-  colorizer(maxIter, iter - 1, buffer, pixel);
-}
+function withNaviaryBigDecimal() {}
 withNaviaryBigDecimal.render = function(maxIter, target, buffer) {
   const w = buffer.width, h = buffer.height;
   const tx = naviaryFromNumber(target.x), ty = naviaryFromNumber(target.y);
   const tdx = naviaryFromNumber(target.dx), tdy = naviaryFromNumber(target.dy);
   const tx0 = naviarySub(tx, tdx), ty0 = naviaryAdd(ty, tdy);
   const W = naviaryFromNumber(w), H = naviaryFromNumber(h);
-  const four = naviaryFromNumber(4);
-  const zero = naviaryFromNumber(0);
+  const four = naviaryFromNumber(4), zero = naviaryFromNumber(0);
   let pixel = { id: 0 };
   for (let j = 0; j < h; j++) {
     const cy = naviarySub(ty0, naviaryDiv(naviaryMul(tdy, naviaryFromNumber(2 * j)), H));
     for (let i = 0; i < w; i++) {
       const cx = naviaryAdd(tx0, naviaryDiv(naviaryMul(tdx, naviaryFromNumber(2 * i)), W));
-      let iter = 0;
-      let x = zero, y = zero;
-      let xx = zero, xy = zero, yy = zero;
+      let iter = 0, x = zero, y = zero, xx = zero, xy = zero, yy = zero;
       while (iter++ < maxIter && naviaryCompare(naviaryAdd(xx, yy), four) < 0) {
         x = naviaryAdd(naviarySub(xx, yy), cx);
         y = naviaryAdd(naviaryAdd(xy, xy), cy);

@@ -36,7 +36,7 @@
             "log": 12.39,
             "pow": 18.26,
             "opsMean": 5.59,
-            "trigsMean": 13.93,
+            "convMean": 13.93,
             "mathMean": 14.71
           }
         },
@@ -55,7 +55,7 @@
             "log": 1867,
             "pow": 4091,
             "opsMean": 11.26,
-            "trigsMean": 1280,
+            "convMean": 1280,
             "mathMean": 1614
           }
         },
@@ -74,7 +74,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 21.33,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -93,7 +93,7 @@
             "log": 47.79,
             "pow": "-",
             "opsMean": 25.86,
-            "trigsMean": 451.9,
+            "convMean": 451.9,
             "mathMean": 451.9
           }
         },
@@ -112,7 +112,7 @@
             "log": 5033,
             "pow": 20592,
             "opsMean": 43.11,
-            "trigsMean": 3624,
+            "convMean": 3624,
             "mathMean": 5129
           }
         },
@@ -131,7 +131,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 58.72,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -150,7 +150,7 @@
             "log": 12828,
             "pow": 35777,
             "opsMean": 142,
-            "trigsMean": 13291,
+            "convMean": 13291,
             "mathMean": 16202
           }
         },
@@ -169,7 +169,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 169.1,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -188,7 +188,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 213.6,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -207,7 +207,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 217.8,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -226,7 +226,7 @@
             "log": 15443,
             "pow": 36820,
             "opsMean": 359.1,
-            "trigsMean": 15890,
+            "convMean": 15890,
             "mathMean": 18798
           }
         },
@@ -245,7 +245,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 554.2,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -269,7 +269,7 @@
             "log": 705.3,
             "pow": 1301,
             "opsMean": 7.19,
-            "trigsMean": 518.7,
+            "convMean": 518.7,
             "mathMean": 623.5
           }
         },
@@ -288,7 +288,7 @@
             "log": 3074,
             "pow": 5141,
             "opsMean": 20.13,
-            "trigsMean": 1869,
+            "convMean": 1869,
             "mathMean": 2288
           }
         },
@@ -307,7 +307,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 32.33,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -326,7 +326,7 @@
             "log": 63.3,
             "pow": "-",
             "opsMean": 34.45,
-            "trigsMean": 701.2,
+            "convMean": 701.2,
             "mathMean": 701.2
           }
         },
@@ -345,7 +345,7 @@
             "log": 6599,
             "pow": 22997,
             "opsMean": 50.26,
-            "trigsMean": 4872,
+            "convMean": 4872,
             "mathMean": 6646
           }
         },
@@ -364,7 +364,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 62.43,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -383,7 +383,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 234,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -402,7 +402,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 237.3,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -421,7 +421,7 @@
             "log": 23603,
             "pow": 46712,
             "opsMean": 249.4,
-            "trigsMean": 19169,
+            "convMean": 19169,
             "mathMean": 22907
           }
         },
@@ -440,7 +440,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 252.1,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -459,7 +459,7 @@
             "log": 26284,
             "pow": 63553,
             "opsMean": 420.9,
-            "trigsMean": 30579,
+            "convMean": 30579,
             "mathMean": 35397
           }
         },
@@ -478,7 +478,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 1090,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -502,7 +502,7 @@
             "log": 1661,
             "pow": 3100,
             "opsMean": 18.22,
-            "trigsMean": 1316,
+            "convMean": 1316,
             "mathMean": 1562
           }
         },
@@ -521,7 +521,7 @@
             "log": 72.75,
             "pow": "-",
             "opsMean": 39.59,
-            "trigsMean": 954.2,
+            "convMean": 954.2,
             "mathMean": 954.2
           }
         },
@@ -540,7 +540,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 39.87,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -559,7 +559,7 @@
             "log": 4009,
             "pow": 7464,
             "opsMean": 46.41,
-            "trigsMean": 2659,
+            "convMean": 2659,
             "mathMean": 3269
           }
         },
@@ -578,7 +578,7 @@
             "log": 9829,
             "pow": 29255,
             "opsMean": 60.27,
-            "trigsMean": 6272,
+            "convMean": 6272,
             "mathMean": 8534
           }
         },
@@ -597,7 +597,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 89.02,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -616,7 +616,7 @@
             "log": 34904,
             "pow": 66858,
             "opsMean": 257.7,
-            "trigsMean": 24496,
+            "convMean": 24496,
             "mathMean": 29944
           }
         },
@@ -635,7 +635,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 266,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -654,7 +654,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 278.7,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -673,7 +673,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 290.5,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -692,7 +692,7 @@
             "log": 50042,
             "pow": 120833,
             "opsMean": 530.5,
-            "trigsMean": 63401,
+            "convMean": 63401,
             "mathMean": 72130
           }
         },
@@ -711,7 +711,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 1931,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -735,7 +735,7 @@
             "log": 2643,
             "pow": 4935,
             "opsMean": 31.76,
-            "trigsMean": 2056,
+            "convMean": 2056,
             "mathMean": 2450
           }
         },
@@ -754,7 +754,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 43.09,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -773,7 +773,7 @@
             "log": 70.31,
             "pow": "-",
             "opsMean": 45.33,
-            "trigsMean": 1048,
+            "convMean": 1048,
             "mathMean": 1048
           }
         },
@@ -792,7 +792,7 @@
             "log": 5950,
             "pow": 9999,
             "opsMean": 52.01,
-            "trigsMean": 3681,
+            "convMean": 3681,
             "mathMean": 4495
           }
         },
@@ -811,7 +811,7 @@
             "log": 12038,
             "pow": 34695,
             "opsMean": 65.28,
-            "trigsMean": 8095,
+            "convMean": 8095,
             "mathMean": 10830
           }
         },
@@ -830,7 +830,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 110.5,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -849,7 +849,7 @@
             "log": 51783,
             "pow": 83781,
             "opsMean": 267.9,
-            "trigsMean": 32322,
+            "convMean": 32322,
             "mathMean": 39104
           }
         },
@@ -868,7 +868,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 271.2,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -887,7 +887,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 281.4,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -906,7 +906,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 347.5,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -925,7 +925,7 @@
             "log": 79718,
             "pow": 201515,
             "opsMean": 655.9,
-            "trigsMean": 112388,
+            "convMean": 112388,
             "mathMean": 126310
           }
         },
@@ -944,7 +944,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 2989,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -968,7 +968,7 @@
             "log": 1228,
             "pow": 3174,
             "opsMean": 50.08,
-            "trigsMean": 1302,
+            "convMean": 1302,
             "mathMean": 1556
           }
         },
@@ -987,7 +987,7 @@
             "log": 80.46,
             "pow": "-",
             "opsMean": 57.88,
-            "trigsMean": 1644,
+            "convMean": 1644,
             "mathMean": 1644
           }
         },
@@ -1006,7 +1006,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 65.07,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1025,7 +1025,7 @@
             "log": 10939,
             "pow": 19408,
             "opsMean": 91,
-            "trigsMean": 7657,
+            "convMean": 7657,
             "mathMean": 9223
           }
         },
@@ -1044,7 +1044,7 @@
             "log": 24277,
             "pow": 57163,
             "opsMean": 119.5,
-            "trigsMean": 16959,
+            "convMean": 16959,
             "mathMean": 21624
           }
         },
@@ -1063,7 +1063,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 191.5,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1082,7 +1082,7 @@
             "log": 84318,
             "pow": 137302,
             "opsMean": 317.2,
-            "trigsMean": 50301,
+            "convMean": 50301,
             "mathMean": 61489
           }
         },
@@ -1101,7 +1101,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 376.8,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1120,7 +1120,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 395.1,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1139,7 +1139,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 550.3,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1158,7 +1158,7 @@
             "log": 252885,
             "pow": 682424,
             "opsMean": 1053,
-            "trigsMean": 387668,
+            "convMean": 387668,
             "mathMean": 434089
           }
         },
@@ -1177,7 +1177,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 7063,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -1201,7 +1201,7 @@
             "log": 5549,
             "pow": 14808,
             "opsMean": 113,
-            "trigsMean": 7289,
+            "convMean": 7289,
             "mathMean": 8399
           }
         },
@@ -1220,7 +1220,7 @@
             "log": 90.95,
             "pow": "-",
             "opsMean": 134.5,
-            "trigsMean": "fail",
+            "convMean": "fail",
             "mathMean": "fail"
           }
         },
@@ -1239,7 +1239,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 165.3,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1258,7 +1258,7 @@
             "log": 44227,
             "pow": 100816,
             "opsMean": 270,
-            "trigsMean": 43795,
+            "convMean": 43795,
             "mathMean": 51742
           }
         },
@@ -1277,7 +1277,7 @@
             "log": 165196,
             "pow": 314516,
             "opsMean": 385.5,
-            "trigsMean": 93308,
+            "convMean": 93308,
             "mathMean": 118978
           }
         },
@@ -1296,7 +1296,7 @@
             "log": 426950,
             "pow": 555787,
             "opsMean": 616.5,
-            "trigsMean": 190558,
+            "convMean": 190558,
             "mathMean": 236050
           }
         },
@@ -1315,7 +1315,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 719.6,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1334,7 +1334,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 990.4,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1353,7 +1353,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 999,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1372,7 +1372,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 1716,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1391,7 +1391,7 @@
             "log": 4246429,
             "pow": 11925000,
             "opsMean": 3520,
-            "trigsMean": 5718580,
+            "convMean": 5718580,
             "mathMean": 6624029
           }
         },
@@ -1410,7 +1410,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 38034,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         }
@@ -1434,7 +1434,7 @@
             "log": 17103,
             "pow": 44709,
             "opsMean": 212.3,
-            "trigsMean": 23956,
+            "convMean": 23956,
             "mathMean": 27140
           }
         },
@@ -1453,7 +1453,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 310.3,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1472,7 +1472,7 @@
             "log": 101091,
             "pow": 234902,
             "opsMean": 494.5,
-            "trigsMean": 113993,
+            "convMean": 113993,
             "mathMean": 131729
           }
         },
@@ -1491,7 +1491,7 @@
             "log": 618182,
             "pow": 1026316,
             "opsMean": 821.2,
-            "trigsMean": 317007,
+            "convMean": 317007,
             "mathMean": 400970
           }
         },
@@ -1510,7 +1510,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 1474,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1529,7 +1529,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 2119,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1548,7 +1548,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 2397,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1567,7 +1567,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 3216,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1586,7 +1586,7 @@
             "log": 22172727,
             "pow": 52725000,
             "opsMean": 6460,
-            "trigsMean": 20520717,
+            "convMean": 20520717,
             "mathMean": 24783198
           }
         },
@@ -1605,7 +1605,7 @@
             "log": 363100000,
             "pow": 1455758,
             "opsMean": 29515,
-            "trigsMean": 11418845,
+            "convMean": 11418845,
             "mathMean": 7563374
           }
         },
@@ -1624,7 +1624,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 81012,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1643,7 +1643,7 @@
             "log": 120.9,
             "pow": "-",
             "opsMean": "fail",
-            "trigsMean": "fail",
+            "convMean": "fail",
             "mathMean": "fail"
           }
         }
@@ -1667,7 +1667,7 @@
             "log": 90323,
             "pow": 239827,
             "opsMean": 520.5,
-            "trigsMean": 137568,
+            "convMean": 137568,
             "mathMean": 153743
           }
         },
@@ -1686,7 +1686,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 792.5,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1705,7 +1705,7 @@
             "log": 337879,
             "pow": 822222,
             "opsMean": 1232,
-            "trigsMean": 424185,
+            "convMean": 424185,
             "mathMean": 484219
           }
         },
@@ -1724,7 +1724,7 @@
             "log": 3204167,
             "pow": 5261364,
             "opsMean": 2257,
-            "trigsMean": 1623144,
+            "convMean": 1623144,
             "mathMean": 2053550
           }
         },
@@ -1743,7 +1743,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 4545,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1762,7 +1762,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 5573,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1781,7 +1781,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 5872,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1800,7 +1800,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 8081,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1819,7 +1819,7 @@
             "log": 4338000000,
             "pow": 7950000000,
             "opsMean": 17193,
-            "trigsMean": "fail",
+            "convMean": "fail",
             "mathMean": "fail"
           }
         },
@@ -1838,7 +1838,7 @@
             "log": 1789600000,
             "pow": 7653333,
             "opsMean": 85935,
-            "trigsMean": 55264343,
+            "convMean": 55264343,
             "mathMean": 37215695
           }
         },
@@ -1857,7 +1857,7 @@
             "log": "-",
             "pow": "-",
             "opsMean": 229475,
-            "trigsMean": "-",
+            "convMean": "-",
             "mathMean": "-"
           }
         },
@@ -1876,7 +1876,7 @@
             "log": 124.4,
             "pow": "-",
             "opsMean": "fail",
-            "trigsMean": "fail",
+            "convMean": "fail",
             "mathMean": "fail"
           }
         }

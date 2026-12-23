@@ -133,7 +133,7 @@ function resolveTier(spec: RealSpec): BackendTier {
 
 function fixedBitsFor(spec: RealSpec): int {
   if (spec === 'fixed') return Fixed.DEFAULT_BITS;
-  if (typeof spec === 'number') return Fixed.bitsForDigits(Math.max(2, spec | 0), true);
+  if (typeof spec === 'number') return Fixed.bitsForDigits(Math.max(2, spec | 0), false);
   return Fixed.DEFAULT_BITS;
 }
 
@@ -200,29 +200,126 @@ function realOne(spec: RealSpec): Real {
   return realFrom(1, spec);
 }
 
-function destBin(
-  op: 'add' | 'sub' | 'mul' | 'div',
-  a: Real,
-  b: Real,
-  out: Real,
-): Real {
-  assertSameBackend(a, b, op);
-  assertSameBackend(a, out, op);
-  const left = asBackend(a);
-  const right = asBackend(b);
-  const dst = asBackend(out);
-  if (left instanceof F64) {
-    F64[op](left, right as F64, dst as F64);
-  } else if (left instanceof F64x2) {
-    F64x2[op](left, right as F64x2, dst as F64x2);
-  } else if (left instanceof F64x3) {
-    F64x3[op](left, right as F64x3, dst as F64x3);
-  } else if (left instanceof F64x4) {
-    F64x4[op](left, right as F64x4, dst as F64x4);
-  } else {
-    Fixed[op](left as Fixed, right as Fixed, dst as Fixed);
+function destAdd(a: Real, b: Real, out: Real): Real {
+  if (a instanceof Fixed) {
+    if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits) mixedBackends('add');
+    out.bn = a.bn + b.bn;
+    out.sig = 0;
+    return out;
   }
-  return out;
+  if (a instanceof F64) {
+    if (!(b instanceof F64) || !(out instanceof F64)) mixedBackends('add');
+    out.x = a.x + b.x;
+    return out;
+  }
+  if (a instanceof F64x2) {
+    if (!(b instanceof F64x2) || !(out instanceof F64x2)) mixedBackends('add');
+    F64x2.add(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x3) {
+    if (!(b instanceof F64x3) || !(out instanceof F64x3)) mixedBackends('add');
+    F64x3.add(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x4) {
+    if (!(b instanceof F64x4) || !(out instanceof F64x4)) mixedBackends('add');
+    F64x4.add(a, b, out);
+    return out;
+  }
+  throw new TypeError('expected a Real value');
+}
+
+function destSub(a: Real, b: Real, out: Real): Real {
+  if (a instanceof Fixed) {
+    if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits) mixedBackends('sub');
+    out.bn = a.bn - b.bn;
+    out.sig = 0;
+    return out;
+  }
+  if (a instanceof F64) {
+    if (!(b instanceof F64) || !(out instanceof F64)) mixedBackends('sub');
+    out.x = a.x - b.x;
+    return out;
+  }
+  if (a instanceof F64x2) {
+    if (!(b instanceof F64x2) || !(out instanceof F64x2)) mixedBackends('sub');
+    F64x2.sub(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x3) {
+    if (!(b instanceof F64x3) || !(out instanceof F64x3)) mixedBackends('sub');
+    F64x3.sub(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x4) {
+    if (!(b instanceof F64x4) || !(out instanceof F64x4)) mixedBackends('sub');
+    F64x4.sub(a, b, out);
+    return out;
+  }
+  throw new TypeError('expected a Real value');
+}
+
+function destMul(a: Real, b: Real, out: Real): Real {
+  if (a instanceof Fixed) {
+    if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits) mixedBackends('mul');
+    out.bn = (a.bn * b.bn) >> a.sh;
+    out.sig = 0;
+    return out;
+  }
+  if (a instanceof F64) {
+    if (!(b instanceof F64) || !(out instanceof F64)) mixedBackends('mul');
+    out.x = a.x * b.x;
+    return out;
+  }
+  if (a instanceof F64x2) {
+    if (!(b instanceof F64x2) || !(out instanceof F64x2)) mixedBackends('mul');
+    F64x2.mul(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x3) {
+    if (!(b instanceof F64x3) || !(out instanceof F64x3)) mixedBackends('mul');
+    F64x3.mul(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x4) {
+    if (!(b instanceof F64x4) || !(out instanceof F64x4)) mixedBackends('mul');
+    F64x4.mul(a, b, out);
+    return out;
+  }
+  throw new TypeError('expected a Real value');
+}
+
+function destDiv(a: Real, b: Real, out: Real): Real {
+  if (a instanceof Fixed) {
+    if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits) mixedBackends('div');
+    const yBn = b.bn;
+    if (yBn === 0n) throw new RangeError('Fixed.div: division by zero');
+    out.bn = (a.bn << a.sh) / yBn;
+    out.sig = 0;
+    return out;
+  }
+  if (a instanceof F64) {
+    if (!(b instanceof F64) || !(out instanceof F64)) mixedBackends('div');
+    out.x = a.x / b.x;
+    return out;
+  }
+  if (a instanceof F64x2) {
+    if (!(b instanceof F64x2) || !(out instanceof F64x2)) mixedBackends('div');
+    F64x2.div(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x3) {
+    if (!(b instanceof F64x3) || !(out instanceof F64x3)) mixedBackends('div');
+    F64x3.div(a, b, out);
+    return out;
+  }
+  if (a instanceof F64x4) {
+    if (!(b instanceof F64x4) || !(out instanceof F64x4)) mixedBackends('div');
+    F64x4.div(a, b, out);
+    return out;
+  }
+  throw new TypeError('expected a Real value');
 }
 
 function destUn(
@@ -230,21 +327,32 @@ function destUn(
   a: Real,
   out: Real,
 ): Real {
-  assertSameBackend(a, out, op);
-  const src = asBackend(a);
-  const dst = asBackend(out);
-  if (src instanceof F64) {
-    F64[op](src, dst as F64);
-  } else if (src instanceof F64x2) {
-    F64x2[op](src, dst as F64x2);
-  } else if (src instanceof F64x3) {
-    F64x3[op](src, dst as F64x3);
-  } else if (src instanceof F64x4) {
-    F64x4[op](src, dst as F64x4);
-  } else {
-    Fixed[op](src as Fixed, dst as Fixed);
+  if (a instanceof Fixed) {
+    if (!(out instanceof Fixed) || a.bits !== out.bits) mixedBackends(op);
+    Fixed[op](a, out);
+    return out;
   }
-  return out;
+  if (a instanceof F64) {
+    if (!(out instanceof F64)) mixedBackends(op);
+    F64[op](a, out);
+    return out;
+  }
+  if (a instanceof F64x2) {
+    if (!(out instanceof F64x2)) mixedBackends(op);
+    F64x2[op](a, out);
+    return out;
+  }
+  if (a instanceof F64x3) {
+    if (!(out instanceof F64x3)) mixedBackends(op);
+    F64x3[op](a, out);
+    return out;
+  }
+  if (a instanceof F64x4) {
+    if (!(out instanceof F64x4)) mixedBackends(op);
+    F64x4[op](a, out);
+    return out;
+  }
+  throw new TypeError('expected a Real value');
 }
 
 /** Allocate a copy of `x` on the same backend. */
@@ -256,10 +364,10 @@ const RealFn = RealCtor as RealConstructor;
 RealFn.from = realFrom;
 RealFn.One = realOne;
 RealFn.clone = clone;
-RealFn.add = (a, b, out) => destBin('add', a, b, out);
-RealFn.sub = (a, b, out) => destBin('sub', a, b, out);
-RealFn.mul = (a, b, out) => destBin('mul', a, b, out);
-RealFn.div = (a, b, out) => destBin('div', a, b, out);
+RealFn.add = destAdd;
+RealFn.sub = destSub;
+RealFn.mul = destMul;
+RealFn.div = destDiv;
 RealFn.sqrt = (a, out) => destUn('sqrt', a, out);
 RealFn.abs = (a, out) => destUn('abs', a, out);
 RealFn.neg = (a, out) => destUn('neg', a, out);
@@ -269,11 +377,6 @@ RealFn.sqr = (a, out) => destUn('sqr', a, out);
 /** Allocate a zero of the chosen backend. */
 export const Real: RealConstructor = RealFn;
 
-function allocBin(op: 'add' | 'sub' | 'mul' | 'div', a: Real, b: Real): Real {
-  const out = clone(a);
-  return destBin(op, a, b, out);
-}
-
 function allocUn(op: 'sqrt' | 'abs' | 'neg' | 'inv' | 'sqr', a: Real): Real {
   const out = clone(a);
   return destUn(op, a, out);
@@ -281,22 +384,22 @@ function allocUn(op: 'sqrt' | 'abs' | 'neg' | 'inv' | 'sqr', a: Real): Real {
 
 /** Allocate `a + b`. Inputs stay unchanged. */
 export function add(a: Real, b: Real): Real {
-  return allocBin('add', a, b);
+  return destAdd(a, b, clone(a));
 }
 
 /** Allocate `a - b`. Inputs stay unchanged. */
 export function sub(a: Real, b: Real): Real {
-  return allocBin('sub', a, b);
+  return destSub(a, b, clone(a));
 }
 
 /** Allocate `a * b`. Inputs stay unchanged. */
 export function mul(a: Real, b: Real): Real {
-  return allocBin('mul', a, b);
+  return destMul(a, b, clone(a));
 }
 
 /** Allocate `a / b`. Inputs stay unchanged. */
 export function div(a: Real, b: Real): Real {
-  return allocBin('div', a, b);
+  return destDiv(a, b, clone(a));
 }
 
 /** Allocate `sqrt(a)`. Input stays unchanged. */
@@ -330,24 +433,12 @@ export function cmp(a: Real, b: Real): int {
   return asBackend(a).cmp(asBackend(b) as any);
 }
 
-/** Fused Mandelbrot step `(zx, zy) <- (zx + i zy)^2 + (cx + i cy)`. Mutates `zx` and `zy`. */
-export function csqrAdd(zx: Real, zy: Real, cx: Real, cy: Real): void {
-  assertSameBackend(zx, zy, 'csqrAdd');
-  assertSameBackend(zx, cx, 'csqrAdd');
-  assertSameBackend(zx, cy, 'csqrAdd');
-  const x = asBackend(zx);
-  const y = asBackend(zy);
-  const cxb = asBackend(cx);
-  const cyb = asBackend(cy);
-  if (x instanceof F64) {
-    F64.csqrAdd(x, y as F64, cxb as F64, cyb as F64);
-  } else if (x instanceof F64x2) {
-    F64x2.csqrAdd(x, y as F64x2, cxb as F64x2, cyb as F64x2);
-  } else if (x instanceof F64x3) {
-    F64x3.csqrAdd(x, y as F64x3, cxb as F64x3, cyb as F64x3);
-  } else if (x instanceof F64x4) {
-    F64x4.csqrAdd(x, y as F64x4, cxb as F64x4, cyb as F64x4);
-  } else {
-    Fixed.csqrAdd(x as Fixed, y as Fixed, cxb as Fixed, cyb as Fixed);
-  }
+/** Fused Mandelbrot step `(x, y) <- (x + i y)^2 + (cx + i cy)`. Mutates `zx` and `zy`. */
+export function csqrAdd(spec: RealSpec): (zx: Real, zy: Real, xx: Real, yy: Real, xy: Real, cx: Real, cy: Real) => void {
+  const tier = resolveTier(spec);
+  if (tier === 'f64') return (x, y, xx, yy, xy, cx, cy) => F64.csqrAdd(x as F64, y as F64, xx as F64, yy as F64, xy as F64, cx as F64, cy as F64);
+  if (tier === 'f64x2') return (x, y, xx, yy, xy, cx, cy) => F64x2.csqrAdd(x as F64x2, y as F64x2, xx as F64x2, yy as F64x2, xy as F64x2, cx as F64x2, cy as F64x2);
+  if (tier === 'f64x3') return (x, y, xx, yy, xy, cx, cy) => F64x3.csqrAdd(x as F64x3, y as F64x3, xx as F64x3, yy as F64x3, xy as F64x3, cx as F64x3, cy as F64x3);
+  if (tier === 'f64x4') return (x, y, xx, yy, xy, cx, cy) => F64x4.csqrAdd(x as F64x4, y as F64x4, xx as F64x4, yy as F64x4, xy as F64x4, cx as F64x4, cy as F64x4);
+  return (x, y, xx, yy, xy, cx, cy) => Fixed.csqrAdd(x as Fixed, y as Fixed, xx as Fixed, yy as Fixed, xy as Fixed, cx as Fixed, cy as Fixed);
 }

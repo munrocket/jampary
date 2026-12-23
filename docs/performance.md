@@ -48,25 +48,22 @@ Demo inner loops use `out.copy(a).add(b)`.
 Create the working values once. Reset them with `copy` or `from` instead of allocating on every iteration.
 
 ```js
-import { Real, csqrAdd } from 'jampary';
+import { Real } from 'jampary';
 
 const spec = 26;
-const cx = Real.from(cxDecimal, spec);
-const cy = Real.from(cyDecimal, spec);
-const zx = Real(spec);
-const zy = Real(spec);
+let x = Real(spec); y = Real(spec);
+let xx = Real(spec), yy = Real(spec), xy = Real(spec);
+const four = Real(4), zero = Real(0);
+const csqrAdd = Real.csqrAdd(spec);
 
 for (let pixel = 0; pixel < n; pixel++) {
-  zx.from('0');
-  zy.from('0');
+  x.copy(zero); y.copy(zero);
+  xx.copy(zero); yy.copy(zero); xy.copy(zero);
   let iter = 0;
-  while (iter < maxIter) {
-    const x = zx.toNumber();
-    const y = zy.toNumber();
-    if (x * x + y * y > 4) break;
-    csqrAdd(zx, zy, cx, cy);
-    iter++;
+  while (iter++ < maxIter, xx.add(yy).lt(four)) {
+    csqrAdd(x, y, xx, yy, xy, cx, cy);
   }
+  colorizer(maxIter, iter - 1, buffer, pixel);
 }
 ```
 

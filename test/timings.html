@@ -136,7 +136,7 @@
         { key: 'log', label: 'log' },
         { key: 'pow', label: 'pow' },
         { key: 'opsMean', label: '+-*/ ops mean' },
-        { key: 'trigsMean', label: 'trigs mean' },
+        { key: 'convMean', label: 'conv mean' },
         { key: 'mathMean', label: 'math mean' }
       ];
       var SERIES_COLORS = {
@@ -262,25 +262,26 @@
         thead.appendChild(headRow);
         table.appendChild(thead);
         var tbody = document.createElement('tbody');
+        var mdGrades = grades.filter(function (grade) { return grade.digits !== 1000; });
         var md = [
-          '| library | ' + grades.map(function (grade) { return grade.digits + ' digits'; }).join(' | ') + ' |',
-          '| ' + ['---'].concat(grades.map(function () { return '---'; })).join(' | ') + ' |'
+          '| library | ' + mdGrades.map(function (grade) { return grade.digits + ' digits'; }).join(' | ') + ' |',
+          '| ' + ['---'].concat(mdGrades.map(function () { return '---'; })).join(' | ') + ' |'
         ];
         names.forEach(function (name) {
           var tr = document.createElement('tr');
           var nameCell = document.createElement('td');
           nameCell.textContent = name;
           tr.appendChild(nameCell);
-          var mdCells = [];
           grades.forEach(function (grade) {
             var td = document.createElement('td');
             var value = formatAbsolute(rawValue(name, grade.digits));
             td.textContent = value;
             tr.appendChild(td);
-            mdCells.push(value);
           });
           tbody.appendChild(tr);
-          md.push('| ' + name + ' | ' + mdCells.join(' | ') + ' |');
+          md.push('| ' + name + ' | ' + mdGrades.map(function (grade) {
+            return formatAbsolute(rawValue(name, grade.digits));
+          }).join(' | ') + ' |');
         });
         table.appendChild(tbody);
         numbersEl.appendChild(table);

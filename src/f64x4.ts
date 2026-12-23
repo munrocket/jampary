@@ -614,18 +614,20 @@ export class F64x4 {
   }
 
   /**
-   * Fused zero-allocation 212-bit Mandelbrot step `(zx, zy) = (zx + i*zy)^2 + (cx + i*cy)`.
+   * Fused zero-allocation 212-bit Mandelbrot step using cached squares and product:
+   *   `x = xx - yy + cx`, `y = 2*xy + cy`,
+   *   `xx = x^2`, `yy = y^2`, `xy = x*y`.
    * Branchless Hida–Li–Bailey `sqr` + `mul` + `add` (14 EFTs total, 0 heap allocations).
    */
-  static csqrAdd(zx: F64x4, zy: F64x4, cx: F64x4, cy: F64x4): void {
-    const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2, x3 = zx.x3;
-    const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2, y3 = zy.x3;
-    qdSqr(x0, x1, x2, x3, _qt1);
-    qdSqr(y0, y1, y2, y3, _qt2);
-    mul44(x0, x1, x2, x3, y0, y1, y2, y3, _qt3);
-    add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, -_qt2.x0, -_qt2.x1, -_qt2.x2, -_qt2.x3, _qt1);
-    add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, zx);
-    add44(2.0 * _qt3.x0, 2.0 * _qt3.x1, 2.0 * _qt3.x2, 2.0 * _qt3.x3, cy.x0, cy.x1, cy.x2, cy.x3, zy);
+  static csqrAdd(x: F64x4, y: F64x4, xx: F64x4, yy: F64x4, xy: F64x4, cx: F64x4, cy: F64x4): void {
+    add44(xx.x0, xx.x1, xx.x2, xx.x3, -yy.x0, -yy.x1, -yy.x2, -yy.x3, _qt1);
+    add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, x);
+    add44(2.0 * xy.x0, 2.0 * xy.x1, 2.0 * xy.x2, 2.0 * xy.x3, cy.x0, cy.x1, cy.x2, cy.x3, y);
+    const x0 = x.x0, x1 = x.x1, x2 = x.x2, x3 = x.x3;
+    const y0 = y.x0, y1 = y.x1, y2 = y.x2, y3 = y.x3;
+    qdSqr(x0, x1, x2, x3, xx);
+    qdSqr(y0, y1, y2, y3, yy);
+    mul44(x0, x1, x2, x3, y0, y1, y2, y3, xy);
   }
 
   /* Static comparisons */

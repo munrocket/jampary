@@ -1,9 +1,6 @@
 function mixedBackends(op) {
     throw new TypeError(`${op}: mixed backends`);
 }
-function isFixedValue(x) {
-    return x != null && typeof x.bn === 'bigint' && typeof x.bits === 'number';
-}
 const LOG2_10 = Math.LOG2E * Math.LN10;
 const LOG10_2 = Math.LOG10E * Math.LN2;
 const GUARD_BITS = 16;
@@ -79,17 +76,26 @@ function pow2Big(n) {
     }
     return p;
 }
-const _pow10Cache = new Map([
-    [0, 1n],
-    [1, 10n],
-    [2, 100n],
-    [4, 10000n],
-    [8, 100000000n],
-    [16, 10000000000000000n],
-]);
+const _pow10Arr = new Array(1024);
+_pow10Arr[0] = 1n;
+_pow10Arr[1] = 10n;
+_pow10Arr[2] = 100n;
+_pow10Arr[4] = 10000n;
+_pow10Arr[8] = 100000000n;
+_pow10Arr[16] = 10000000000000000n;
+const _pow10Cache = new Map();
 function pow10(n) {
     if (n <= 0)
         return 1n;
+    if (n < 1024) {
+        let v = _pow10Arr[n];
+        if (v !== undefined)
+            return v;
+        const half = pow10(n >>> 1);
+        v = (n & 1) ? half * half * 10n : half * half;
+        _pow10Arr[n] = v;
+        return v;
+    }
     let v = _pow10Cache.get(n);
     if (v !== undefined)
         return v;
@@ -99,112 +105,137 @@ function pow10(n) {
         _pow10Cache.set(n, v);
     return v;
 }
-const _invPow10Cache = new Map();
+const _invPow10ByBits = new Map();
+let _invLastBits = -1;
+let _invLastArr = undefined;
 function invPow10(fracDigits, bits) {
-    const key = bits * 65536 + fracDigits;
-    let hit = _invPow10Cache.get(key);
+    let arr;
+    if (bits === _invLastBits) {
+        arr = _invLastArr;
+    }
+    else {
+        arr = _invPow10ByBits.get(bits);
+        if (arr === undefined) {
+            if (_invPow10ByBits.size >= 32) {
+                const first = _invPow10ByBits.keys().next().value;
+                if (first !== undefined)
+                    _invPow10ByBits.delete(first);
+            }
+            arr = [];
+            _invPow10ByBits.set(bits, arr);
+        }
+        _invLastBits = bits;
+        _invLastArr = arr;
+    }
+    let hit = arr[fracDigits];
     if (hit !== undefined)
         return hit;
     const bk = Math.ceil(fracDigits * LOG2_10);
-    const shift = bk + 64;
+    const shift = bk + 32;
+    const sh = shiftBig(shift);
     const invR = (1n << shiftBig(bits + shift)) / pow10(fracDigits);
     hit = {
         invR,
-        shift,
-        mask: (1n << shiftBig(shift)) - 1n,
+        sh,
         half: 1n << shiftBig(shift - 1),
     };
-    if (_invPow10Cache.size >= 2048) {
-        const first = _invPow10Cache.keys().next().value;
-        if (first !== undefined)
-            _invPow10Cache.delete(first);
-    }
-    _invPow10Cache.set(key, hit);
+    if (fracDigits < 4096)
+        arr[fracDigits] = hit;
     return hit;
 }
-function mulInvPow10(decInt, fracDigits, bits) {
-    const { invR, shift, mask, half } = invPow10(fracDigits, bits);
-    const prod = decInt * invR;
-    let mag = prod >> shiftBig(shift);
-    const rem = prod & mask;
-    if (rem > half || (rem === half && (mag & 1n) === 1n))
-        mag += 1n;
-    return mag;
+function mulInvPow10(fracBig, fracDigits, bits) {
+    const e = invPow10(fracDigits, bits);
+    return (fracBig * e.invR + e.half) >> e.sh;
 }
-const PLAIN_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
-const SCI_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+$/;
-function tryParseFixedPlain(s, bits) {
-    const plain = PLAIN_DECIMAL.test(s);
-    if (!plain && !SCI_DECIMAL.test(s))
-        return null;
+function tryParseFixedPlain(s, bits, dst) {
     const n = s.length;
+    if (n === 0)
+        return null;
     let i = 0;
     const c0 = s.charCodeAt(0);
     const neg = c0 === 45;
     if (neg || c0 === 43)
         i = 1;
-    let expPos = -1;
-    if (!plain) {
-        expPos = s.indexOf('e', i);
-        if (expPos < 0)
-            expPos = s.indexOf('E', i);
-    }
-    const bodyEnd = expPos >= 0 ? expPos : n;
+    if (i >= n)
+        return null;
     const dot = s.indexOf('.', i);
-    const intStart = i;
-    const intEnd = dot < 0 || dot > bodyEnd ? bodyEnd : dot;
-    const fracStart = dot < 0 || dot > bodyEnd ? bodyEnd : dot + 1;
-    const fracLen = bodyEnd - fracStart;
-    const intLen = intEnd - intStart;
-    let p = intStart;
-    while (p < intEnd && s.charCodeAt(p) === 48)
-        p++;
-    let raw;
-    if (p < intEnd) {
-        raw = fracStart < bodyEnd ? s.slice(p, intEnd) + s.slice(fracStart, bodyEnd) : s.slice(p, intEnd);
-    }
-    else {
-        let q = fracStart;
-        while (q < bodyEnd && s.charCodeAt(q) === 48)
-            q++;
-        if (q >= bodyEnd)
-            return new Fixed(0n, bits > 0 ? bits : DEFAULT_BITS, 0);
-        raw = s.slice(q, bodyEnd);
-    }
-    let exp10 = 0;
-    if (expPos >= 0) {
-        let k = expPos + 1;
-        let expNeg = false;
-        const ec = s.charCodeAt(k);
-        if (ec === 45) {
-            expNeg = true;
-            k++;
+    const intEnd = dot >= 0 ? dot : n;
+    const intLen = intEnd - i;
+    const fracStart = dot >= 0 ? dot + 1 : n;
+    const fracLen = n - fracStart;
+    if (intLen === 0 && fracLen === 0)
+        return null;
+    if (bits > 0 && intLen <= 12) {
+        let intVal = 0;
+        let intSig = 0;
+        for (let j = i; j < intEnd; j++) {
+            const d = s.charCodeAt(j) - 48;
+            if (d < 0 || d > 9)
+                return null;
+            intVal = intVal * 10 + d;
+            if (intSig > 0 || d !== 0)
+                intSig++;
         }
-        else if (ec === 43)
-            k++;
-        for (; k < n; k++)
-            exp10 = exp10 * 10 + (s.charCodeAt(k) - 48);
-        if (expNeg)
-            exp10 = -exp10;
+        const sh = dst !== null ? dst.sh : shiftBig(bits);
+        let mag;
+        let sig;
+        if (fracLen === 0) {
+            if (intVal === 0) {
+                if (dst !== null) {
+                    dst.bn = 0n;
+                    dst.sig = 0;
+                    return dst;
+                }
+                return new Fixed(0n, bits, 0);
+            }
+            mag = BigInt(intVal) << sh;
+            sig = intSig;
+        }
+        else {
+            let q = fracStart;
+            while (q < n && s.charCodeAt(q) === 48)
+                q++;
+            if (q === n) {
+                if (intVal === 0) {
+                    if (dst !== null) {
+                        dst.bn = 0n;
+                        dst.sig = 0;
+                        return dst;
+                    }
+                    return new Fixed(0n, bits, 0);
+                }
+                mag = BigInt(intVal) << sh;
+                sig = intSig + fracLen;
+            }
+            else {
+                const fc = s.charCodeAt(q);
+                const lc = s.charCodeAt(n - 1);
+                if (fc < 49 || fc > 57 || lc < 48 || lc > 57)
+                    return null;
+                let fracBig;
+                try {
+                    fracBig = BigInt(s.slice(q));
+                }
+                catch {
+                    return null;
+                }
+                mag = fracLen <= bits
+                    ? mulInvPow10(fracBig, fracLen, bits)
+                    : divRoundHalfEven(fracBig << sh, pow10(fracLen));
+                if (intVal !== 0)
+                    mag += BigInt(intVal) << sh;
+                sig = intSig > 0 ? intSig + fracLen : n - q;
+            }
+        }
+        const bn = neg ? -mag : mag;
+        if (dst !== null) {
+            dst.bn = bn;
+            dst.sig = sig;
+            return dst;
+        }
+        return new Fixed(bn, bits, sig);
     }
-    const inputSig = raw.length;
-    const decExp = exp10 - fracLen;
-    const mag10 = decExp + inputSig - 1;
-    const minSig = Math.max(inputSig, 18);
-    const need = Math.ceil((minSig - mag10) * LOG2_10) + GUARD_BITS;
-    const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63);
-    const decInt = BigInt(raw);
-    let mag;
-    if (decExp >= 0) {
-        mag = (decExp === 0 ? decInt : decInt * pow10(decExp)) << shiftBig(b);
-    }
-    else if (expPos < 0 && bits > 0 && intLen <= 9) {
-        mag = mulInvPow10(decInt, -decExp, b);
-    }
-    else {
-        mag = divRoundHalfEven(decInt << shiftBig(b), pow10(-decExp));
-    }
-    return new Fixed(neg ? -mag : mag, b, inputSig);
+    return null;
 }
 function bitLength(mag) {
     if (mag === 0n)
@@ -258,6 +289,7 @@ function ldexp(m, exp) {
 }
 const _halfBitArr = new Array(4096);
 const _stickyMaskArr = new Array(4096);
+const _fracMaskArr = new Array(4096);
 function halfBitBig(shift) {
     if (shift > 0 && shift < 4096) {
         let s = _halfBitArr[shift];
@@ -279,6 +311,14 @@ function stickyMaskBig(shift) {
         return s;
     }
     return halfBitBig(shift) - 1n;
+}
+function fracMaskBig(bits) {
+    let s = _fracMaskArr[bits];
+    if (s === undefined) {
+        s = (1n << shiftBig(bits)) - 1n;
+        _fracMaskArr[bits] = s;
+    }
+    return s;
 }
 function shiftRightRoundHalfEven(k, shift) {
     if (shift <= 0)
@@ -440,6 +480,42 @@ function makeRounded(bn, bits, digits) {
     }
     return new Fixed(bn, bits, d);
 }
+const _TEN15_N = 1000000000000000n;
+const _PAD15 = '000000000000000';
+function padWidth(x, w) {
+    const s = '' + x;
+    return s.length < w ? _PAD15.slice(15 - (w - s.length)) + s : s;
+}
+function decExact(v, d) {
+    if (d <= 15)
+        return padWidth(Number(v), d);
+    if (d <= 30) {
+        const hi = v / _TEN15_N;
+        const lo = v - hi * _TEN15_N;
+        return padWidth(Number(hi), d - 15) + padWidth(Number(lo), 15);
+    }
+    const half = d >>> 1;
+    const p = pow10(half);
+    const hi = v / p;
+    const lo = v - hi * p;
+    return decExact(hi, d - half) + decExact(lo, half);
+}
+function bigIntToDecimal(v, d) {
+    if (d <= 15)
+        return '' + Number(v);
+    if (d <= 30) {
+        const hi = v / _TEN15_N;
+        const lo = v - hi * _TEN15_N;
+        return hi === 0n ? ('' + Number(lo)) : ('' + Number(hi) + padWidth(Number(lo), 15));
+    }
+    const half = d >>> 1;
+    const p = pow10(half);
+    const hi = v / p;
+    const lo = v - hi * p;
+    if (hi === 0n)
+        return bigIntToDecimal(lo, half);
+    return bigIntToDecimal(hi, d - half) + decExact(lo, half);
+}
 function computeScaledDigits(mag, bits, d, e10) {
     const p = d - 1 - e10;
     if (p >= 0)
@@ -447,11 +523,18 @@ function computeScaledDigits(mag, bits, d, e10) {
     return divRoundHalfEven(mag, pow10(-p) << shiftBig(bits));
 }
 function finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros) {
-    let rawDigits = scaled.toString();
-    if (keepTrailingZeros && rawDigits.length < d)
-        rawDigits += '0'.repeat(d - rawDigits.length);
-    else if (!keepTrailingZeros)
-        rawDigits = rawDigits.replace(/0+$/, '') || '0';
+    let rawDigits = bigIntToDecimal(scaled, d);
+    if (keepTrailingZeros) {
+        if (rawDigits.length < d)
+            rawDigits += '0'.repeat(d - rawDigits.length);
+    }
+    else {
+        let end = rawDigits.length;
+        while (end > 1 && rawDigits.charCodeAt(end - 1) === 48)
+            end--;
+        if (end < rawDigits.length)
+            rawDigits = rawDigits.slice(0, end);
+    }
     const sign = neg ? '-' : '';
     if (forceScientific || exp10 < -300 || exp10 >= 300) {
         const mant = rawDigits.length > 1 ? `${rawDigits[0]}.${rawDigits.slice(1)}` : rawDigits;
@@ -464,12 +547,109 @@ function finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros)
         return `${sign}${rawDigits}${'0'.repeat(dotPos - rawDigits.length)}`;
     return `${sign}${rawDigits.slice(0, dotPos)}.${rawDigits.slice(dotPos)}`;
 }
+const _POW10_NUM = [
+    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000,
+    1000000000, 10000000000, 100000000000, 1000000000000,
+    10000000000000, 100000000000000, 1000000000000000,
+];
+const _fmtChunks = new Array(16);
+function tryFormatFixedFast(neg, mag, bits, d, keepTrailingZeros) {
+    const sh = shiftBig(bits);
+    const mask = fracMaskBig(bits);
+    const half = halfBitBig(bits);
+    const intBig = mag >> sh;
+    let prefix;
+    let frac;
+    let moreDigits;
+    let hasDotPrefix;
+    if (intBig > 0n) {
+        if (intBig >= _TEN15_N)
+            return null;
+        const ipStr = '' + Number(intBig);
+        const ipLen = ipStr.length;
+        if (d <= ipLen)
+            return null;
+        prefix = (neg ? '-' : '') + ipStr;
+        frac = mag & mask;
+        moreDigits = d - ipLen;
+        hasDotPrefix = false;
+    }
+    else {
+        frac = mag * _TEN15_N;
+        const q0 = Number(frac >> sh);
+        if (q0 === 0)
+            return null;
+        frac &= mask;
+        const q0Str = '' + q0;
+        const have = q0Str.length;
+        if (d <= have)
+            return null;
+        const leadZeros = 15 - have;
+        prefix = (neg ? '-0.' : '0.') + (leadZeros > 0 ? _PAD15.slice(15 - leadZeros) : '') + q0Str;
+        moreDigits = d - have;
+        hasDotPrefix = true;
+    }
+    const nChunks = Math.floor(moreDigits / 15);
+    const rem = moreDigits - nChunks * 15;
+    for (let i = 0; i < nChunks; i++) {
+        frac *= _TEN15_N;
+        _fmtChunks[i] = Number(frac >> sh);
+        frac &= mask;
+    }
+    let last = 0;
+    if (rem > 0) {
+        frac *= pow10(rem);
+        last = Number(frac >> sh);
+        frac &= mask;
+        if (frac > half || (frac === half && (last & 1) === 1)) {
+            last += 1;
+            if (last >= _POW10_NUM[rem])
+                return null;
+        }
+    }
+    else {
+        last = _fmtChunks[nChunks - 1];
+        if (frac > half || (frac === half && (last & 1) === 1)) {
+            last += 1;
+            if (last >= 1000000000000000)
+                return null;
+            _fmtChunks[nChunks - 1] = last;
+        }
+    }
+    let fracStr = '';
+    for (let i = 0; i < nChunks; i++) {
+        fracStr += padWidth(_fmtChunks[i], 15);
+    }
+    if (rem > 0)
+        fracStr += padWidth(last, rem);
+    if (keepTrailingZeros) {
+        return hasDotPrefix ? prefix + fracStr : prefix + '.' + fracStr;
+    }
+    let end = fracStr.length;
+    while (end > 0 && fracStr.charCodeAt(end - 1) === 48)
+        end--;
+    if (end === 0) {
+        if (!hasDotPrefix)
+            return prefix;
+        let pe = prefix.length;
+        while (pe > 1 && prefix.charCodeAt(pe - 1) === 48)
+            pe--;
+        return pe < prefix.length ? prefix.slice(0, pe) : prefix;
+    }
+    const trimmed = end < fracStr.length ? fracStr.slice(0, end) : fracStr;
+    return hasDotPrefix ? prefix + trimmed : prefix + '.' + trimmed;
+}
 function formatFixed(bn, bits, sig, forceScientific, keepTrailingZeros = false) {
     if (bn === 0n)
         return '0';
     const neg = bn < 0n;
     const mag = neg ? -bn : bn;
     const d = Math.max(1, sig | 0);
+    if (!forceScientific && d <= 220 && bits > 0 && bits < 4096) {
+        const fast = tryFormatFixedFast(neg, mag, bits, d, keepTrailingZeros);
+        if (fast !== null)
+            return fast;
+    }
     const hiBound = pow10(d);
     const loBound = pow10(d - 1);
     const approx = binToNumber(bn, bits);
@@ -505,19 +685,22 @@ class Fixed {
     constructor(bn = 0n, bits = DEFAULT_BITS, sig = 0) {
         this.bn = bn;
         this.bits = bits;
+        this.sh = shiftBig(bits);
         this.sig = sig;
     }
     set(bn, bits = this.bits, sig = 0) {
         this.bn = bn;
-        this.bits = bits;
+        if (bits !== this.bits) {
+            this.bits = bits;
+            this.sh = shiftBig(bits);
+        }
         this.sig = sig;
         return this;
     }
     copy(X) {
-        if (!isFixedValue(X) || X.bits !== this.bits)
+        if (!(X instanceof Fixed) || X.bits !== this.bits)
             mixedBackends('copy');
         this.bn = X.bn;
-        this.bits = X.bits;
         this.sig = X.sig;
         return this;
     }
@@ -527,28 +710,37 @@ class Fixed {
     from(v) {
         const bits = this.bits;
         if (typeof v === 'string') {
-            const parsed = Fixed.fromString(v, bits);
+            const s = (v.length > 0 && v.charCodeAt(0) > 32 && v.charCodeAt(v.length - 1) > 32) ? v : v.trim();
+            if (tryParseFixedPlain(s, bits, this) !== null)
+                return this;
+            const parsed = Fixed.fromString(s, bits);
             this.bn = parsed.bn;
-            this.bits = parsed.bits;
             this.sig = parsed.sig;
-            if (this.bits !== bits)
+            if (parsed.bits !== bits) {
+                this.bits = parsed.bits;
+                this.sh = parsed.sh;
                 this.rescale(bits);
+            }
             return this;
         }
         if (v instanceof Fixed) {
             this.bn = v.bn;
-            this.bits = v.bits;
             this.sig = v.sig;
-            if (this.bits !== bits)
+            if (v.bits !== bits) {
+                this.bits = v.bits;
+                this.sh = v.sh;
                 this.rescale(bits);
+            }
             return this;
         }
         const parsed = Fixed.from(v);
         this.bn = parsed.bn;
-        this.bits = parsed.bits;
         this.sig = parsed.sig;
-        if (this.bits !== bits)
+        if (parsed.bits !== bits) {
+            this.bits = parsed.bits;
+            this.sh = parsed.sh;
             this.rescale(bits);
+        }
         return this;
     }
     rescale(targetBits) {
@@ -556,10 +748,12 @@ class Fixed {
         if (diff > 0) {
             this.bn = this.bn << shiftBig(diff);
             this.bits = targetBits;
+            this.sh = shiftBig(targetBits);
         }
         else if (diff < 0) {
             this.bn = shiftRightRoundHalfEven(this.bn, -diff);
             this.bits = targetBits;
+            this.sh = shiftBig(targetBits);
         }
         return this;
     }
@@ -610,7 +804,7 @@ class Fixed {
     }
     static fromString(str, bits = 0) {
         const s = (str.length > 0 && str.charCodeAt(0) > 32 && str.charCodeAt(str.length - 1) > 32) ? str : str.trim();
-        const fast = tryParseFixedPlain(s, bits);
+        const fast = tryParseFixedPlain(s, bits, null);
         if (fast !== null)
             return fast;
         const n = s.length;
@@ -697,9 +891,6 @@ class Fixed {
         let mag;
         if (decExp >= 0) {
             mag = (decInt * pow10(decExp)) << shiftBig(b);
-        }
-        else if (expPos < 0 && bits > 0 && intPart.length <= 9) {
-            mag = mulInvPow10(decInt, -decExp, b);
         }
         else {
             mag = divRoundHalfEven(decInt << shiftBig(b), pow10(-decExp));
@@ -926,7 +1117,10 @@ class Fixed {
     }
     static abs(X, out) {
         out.bn = X.bn < 0n ? -X.bn : X.bn;
-        out.bits = X.bits;
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = X.sig;
     }
     static sign(X) {
@@ -944,69 +1138,99 @@ class Fixed {
     }
     static neg(X, out) {
         out.bn = -X.bn;
-        out.bits = X.bits;
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = X.sig;
     }
     static add(X, Y, out) {
-        const xBn = X.bn, xBits = X.bits;
-        const yBn = Y.bn, yBits = Y.bits;
+        const xBits = X.bits;
+        const yBits = Y.bits;
         if (xBits === yBits) {
-            out.bn = xBn + yBn;
-            out.bits = xBits;
+            out.bn = X.bn + Y.bn;
+            if (out.bits !== xBits) {
+                out.bits = xBits;
+                out.sh = X.sh;
+            }
         }
         else if (xBits > yBits) {
-            out.bn = xBn + (yBn << shiftBig(xBits - yBits));
-            out.bits = xBits;
+            out.bn = X.bn + (Y.bn << shiftBig(xBits - yBits));
+            if (out.bits !== xBits) {
+                out.bits = xBits;
+                out.sh = X.sh;
+            }
         }
         else {
-            out.bn = (xBn << shiftBig(yBits - xBits)) + yBn;
-            out.bits = yBits;
+            out.bn = (X.bn << shiftBig(yBits - xBits)) + Y.bn;
+            if (out.bits !== yBits) {
+                out.bits = yBits;
+                out.sh = Y.sh;
+            }
         }
         out.sig = 0;
     }
     static sub(X, Y, out) {
-        const xBn = X.bn, xBits = X.bits;
-        const yBn = Y.bn, yBits = Y.bits;
+        const xBits = X.bits;
+        const yBits = Y.bits;
         if (xBits === yBits) {
-            out.bn = xBn - yBn;
-            out.bits = xBits;
+            out.bn = X.bn - Y.bn;
+            if (out.bits !== xBits) {
+                out.bits = xBits;
+                out.sh = X.sh;
+            }
         }
         else if (xBits > yBits) {
-            out.bn = xBn - (yBn << shiftBig(xBits - yBits));
-            out.bits = xBits;
+            out.bn = X.bn - (Y.bn << shiftBig(xBits - yBits));
+            if (out.bits !== xBits) {
+                out.bits = xBits;
+                out.sh = X.sh;
+            }
         }
         else {
-            out.bn = (xBn << shiftBig(yBits - xBits)) - yBn;
-            out.bits = yBits;
+            out.bn = (X.bn << shiftBig(yBits - xBits)) - Y.bn;
+            if (out.bits !== yBits) {
+                out.bits = yBits;
+                out.sh = Y.sh;
+            }
         }
         out.sig = 0;
     }
     static mul(X, Y, out) {
-        const xBn = X.bn, xBits = X.bits;
-        const yBn = Y.bn, yBits = Y.bits;
-        out.bn = (xBn * yBn) >> shiftBig(yBits);
-        out.bits = xBits;
+        out.bn = (X.bn * Y.bn) >> Y.sh;
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static div(X, Y, out) {
-        if (Y.bn === 0n)
+        const yBn = Y.bn;
+        if (yBn === 0n)
             throw new RangeError('Fixed.div: division by zero');
-        const xBn = X.bn, xBits = X.bits;
-        const yBn = Y.bn, yBits = Y.bits;
-        out.bn = (xBn << shiftBig(yBits)) / yBn;
-        out.bits = xBits;
+        out.bn = (X.bn << Y.sh) / yBn;
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static addNumber(X, f, out) {
         const bits = X.bits;
         out.bn = f !== 0 ? X.bn + f64ToFixedBigInt(f, bits) : X.bn;
-        out.bits = bits;
+        if (out.bits !== bits) {
+            out.bits = bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static subNumber(X, f, out) {
         const bits = X.bits;
         out.bn = f !== 0 ? X.bn - f64ToFixedBigInt(f, bits) : X.bn;
-        out.bits = bits;
+        if (out.bits !== bits) {
+            out.bits = bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static mulNumber(X, f, out) {
@@ -1040,7 +1264,10 @@ class Fixed {
             const prod = xBn * (neg ? -mant : mant);
             out.bn = exp >= 0 ? prod << shiftBig(exp) : prod >> shiftBig(-exp);
         }
-        out.bits = bits;
+        if (out.bits !== bits) {
+            out.bits = bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static divNumber(X, f, out) {
@@ -1061,13 +1288,19 @@ class Fixed {
             const yBn = f64ToFixedBigInt(f, yBits);
             out.bn = divRoundHalfEven(xBn << shiftBig(yBits), yBn);
         }
-        out.bits = bits;
+        if (out.bits !== bits) {
+            out.bits = bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static sqr(X, out) {
-        const xBn = X.bn, bits = X.bits;
-        out.bn = (xBn * xBn) >> shiftBig(bits);
-        out.bits = bits;
+        const xBn = X.bn;
+        out.bn = (xBn * xBn) >> X.sh;
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static inv(X, out) {
@@ -1075,30 +1308,33 @@ class Fixed {
             throw new RangeError('Fixed.inv: division by zero');
         const xBn = X.bn, bits = X.bits;
         out.bn = divRoundHalfEven(1n << shiftBig(bits << 1), xBn);
-        out.bits = bits;
+        if (out.bits !== bits) {
+            out.bits = bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
     static sqrt(X, out) {
         if (X.bn < 0n)
             throw new RangeError('Fixed.sqrt: negative input');
-        const xBn = X.bn, bits = X.bits;
-        out.bn = xBn === 0n ? 0n : isqrt(xBn << shiftBig(bits));
-        out.bits = bits;
+        const xBn = X.bn;
+        out.bn = xBn === 0n ? 0n : isqrt(xBn << X.sh);
+        if (out.bits !== X.bits) {
+            out.bits = X.bits;
+            out.sh = X.sh;
+        }
         out.sig = 0;
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const bits = zx.bits;
-        const s = shiftBig(bits);
-        const rx = zx.bn;
-        const ry = zy.bn;
-        zx.bn = (((rx - ry) * (rx + ry)) >> s) + cx.bn;
-        if (bits > 0) {
-            zy.bn = ((rx * ry) >> shiftBig(bits - 1)) + cy.bn;
-        }
-        else {
-            const xy = (rx * ry) >> s;
-            zy.bn = xy + xy + cy.bn;
-        }
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        const s = x.sh;
+        const u = xx.bn - yy.bn + cx.bn;
+        const uv = xy.bn;
+        const v = uv + uv + cy.bn;
+        x.bn = u;
+        y.bn = v;
+        xx.bn = (u * u) >> s;
+        yy.bn = (v * v) >> s;
+        xy.bn = (u * v) >> s;
     }
     static roundToDigits(X, digits) {
         const d = digits !== undefined ? digits : (X.sig > 0 ? X.sig : Fixed.digitsForBits(X.bits));
@@ -1129,27 +1365,34 @@ class Fixed {
     static le(X, Y) { return Fixed.cmp(X, Y) <= 0; }
     isZero() { return this.bn === 0n; }
     add(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('add');
-        Fixed.add(this, y, this);
+        this.bn += y.bn;
+        this.sig = 0;
         return this;
     }
     sub(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('sub');
-        Fixed.sub(this, y, this);
+        this.bn -= y.bn;
+        this.sig = 0;
         return this;
     }
     mul(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('mul');
-        Fixed.mul(this, y, this);
+        this.bn = (this.bn * y.bn) >> this.sh;
+        this.sig = 0;
         return this;
     }
     div(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('div');
-        Fixed.div(this, y, this);
+        const yBn = y.bn;
+        if (yBn === 0n)
+            throw new RangeError('Fixed.div: division by zero');
+        this.bn = (this.bn << this.sh) / yBn;
+        this.sig = 0;
         return this;
     }
     addFrom(v) { Fixed.add(this, Fixed.from(v), this); return this; }
@@ -1160,28 +1403,35 @@ class Fixed {
     subNumber(f) { Fixed.subNumber(this, f, this); return this; }
     mulNumber(f) { Fixed.mulNumber(this, f, this); return this; }
     divNumber(f) { Fixed.divNumber(this, f, this); return this; }
-    abs() { Fixed.abs(this, this); return this; }
-    sign() { return Fixed.sign(this); }
+    abs() { if (this.bn < 0n)
+        this.bn = -this.bn; return this; }
+    sign() { return this.bn < 0n ? -1 : (this.bn > 0n ? 1 : 0); }
     max(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('max');
-        Fixed.max(this, y, this);
+        if (y.bn > this.bn) {
+            this.bn = y.bn;
+            this.sig = y.sig;
+        }
         return this;
     }
     min(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('min');
-        Fixed.min(this, y, this);
+        if (y.bn < this.bn) {
+            this.bn = y.bn;
+            this.sig = y.sig;
+        }
         return this;
     }
-    neg() { Fixed.neg(this, this); return this; }
+    neg() { this.bn = -this.bn; return this; }
     inv() { Fixed.inv(this, this); return this; }
-    sqr() { Fixed.sqr(this, this); return this; }
+    sqr() { const b = this.bn; this.bn = (b * b) >> this.sh; this.sig = 0; return this; }
     sqrt() { Fixed.sqrt(this, this); return this; }
     cmp(y) {
-        if (!isFixedValue(y) || y.bits !== this.bits)
+        if (!(y instanceof Fixed) || y.bits !== this.bits)
             mixedBackends('cmp');
-        return Fixed.cmp(this, y);
+        return this.bn < y.bn ? -1 : this.bn > y.bn ? 1 : 0;
     }
     eq(y) { return Fixed.eq(this, y); }
     ne(y) { return Fixed.ne(this, y); }
@@ -1717,10 +1967,18 @@ class F64 {
     static inv(X, out) { out.x = 1.0 / X.x; }
     static sqr(X, out) { out.x = X.x * X.x; }
     static sqrt(X, out) { out.x = Math.sqrt(X.x); }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x = zx.x, y = zy.x;
-        zx.x = x * x - y * y + cx.x;
-        zy.x = 2.0 * x * y + cy.x;
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        let u = x.x, v = y.x, uu = xx.x, vv = yy.x, uv = xy.x;
+        u = uu - vv + cx.x;
+        v = uv + uv + cy.x;
+        uu = u * u;
+        vv = v * v;
+        uv = u * v;
+        x.x = u;
+        y.x = v;
+        xx.x = uu;
+        yy.x = vv;
+        xy.x = uv;
     }
     static get Zero() { return _S_ZERO; }
     static get One() { return _S_ONE; }
@@ -2316,40 +2574,47 @@ class F64x2 {
         out.hi = rh;
         out.lo = e - (rh - s);
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const xh = zx.hi, xl = zx.lo, yh = zy.hi, yl = zy.lo;
-        let t = SPLITTER * xh;
-        const axh = t + (xh - t), axl = xh - axh;
-        t = SPLITTER * yh;
-        const ayh = t + (yh - t), ayl = yh - ayh;
-        const x2h = xh * xh;
-        const xhl = axl * axh;
-        const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * xh * xl;
-        const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
-        const y2h = yh * yh;
-        const yhl = ayl * ayh;
-        const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * yh * yl;
-        const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
-        const xyh0 = xh * yh;
-        const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (xh * yl + xl * yh);
-        const xyth = xyh0 + xyl0;
-        const xyh = xyth * 2.0, xyl = (xyl0 - (xyth - xyh0)) * 2.0;
-        let sh = xxh - yyh, sb = sh - xxh;
-        let sl = ((-yyh - sb) + (xxh - (sh - sb))) + (xxl - yyl);
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        const oxxh = xx.hi, oxxl = xx.lo, oyyh = yy.hi, oyyl = yy.lo;
+        let sh = oxxh - oyyh, sb = sh - oxxh;
+        let sl = ((-oyyh - sb) + (oxxh - (sh - sb))) + (oxxl - oyyl);
         let nxh = sh + sl, nxl = sl - (nxh - sh);
         sh = nxh + cx.hi;
         sb = sh - nxh;
         sl = ((cx.hi - sb) + (nxh - (sh - sb))) + (nxl + cx.lo);
         nxh = sh + sl;
         nxl = sl - (nxh - sh);
-        sh = xyh + cy.hi;
-        sb = sh - xyh;
-        sl = ((cy.hi - sb) + (xyh - (sh - sb))) + (xyl + cy.lo);
+        const xyh2 = 2.0 * xy.hi, xyl2 = 2.0 * xy.lo;
+        sh = xyh2 + cy.hi;
+        sb = sh - xyh2;
+        sl = ((cy.hi - sb) + (xyh2 - (sh - sb))) + (xyl2 + cy.lo);
         const nyh = sh + sl, nyl = sl - (nyh - sh);
-        zx.hi = nxh;
-        zx.lo = nxl;
-        zy.hi = nyh;
-        zy.lo = nyl;
+        let t = SPLITTER * nxh;
+        const axh = t + (nxh - t), axl = nxh - axh;
+        t = SPLITTER * nyh;
+        const ayh = t + (nyh - t), ayl = nyh - ayh;
+        const x2h = nxh * nxh;
+        const xhl = axl * axh;
+        const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * nxh * nxl;
+        const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
+        const y2h = nyh * nyh;
+        const yhl = ayl * ayh;
+        const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * nyh * nyl;
+        const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
+        const xyh0 = nxh * nyh;
+        const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (nxh * nyl + nxl * nyh);
+        const xyth = xyh0 + xyl0;
+        const xyh = xyth, xyl = xyl0 - (xyth - xyh0);
+        x.hi = nxh;
+        x.lo = nxl;
+        y.hi = nyh;
+        y.lo = nyl;
+        xx.hi = xxh;
+        xx.lo = xxl;
+        yy.hi = yyh;
+        yy.lo = yyl;
+        xy.hi = xyh;
+        xy.lo = xyl;
     }
     static isZero(X) { return X.hi === 0.0 && X.lo === 0.0; }
     static cmp(X, Y) {
@@ -3045,67 +3310,17 @@ class F64x3 {
             out.x2 *= 0.5;
         }
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2;
-        const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2;
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
         let t, v, r, r2, s, b0, d1, d2, e1, e2, e3;
-        t = SPLITTER * x0;
-        const x0h = t + (x0 - t), x0l = x0 - x0h;
-        t = SPLITTER * x1;
-        const x1h = t + (x1 - t), x1l = x1 - x1h;
-        t = SPLITTER * y0;
-        const y0h = t + (y0 - t), y0l = y0 - y0h;
-        t = SPLITTER * y1;
-        const y1h = t + (y1 - t), y1l = y1 - y1h;
-        const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
-        const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
-        const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
-        const xs1 = xp1 + xq0;
-        v = xs1 - xp1;
-        const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
-        const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
-        s = xs1 + xs2;
-        e2 = xs2 - (s - xs1);
-        const xx0 = xp0 + s;
-        e1 = s - (xx0 - xp0);
-        const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
-        const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
-        const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
-        const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
-        const ys1 = yp1 + yq0;
-        v = ys1 - yp1;
-        const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
-        const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
-        s = ys1 + ys2;
-        e2 = ys2 - (s - ys1);
-        const yy0 = yp0 + s;
-        e1 = s - (yy0 - yp0);
-        const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
-        const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
-        const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
-        const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
-        r = mp1 + mp2;
-        v = r - mp1;
-        const mu1 = (mp2 - v) + (mp1 - (r - v));
-        const ms1 = r + mq0;
-        v = ms1 - r;
-        const mu2 = (mq0 - v) + (r - (ms1 - v));
-        const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
-        s = ms1 + ms2;
-        e2 = ms2 - (s - ms1);
-        const m0 = mp0 + s;
-        e1 = s - (m0 - mp0);
-        const m1 = e1 + e2, m2 = e2 - (m1 - e1);
-        const xy0 = 2.0 * m0, xy1 = 2.0 * m1, xy2 = 2.0 * m2;
-        let s0 = xx0 - yy0;
-        v = s0 - xx0;
-        let t0 = (-yy0 - v) + (xx0 - (s0 - v));
-        let s1 = xx1 - yy1;
-        v = s1 - xx1;
-        let t1 = (-yy1 - v) + (xx1 - (s1 - v));
-        let s2 = xx2 - yy2;
-        v = s2 - xx2;
-        let t2 = (-yy2 - v) + (xx2 - (s2 - v));
+        let s0 = xx.x0 - yy.x0;
+        v = s0 - xx.x0;
+        let t0 = (-yy.x0 - v) + (xx.x0 - (s0 - v));
+        let s1 = xx.x1 - yy.x1;
+        v = s1 - xx.x1;
+        let t1 = (-yy.x1 - v) + (xx.x1 - (s1 - v));
+        let s2 = xx.x2 - yy.x2;
+        v = s2 - xx.x2;
+        let t2 = (-yy.x2 - v) + (xx.x2 - (s2 - v));
         r = s1 + t0;
         v = r - s1;
         t0 = (t0 - v) + (s1 - (r - v));
@@ -3154,20 +3369,21 @@ class F64x3 {
         e2 = s - (t - s1);
         b0 = s0 + t;
         e1 = t - (b0 - s0);
-        zx.x0 = b0 + e1;
-        d1 = e1 - (zx.x0 - b0);
-        zx.x1 = d1 + e2;
-        d2 = e2 - (zx.x1 - d1);
-        zx.x2 = d2 + e3;
-        s0 = xy0 + cy.x0;
-        v = s0 - xy0;
-        t0 = (cy.x0 - v) + (xy0 - (s0 - v));
-        s1 = xy1 + cy.x1;
-        v = s1 - xy1;
-        t1 = (cy.x1 - v) + (xy1 - (s1 - v));
-        s2 = xy2 + cy.x2;
-        v = s2 - xy2;
-        t2 = (cy.x2 - v) + (xy2 - (s2 - v));
+        const x0 = b0 + e1;
+        d1 = e1 - (x0 - b0);
+        const x1 = d1 + e2;
+        d2 = e2 - (x1 - d1);
+        const x2 = d2 + e3;
+        const xy02 = 2.0 * xy.x0, xy12 = 2.0 * xy.x1, xy22 = 2.0 * xy.x2;
+        s0 = xy02 + cy.x0;
+        v = s0 - xy02;
+        t0 = (cy.x0 - v) + (xy02 - (s0 - v));
+        s1 = xy12 + cy.x1;
+        v = s1 - xy12;
+        t1 = (cy.x1 - v) + (xy12 - (s1 - v));
+        s2 = xy22 + cy.x2;
+        v = s2 - xy22;
+        t2 = (cy.x2 - v) + (xy22 - (s2 - v));
         r = s1 + t0;
         v = r - s1;
         t0 = (t0 - v) + (s1 - (r - v));
@@ -3185,11 +3401,73 @@ class F64x3 {
         e2 = s - (t - s1);
         b0 = s0 + t;
         e1 = t - (b0 - s0);
-        zy.x0 = b0 + e1;
-        d1 = e1 - (zy.x0 - b0);
-        zy.x1 = d1 + e2;
-        d2 = e2 - (zy.x1 - d1);
-        zy.x2 = d2 + e3;
+        const y0 = b0 + e1;
+        d1 = e1 - (y0 - b0);
+        const y1 = d1 + e2;
+        d2 = e2 - (y1 - d1);
+        const y2 = d2 + e3;
+        t = SPLITTER * x0;
+        const x0h = t + (x0 - t), x0l = x0 - x0h;
+        t = SPLITTER * x1;
+        const x1h = t + (x1 - t), x1l = x1 - x1h;
+        t = SPLITTER * y0;
+        const y0h = t + (y0 - t), y0l = y0 - y0h;
+        t = SPLITTER * y1;
+        const y1h = t + (y1 - t), y1l = y1 - y1h;
+        const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
+        const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
+        const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
+        const xs1 = xp1 + xq0;
+        v = xs1 - xp1;
+        const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
+        const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
+        s = xs1 + xs2;
+        e2 = xs2 - (s - xs1);
+        const xx0 = xp0 + s;
+        e1 = s - (xx0 - xp0);
+        const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
+        const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
+        const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
+        const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
+        const ys1 = yp1 + yq0;
+        v = ys1 - yp1;
+        const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
+        const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
+        s = ys1 + ys2;
+        e2 = ys2 - (s - ys1);
+        const yy0 = yp0 + s;
+        e1 = s - (yy0 - yp0);
+        const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
+        const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
+        const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
+        const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
+        r = mp1 + mp2;
+        v = r - mp1;
+        const mu1 = (mp2 - v) + (mp1 - (r - v));
+        const ms1 = r + mq0;
+        v = ms1 - r;
+        const mu2 = (mq0 - v) + (r - (ms1 - v));
+        const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
+        s = ms1 + ms2;
+        e2 = ms2 - (s - ms1);
+        const xy0 = mp0 + s;
+        e1 = s - (xy0 - mp0);
+        const xy1 = e1 + e2, xy2 = e2 - (xy1 - e1);
+        x.x0 = x0;
+        x.x1 = x1;
+        x.x2 = x2;
+        y.x0 = y0;
+        y.x1 = y1;
+        y.x2 = y2;
+        xx.x0 = xx0;
+        xx.x1 = xx1;
+        xx.x2 = xx2;
+        yy.x0 = yy0;
+        yy.x1 = yy1;
+        yy.x2 = yy2;
+        xy.x0 = xy0;
+        xy.x1 = xy1;
+        xy.x2 = xy2;
     }
     static cmp(X, Y) {
         if (X.x0 !== Y.x0)
@@ -4002,15 +4280,15 @@ class F64x4 {
             out.x3 *= 0.5;
         }
     }
-    static csqrAdd(zx, zy, cx, cy) {
-        const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2, x3 = zx.x3;
-        const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2, y3 = zy.x3;
-        qdSqr(x0, x1, x2, x3, _qt1);
-        qdSqr(y0, y1, y2, y3, _qt2);
-        mul44(x0, x1, x2, x3, y0, y1, y2, y3, _qt3);
-        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, -_qt2.x0, -_qt2.x1, -_qt2.x2, -_qt2.x3, _qt1);
-        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, zx);
-        add44(2.0 * _qt3.x0, 2.0 * _qt3.x1, 2.0 * _qt3.x2, 2.0 * _qt3.x3, cy.x0, cy.x1, cy.x2, cy.x3, zy);
+    static csqrAdd(x, y, xx, yy, xy, cx, cy) {
+        add44(xx.x0, xx.x1, xx.x2, xx.x3, -yy.x0, -yy.x1, -yy.x2, -yy.x3, _qt1);
+        add44(_qt1.x0, _qt1.x1, _qt1.x2, _qt1.x3, cx.x0, cx.x1, cx.x2, cx.x3, x);
+        add44(2.0 * xy.x0, 2.0 * xy.x1, 2.0 * xy.x2, 2.0 * xy.x3, cy.x0, cy.x1, cy.x2, cy.x3, y);
+        const x0 = x.x0, x1 = x.x1, x2 = x.x2, x3 = x.x3;
+        const y0 = y.x0, y1 = y.x1, y2 = y.x2, y3 = y.x3;
+        qdSqr(x0, x1, x2, x3, xx);
+        qdSqr(y0, y1, y2, y3, yy);
+        mul44(x0, x1, x2, x3, y0, y1, y2, y3, xy);
     }
     static cmp(X, Y) {
         if (X.x0 !== Y.x0)
@@ -4178,7 +4456,7 @@ function fixedBitsFor(spec) {
     if (spec === 'fixed')
         return Fixed.DEFAULT_BITS;
     if (typeof spec === 'number')
-        return Fixed.bitsForDigits(Math.max(2, spec | 0), true);
+        return Fixed.bitsForDigits(Math.max(2, spec | 0), false);
     return Fixed.DEFAULT_BITS;
 }
 function alloc(spec) {
@@ -4235,49 +4513,177 @@ function realFrom(v, spec) {
 function realOne(spec) {
     return realFrom(1, spec);
 }
-function destBin(op, a, b, out) {
-    assertSameBackend(a, b, op);
-    assertSameBackend(a, out, op);
-    const left = asBackend(a);
-    const right = asBackend(b);
-    const dst = asBackend(out);
-    if (left instanceof F64) {
-        F64[op](left, right, dst);
+function destAdd(a, b, out) {
+    if (a instanceof Fixed) {
+        if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
+            mixedBackends$2('add');
+        out.bn = a.bn + b.bn;
+        out.sig = 0;
+        return out;
     }
-    else if (left instanceof F64x2) {
-        F64x2[op](left, right, dst);
+    if (a instanceof F64) {
+        if (!(b instanceof F64) || !(out instanceof F64))
+            mixedBackends$2('add');
+        out.x = a.x + b.x;
+        return out;
     }
-    else if (left instanceof F64x3) {
-        F64x3[op](left, right, dst);
+    if (a instanceof F64x2) {
+        if (!(b instanceof F64x2) || !(out instanceof F64x2))
+            mixedBackends$2('add');
+        F64x2.add(a, b, out);
+        return out;
     }
-    else if (left instanceof F64x4) {
-        F64x4[op](left, right, dst);
+    if (a instanceof F64x3) {
+        if (!(b instanceof F64x3) || !(out instanceof F64x3))
+            mixedBackends$2('add');
+        F64x3.add(a, b, out);
+        return out;
     }
-    else {
-        Fixed[op](left, right, dst);
+    if (a instanceof F64x4) {
+        if (!(b instanceof F64x4) || !(out instanceof F64x4))
+            mixedBackends$2('add');
+        F64x4.add(a, b, out);
+        return out;
     }
-    return out;
+    throw new TypeError('expected a Real value');
+}
+function destSub(a, b, out) {
+    if (a instanceof Fixed) {
+        if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
+            mixedBackends$2('sub');
+        out.bn = a.bn - b.bn;
+        out.sig = 0;
+        return out;
+    }
+    if (a instanceof F64) {
+        if (!(b instanceof F64) || !(out instanceof F64))
+            mixedBackends$2('sub');
+        out.x = a.x - b.x;
+        return out;
+    }
+    if (a instanceof F64x2) {
+        if (!(b instanceof F64x2) || !(out instanceof F64x2))
+            mixedBackends$2('sub');
+        F64x2.sub(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x3) {
+        if (!(b instanceof F64x3) || !(out instanceof F64x3))
+            mixedBackends$2('sub');
+        F64x3.sub(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x4) {
+        if (!(b instanceof F64x4) || !(out instanceof F64x4))
+            mixedBackends$2('sub');
+        F64x4.sub(a, b, out);
+        return out;
+    }
+    throw new TypeError('expected a Real value');
+}
+function destMul(a, b, out) {
+    if (a instanceof Fixed) {
+        if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
+            mixedBackends$2('mul');
+        out.bn = (a.bn * b.bn) >> a.sh;
+        out.sig = 0;
+        return out;
+    }
+    if (a instanceof F64) {
+        if (!(b instanceof F64) || !(out instanceof F64))
+            mixedBackends$2('mul');
+        out.x = a.x * b.x;
+        return out;
+    }
+    if (a instanceof F64x2) {
+        if (!(b instanceof F64x2) || !(out instanceof F64x2))
+            mixedBackends$2('mul');
+        F64x2.mul(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x3) {
+        if (!(b instanceof F64x3) || !(out instanceof F64x3))
+            mixedBackends$2('mul');
+        F64x3.mul(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x4) {
+        if (!(b instanceof F64x4) || !(out instanceof F64x4))
+            mixedBackends$2('mul');
+        F64x4.mul(a, b, out);
+        return out;
+    }
+    throw new TypeError('expected a Real value');
+}
+function destDiv(a, b, out) {
+    if (a instanceof Fixed) {
+        if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
+            mixedBackends$2('div');
+        const yBn = b.bn;
+        if (yBn === 0n)
+            throw new RangeError('Fixed.div: division by zero');
+        out.bn = (a.bn << a.sh) / yBn;
+        out.sig = 0;
+        return out;
+    }
+    if (a instanceof F64) {
+        if (!(b instanceof F64) || !(out instanceof F64))
+            mixedBackends$2('div');
+        out.x = a.x / b.x;
+        return out;
+    }
+    if (a instanceof F64x2) {
+        if (!(b instanceof F64x2) || !(out instanceof F64x2))
+            mixedBackends$2('div');
+        F64x2.div(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x3) {
+        if (!(b instanceof F64x3) || !(out instanceof F64x3))
+            mixedBackends$2('div');
+        F64x3.div(a, b, out);
+        return out;
+    }
+    if (a instanceof F64x4) {
+        if (!(b instanceof F64x4) || !(out instanceof F64x4))
+            mixedBackends$2('div');
+        F64x4.div(a, b, out);
+        return out;
+    }
+    throw new TypeError('expected a Real value');
 }
 function destUn(op, a, out) {
-    assertSameBackend(a, out, op);
-    const src = asBackend(a);
-    const dst = asBackend(out);
-    if (src instanceof F64) {
-        F64[op](src, dst);
+    if (a instanceof Fixed) {
+        if (!(out instanceof Fixed) || a.bits !== out.bits)
+            mixedBackends$2(op);
+        Fixed[op](a, out);
+        return out;
     }
-    else if (src instanceof F64x2) {
-        F64x2[op](src, dst);
+    if (a instanceof F64) {
+        if (!(out instanceof F64))
+            mixedBackends$2(op);
+        F64[op](a, out);
+        return out;
     }
-    else if (src instanceof F64x3) {
-        F64x3[op](src, dst);
+    if (a instanceof F64x2) {
+        if (!(out instanceof F64x2))
+            mixedBackends$2(op);
+        F64x2[op](a, out);
+        return out;
     }
-    else if (src instanceof F64x4) {
-        F64x4[op](src, dst);
+    if (a instanceof F64x3) {
+        if (!(out instanceof F64x3))
+            mixedBackends$2(op);
+        F64x3[op](a, out);
+        return out;
     }
-    else {
-        Fixed[op](src, dst);
+    if (a instanceof F64x4) {
+        if (!(out instanceof F64x4))
+            mixedBackends$2(op);
+        F64x4[op](a, out);
+        return out;
     }
-    return out;
+    throw new TypeError('expected a Real value');
 }
 function clone(x) {
     return asBackend(x).clone();
@@ -4286,35 +4692,31 @@ const RealFn = RealCtor;
 RealFn.from = realFrom;
 RealFn.One = realOne;
 RealFn.clone = clone;
-RealFn.add = (a, b, out) => destBin('add', a, b, out);
-RealFn.sub = (a, b, out) => destBin('sub', a, b, out);
-RealFn.mul = (a, b, out) => destBin('mul', a, b, out);
-RealFn.div = (a, b, out) => destBin('div', a, b, out);
+RealFn.add = destAdd;
+RealFn.sub = destSub;
+RealFn.mul = destMul;
+RealFn.div = destDiv;
 RealFn.sqrt = (a, out) => destUn('sqrt', a, out);
 RealFn.abs = (a, out) => destUn('abs', a, out);
 RealFn.neg = (a, out) => destUn('neg', a, out);
 RealFn.inv = (a, out) => destUn('inv', a, out);
 RealFn.sqr = (a, out) => destUn('sqr', a, out);
 const Real = RealFn;
-function allocBin(op, a, b) {
-    const out = clone(a);
-    return destBin(op, a, b, out);
-}
 function allocUn(op, a) {
     const out = clone(a);
     return destUn(op, a, out);
 }
 function add(a, b) {
-    return allocBin('add', a, b);
+    return destAdd(a, b, clone(a));
 }
 function sub(a, b) {
-    return allocBin('sub', a, b);
+    return destSub(a, b, clone(a));
 }
 function mul(a, b) {
-    return allocBin('mul', a, b);
+    return destMul(a, b, clone(a));
 }
 function div(a, b) {
-    return allocBin('div', a, b);
+    return destDiv(a, b, clone(a));
 }
 function sqrt(a) {
     return allocUn('sqrt', a);
@@ -4335,29 +4737,17 @@ function cmp(a, b) {
     assertSameBackend(a, b, 'cmp');
     return asBackend(a).cmp(asBackend(b));
 }
-function csqrAdd(zx, zy, cx, cy) {
-    assertSameBackend(zx, zy, 'csqrAdd');
-    assertSameBackend(zx, cx, 'csqrAdd');
-    assertSameBackend(zx, cy, 'csqrAdd');
-    const x = asBackend(zx);
-    const y = asBackend(zy);
-    const cxb = asBackend(cx);
-    const cyb = asBackend(cy);
-    if (x instanceof F64) {
-        F64.csqrAdd(x, y, cxb, cyb);
-    }
-    else if (x instanceof F64x2) {
-        F64x2.csqrAdd(x, y, cxb, cyb);
-    }
-    else if (x instanceof F64x3) {
-        F64x3.csqrAdd(x, y, cxb, cyb);
-    }
-    else if (x instanceof F64x4) {
-        F64x4.csqrAdd(x, y, cxb, cyb);
-    }
-    else {
-        Fixed.csqrAdd(x, y, cxb, cyb);
-    }
+function csqrAdd(spec) {
+    const tier = resolveTier(spec);
+    if (tier === 'f64')
+        return (x, y, xx, yy, xy, cx, cy) => F64.csqrAdd(x, y, xx, yy, xy, cx, cy);
+    if (tier === 'f64x2')
+        return (x, y, xx, yy, xy, cx, cy) => F64x2.csqrAdd(x, y, xx, yy, xy, cx, cy);
+    if (tier === 'f64x3')
+        return (x, y, xx, yy, xy, cx, cy) => F64x3.csqrAdd(x, y, xx, yy, xy, cx, cy);
+    if (tier === 'f64x4')
+        return (x, y, xx, yy, xy, cx, cy) => F64x4.csqrAdd(x, y, xx, yy, xy, cx, cy);
+    return (x, y, xx, yy, xy, cx, cy) => Fixed.csqrAdd(x, y, xx, yy, xy, cx, cy);
 }
 
 export { DD_MAX_DIGITS, NUM_MAX_DIGITS, QD_MAX_DIGITS, Real, TD_MAX_DIGITS, abs, add, assertSameBackend, backendTierFor, clone, cmp, csqrAdd, div, inv, mul, neg, sqr, sqrt, sub, tierOf };

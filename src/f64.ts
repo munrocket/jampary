@@ -572,10 +572,15 @@ export class F64 {
   static sqr(X: F64, out: F64): void { out.x = X.x * X.x; }
   static sqrt(X: F64, out: F64): void { out.x = Math.sqrt(X.x); }
 
-  static csqrAdd(zx: F64, zy: F64, cx: F64, cy: F64): void {
-    const x = zx.x, y = zy.x;
-    zx.x = x * x - y * y + cx.x;
-    zy.x = 2.0 * x * y + cy.x;
+  static csqrAdd(x: F64, y: F64, xx: F64, yy: F64, xy: F64, cx: F64, cy: F64): void {
+    let u = x.x, v = y.x, uu = xx.x, vv = yy.x, uv = xy.x;
+    u = uu - vv + cx.x;
+    v = uv + uv + cy.x;
+    uu = u * u;
+    vv = v * v;
+    uv = u * v;
+    x.x = u; y.x = v;
+    xx.x = uu; yy.x = vv; xy.x = uv;
   }
 
   static get Zero(): F64 { return _S_ZERO; }

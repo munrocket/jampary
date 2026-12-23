@@ -20,7 +20,7 @@ const KEYS = [
   { key: 'log', header: 'log' },
   { key: 'pow', header: 'pow' },
   { key: 'opsMean', header: 'ops mean' },
-  { key: 'trigsMean', header: 'trigs mean' },
+  { key: 'convMean', header: 'conv mean' },
   { key: 'mathMean', header: 'math mean' }
 ];
 
@@ -152,13 +152,21 @@ function markdownOpTable(payload, opKey, opLabel) {
   return lines.join('\n');
 }
 
+function markdownPayload(payload) {
+  return {
+    ...payload,
+    grades: (payload.grades || []).filter(grade => grade.digits !== 1000)
+  };
+}
+
 function printMarkdown(payload) {
+  const md = markdownPayload(payload);
   process.stdout.write('\n');
-  (payload.grades || []).forEach(grade => {
+  (md.grades || []).forEach(grade => {
     process.stdout.write('## ' + grade.digits + ' digits\n\n');
     process.stdout.write(markdownGradeTable(grade) + '\n\n');
   });
-  process.stdout.write(markdownOpTable(payload, payload.mean || 'opsMean', 'ops mean') + '\n');
+  process.stdout.write(markdownOpTable(md, md.mean || 'opsMean', 'ops mean') + '\n');
 }
 
 async function main() {

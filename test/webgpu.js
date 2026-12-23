@@ -751,10 +751,14 @@ function cpuMandelbrot(name, width, height, maxIter, scale) {
     scaleJ = Real.from(sc.toString(tier.cpuDigits + 8), spec);
   }
   const iters = new Uint32Array(width * height);
+  const csqrAdd = J.csqrAdd(spec);
   const cy = Real(spec);
   const cx = Real(spec);
   const zx = Real(spec);
   const zy = Real(spec);
+  const xx = Real(spec);
+  const yy = Real(spec);
+  const xy = Real(spec);
   const tmp = Real(spec);
   const vv = Real(spec);
   const uu = Real(spec);
@@ -770,12 +774,15 @@ function cpuMandelbrot(name, width, height, maxIter, scale) {
       cx.copy(cx0).add(tmp);
       zx.from('0');
       zy.from('0');
+      xx.from('0');
+      yy.from('0');
+      xy.from('0');
       let iter = 0;
       while (iter < maxIter) {
         const fx = zx.toNumber();
         const fy = zy.toNumber();
         if (fx * fx + fy * fy > 4) break;
-        J.csqrAdd(zx, zy, cx, cy);
+        csqrAdd(zx, zy, xx, yy, xy, cx, cy);
         iter++;
       }
       iters[j * width + i] = iter;

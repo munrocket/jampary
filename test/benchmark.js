@@ -42,7 +42,7 @@ const MATH_KEYS = ['sin', 'cos', 'exp', 'log', 'pow'];
 let bigDecimalMc = MC(DECIMAL_PLACES);
 let yaffleRounding = {
   maximumSignificantDigits: DECIMAL_PLACES,
-  roundingMode: 'half-even'
+  roundingMode: 'down'
 };
 
 function applyPrecision(digits) {
@@ -51,7 +51,7 @@ function applyPrecision(digits) {
   bigDecimalMc = MC(DECIMAL_PLACES);
   yaffleRounding = {
     maximumSignificantDigits: DECIMAL_PLACES,
-    roundingMode: 'half-even'
+    roundingMode: 'down'
   };
 }
 
@@ -230,6 +230,9 @@ function nsPerOp(elapsedMs, ops) {
 }
 
 function measureBatch(runBatch) {
+  // warm up
+  runBatch(64);
+  // measure
   const start = performance.now();
   const deadline = start + TARGET_MS;
 
@@ -647,7 +650,8 @@ function formatNs(v) {
   return v.toFixed(2);
 }
 
-const TRIG_KEYS = ['sin', 'cos', 'exp', 'log'];
+// `row.results` is keyed by `op.key`, not by the column label, so use the keys.
+const CONV_KEYS = ['parse', 'format'];
 const MATH_MEAN_KEYS = MATH_KEYS;
 
 function geomMeanValues(vals) {
@@ -682,7 +686,7 @@ function showTextResults(rows) {
   ];
   if (!ARITH_ONLY) {
     headers.push(
-      { text: 'trigs mean', className: 'trigs-mean' },
+      { text: 'conv mean', className: 'conv-mean' },
       { text: 'math mean', className: 'math-mean' }
     );
   }
@@ -705,7 +709,7 @@ function showTextResults(rows) {
     ];
     if (!ARITH_ONLY) {
       cells.push(
-        { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-mean' },
+        { text: formatNs(geomMeanKeys(row, CONV_KEYS)), className: 'conv-mean' },
         { text: formatNs(geomMeanKeys(row, MATH_MEAN_KEYS)), className: 'math-mean' }
       );
     }
@@ -749,8 +753,8 @@ function drawCharts(rows) {
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
-    const trigItems = rows
-      .map(r => [r.name, geomMeanKeys(r, TRIG_KEYS)])
+    const convItems = rows
+      .map(r => [r.name, geomMeanKeys(r, CONV_KEYS)])
       .filter(item => typeof item[1] === 'number')
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
@@ -761,7 +765,7 @@ function drawCharts(rows) {
       .sort((a, b) => a[1] - b[1]);
     drawBarChart('chart-ops-mean', opsItems);
     if (!ARITH_ONLY) {
-      drawBarChart('chart-trigs-mean', trigItems);
+      drawBarChart('chart-conv-mean', convItems);
       drawBarChart('chart-math-mean', mathItems);
     }
     for (const op of OPS) {
@@ -813,6 +817,7 @@ async function runBenchmark(digits) {
 
   try {
     Big.DP = DECIMAL_PLACES;
+    Big.RM = Big.roundDown;
     Decimal.set({ precision: DECIMAL_PLACES, rounding: Decimal.ROUND_DOWN });
     BigNumber.set({ DECIMAL_PLACES, ROUNDING_MODE: 1 });
     FixedPoint.setPrecision(DECIMAL_PLACES);

@@ -117,8 +117,8 @@
       color: #166534;
       font-weight: 700;
     }
-    #bench-results td.trigs-mean,
-    #bench-results th.trigs-mean {
+    #bench-results td.conv-mean,
+    #bench-results th.conv-mean {
       background: #fef3c7;
       color: #92400e;
       font-weight: 700;
@@ -139,12 +139,12 @@
       color: #4b5563;
     }
     .chart-card.ops-mean {
-      border-color: #f59e0b;
-      background: #fffbeb;
-    }
-    .chart-card.trigs-mean {
       border-color: #22c55e;
       background: #f0fdf4;
+    }
+    .chart-card.conv-mean {
+      border-color: #f59e0b;
+      background: #fffbeb;
     }
     .chart-card.math-mean {
       border-color: #3b82f6;
@@ -161,8 +161,7 @@
   </div>
   <p class="bench-note">
     Rounding: Jampary, GmpWasm, LibbfWasm, DashuWasm, and Naviary keep the working precision of the selected digit count.
-    Yaffle uses half-even to that many significant digits.
-    decimal.js is set to ROUND_DOWN, big.js keeps its default rounding, BigNumber.js uses ROUNDING_MODE 1, and fixed-point truncates.
+    decimal.js, Yaffle, big.js, and BigNumber.js are set to ROUND_DOWN, and fixed-point truncates.
     Naviary precision is in bits (`ceil(digits * log2(10))`).
     Arguments: 64 deterministic strings.
     add, sub, mul, div, parse, format, sin, and cos use signed mixed-magnitude decimals (1–3 integer digits, or 0.xxx / 0.0xxx / 0.00xxx).
@@ -176,9 +175,9 @@
       <h2>Ops mean &mdash; ns/op</h2>
       <div id="chart-ops-mean" class="chart-box"></div>
     </div>
-    <div class="chart-card trigs-mean">
-      <h2>Trigs mean &mdash; ns/op</h2>
-      <div id="chart-trigs-mean" class="chart-box"></div>
+    <div class="chart-card conv-mean">
+      <h2>Conv mean &mdash; ns/op</h2>
+      <div id="chart-conv-mean" class="chart-box"></div>
     </div>
     <div class="chart-card math-mean">
       <h2>Math mean &mdash; ns/op</h2>

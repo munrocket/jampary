@@ -460,13 +460,20 @@ test('math dest form writes out and allocating form leaves input', t => {
 
 test('csqrAdd across precisions', t => {
   for (const digits of [15, 26, 41, 56, 100]) {
+    const step = csqrAdd(digits);
     const zx = Real.from('0.75', digits);
     const zy = Real.from('-0.5', digits);
+    const xx = mul(zx, zx);
+    const yy = mul(zy, zy);
+    const xy = mul(zx, zy);
     const cx = Real.from('-1.25', digits);
     const cy = Real.from('0.25', digits);
-    csqrAdd(zx, zy, cx, cy);
+    step(zx, zy, xx, yy, xy, cx, cy);
     t.ok(near(zx.toNumber(), -0.9375, 1e-14), `csqrAdd real at ${digits}d`);
     t.ok(near(zy.toNumber(), -0.5, 1e-14), `csqrAdd imag at ${digits}d`);
+    t.ok(near(xx.toNumber(), 0.87890625, 1e-14), `csqrAdd xx at ${digits}d`);
+    t.ok(near(yy.toNumber(), 0.25, 1e-14), `csqrAdd yy at ${digits}d`);
+    t.ok(near(xy.toNumber(), 0.46875, 1e-14), `csqrAdd xy at ${digits}d`);
   }
 });
 

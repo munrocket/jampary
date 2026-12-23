@@ -563,46 +563,51 @@ export class F64x2 {
   }
 
   /**
-   * Fused zero-allocation 106-bit complex Mandelbrot step:
-   *   (zx + i*zy) <- (zx + i*zy)^2 + (cx + i*cy)
-   * Splits zx.hi and zy.hi once each (2 Veltkamp splits instead of 4) and keeps
+   * Fused zero-allocation 106-bit Mandelbrot step using cached squares and product:
+   *   `x = xx - yy + cx`, `y = 2*xy + cy`,
+   *   `xx = x^2`, `yy = y^2`, `xy = x*y`.
+   * Splits new `x.hi` and `y.hi` once each (2 Veltkamp splits instead of 4) and keeps
    * all intermediate EFT values in scalar registers.
    */
-  static csqrAdd(zx: F64x2, zy: F64x2, cx: F64x2, cy: F64x2): void {
-    const xh = zx.hi, xl = zx.lo, yh = zy.hi, yl = zy.lo;
-    let t = SPLITTER * xh;
-    const axh = t + (xh - t), axl = xh - axh;
-    t = SPLITTER * yh;
-    const ayh = t + (yh - t), ayl = yh - ayh;
-
-    const x2h = xh * xh;
-    const xhl = axl * axh;
-    const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * xh * xl;
-    const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
-
-    const y2h = yh * yh;
-    const yhl = ayl * ayh;
-    const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * yh * yl;
-    const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
-
-    const xyh0 = xh * yh;
-    const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (xh * yl + xl * yh);
-    const xyth = xyh0 + xyl0;
-    const xyh = xyth * 2.0, xyl = (xyl0 - (xyth - xyh0)) * 2.0;
-
-    let sh = xxh - yyh, sb = sh - xxh;
-    let sl = ((-yyh - sb) + (xxh - (sh - sb))) + (xxl - yyl);
+  static csqrAdd(x: F64x2, y: F64x2, xx: F64x2, yy: F64x2, xy: F64x2, cx: F64x2, cy: F64x2): void {
+    const oxxh = xx.hi, oxxl = xx.lo, oyyh = yy.hi, oyyl = yy.lo;
+    let sh = oxxh - oyyh, sb = sh - oxxh;
+    let sl = ((-oyyh - sb) + (oxxh - (sh - sb))) + (oxxl - oyyl);
     let nxh = sh + sl, nxl = sl - (nxh - sh);
     sh = nxh + cx.hi; sb = sh - nxh;
     sl = ((cx.hi - sb) + (nxh - (sh - sb))) + (nxl + cx.lo);
     nxh = sh + sl; nxl = sl - (nxh - sh);
 
-    sh = xyh + cy.hi; sb = sh - xyh;
-    sl = ((cy.hi - sb) + (xyh - (sh - sb))) + (xyl + cy.lo);
+    const xyh2 = 2.0 * xy.hi, xyl2 = 2.0 * xy.lo;
+    sh = xyh2 + cy.hi; sb = sh - xyh2;
+    sl = ((cy.hi - sb) + (xyh2 - (sh - sb))) + (xyl2 + cy.lo);
     const nyh = sh + sl, nyl = sl - (nyh - sh);
 
-    zx.hi = nxh; zx.lo = nxl;
-    zy.hi = nyh; zy.lo = nyl;
+    let t = SPLITTER * nxh;
+    const axh = t + (nxh - t), axl = nxh - axh;
+    t = SPLITTER * nyh;
+    const ayh = t + (nyh - t), ayl = nyh - ayh;
+
+    const x2h = nxh * nxh;
+    const xhl = axl * axh;
+    const x2l = (((axh * axh - x2h) + xhl + xhl) + axl * axl) + 2.0 * nxh * nxl;
+    const xxh = x2h + x2l, xxl = x2l - (xxh - x2h);
+
+    const y2h = nyh * nyh;
+    const yhl = ayl * ayh;
+    const y2l = (((ayh * ayh - y2h) + yhl + yhl) + ayl * ayl) + 2.0 * nyh * nyl;
+    const yyh = y2h + y2l, yyl = y2l - (yyh - y2h);
+
+    const xyh0 = nxh * nyh;
+    const xyl0 = (((axh * ayh - xyh0) + axh * ayl + axl * ayh) + axl * ayl) + (nxh * nyl + nxl * nyh);
+    const xyth = xyh0 + xyl0;
+    const xyh = xyth, xyl = xyl0 - (xyth - xyh0);
+
+    x.hi = nxh; x.lo = nxl;
+    y.hi = nyh; y.lo = nyl;
+    xx.hi = xxh; xx.lo = xxl;
+    yy.hi = yyh; yy.lo = yyl;
+    xy.hi = xyh; xy.lo = xyl;
   }
 
   /* Comparisons (identical signature on F64x2, F64x3, F64x4, Fixed) */

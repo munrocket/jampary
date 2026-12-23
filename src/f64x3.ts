@@ -536,56 +536,18 @@ export class F64x3 {
   }
 
   /**
-   * Fused zero-allocation register-only 159-bit Mandelbrot step:
-   *   (zx + i*zy) <- (zx + i*zy)^2 + (cx + i*cy)
-   * Pre-splits (x0, x1, y0, y1) once (4 splits total, 7 EFT products, 0 scratch object traffic).
+   * Fused zero-allocation register-only 159-bit Mandelbrot step using cached squares and product:
+   *   `x = xx - yy + cx`, `y = 2*xy + cy`,
+   *   `xx = x^2`, `yy = y^2`, `xy = x*y`.
+   * Pre-splits new `(x0, x1, y0, y1)` once (4 splits total, 7 EFT products, 0 scratch object traffic).
    */
-  static csqrAdd(zx: F64x3, zy: F64x3, cx: F64x3, cy: F64x3): void {
-    const x0 = zx.x0, x1 = zx.x1, x2 = zx.x2;
-    const y0 = zy.x0, y1 = zy.x1, y2 = zy.x2;
+  static csqrAdd(x: F64x3, y: F64x3, xx: F64x3, yy: F64x3, xy: F64x3, cx: F64x3, cy: F64x3): void {
     let t: float, v: float, r: float, r2: float, s: float, b0: float, d1: float, d2: float, e1: float, e2: float, e3: float;
 
-    t = SPLITTER * x0; const x0h = t + (x0 - t), x0l = x0 - x0h;
-    t = SPLITTER * x1; const x1h = t + (x1 - t), x1l = x1 - x1h;
-    t = SPLITTER * y0; const y0h = t + (y0 - t), y0l = y0 - y0h;
-    t = SPLITTER * y1; const y1h = t + (y1 - t), y1l = y1 - y1h;
-
-    // x^2 -> (xx0, xx1, xx2)
-    const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
-    const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
-    const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
-    const xs1 = xp1 + xq0; v = xs1 - xp1; const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
-    const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
-    s = xs1 + xs2; e2 = xs2 - (s - xs1);
-    const xx0 = xp0 + s; e1 = s - (xx0 - xp0);
-    const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
-
-    // y^2 -> (yy0, yy1, yy2)
-    const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
-    const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
-    const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
-    const ys1 = yp1 + yq0; v = ys1 - yp1; const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
-    const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
-    s = ys1 + ys2; e2 = ys2 - (s - ys1);
-    const yy0 = yp0 + s; e1 = s - (yy0 - yp0);
-    const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
-
-    // 2*x*y -> (xy0, xy1, xy2)
-    const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
-    const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
-    const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
-    r = mp1 + mp2; v = r - mp1; const mu1 = (mp2 - v) + (mp1 - (r - v));
-    const ms1 = r + mq0; v = ms1 - r; const mu2 = (mq0 - v) + (r - (ms1 - v));
-    const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
-    s = ms1 + ms2; e2 = ms2 - (s - ms1);
-    const m0 = mp0 + s; e1 = s - (m0 - mp0);
-    const m1 = e1 + e2, m2 = e2 - (m1 - e1);
-    const xy0 = 2.0 * m0, xy1 = 2.0 * m1, xy2 = 2.0 * m2;
-
     // dx = xx - yy
-    let s0 = xx0 - yy0; v = s0 - xx0; let t0 = (-yy0 - v) + (xx0 - (s0 - v));
-    let s1 = xx1 - yy1; v = s1 - xx1; let t1 = (-yy1 - v) + (xx1 - (s1 - v));
-    let s2 = xx2 - yy2; v = s2 - xx2; let t2 = (-yy2 - v) + (xx2 - (s2 - v));
+    let s0 = xx.x0 - yy.x0; v = s0 - xx.x0; let t0 = (-yy.x0 - v) + (xx.x0 - (s0 - v));
+    let s1 = xx.x1 - yy.x1; v = s1 - xx.x1; let t1 = (-yy.x1 - v) + (xx.x1 - (s1 - v));
+    let s2 = xx.x2 - yy.x2; v = s2 - xx.x2; let t2 = (-yy.x2 - v) + (xx.x2 - (s2 - v));
     r = s1 + t0; v = r - s1; t0 = (t0 - v) + (s1 - (r - v)); s1 = r;
     r = s2 + t0; v = r - s2; let u1 = (t0 - v) + (s2 - (r - v));
     r2 = r + t1; v = r2 - r; let u2 = (t1 - v) + (r - (r2 - v));
@@ -597,7 +559,7 @@ export class F64x3 {
     const dx1 = d1 + e2; d2 = e2 - (dx1 - d1);
     const dx2 = d2 + e3;
 
-    // zx = dx + cx
+    // nx = dx + cx
     s0 = dx0 + cx.x0; v = s0 - dx0; t0 = (cx.x0 - v) + (dx0 - (s0 - v));
     s1 = dx1 + cx.x1; v = s1 - dx1; t1 = (cx.x1 - v) + (dx1 - (s1 - v));
     s2 = dx2 + cx.x2; v = s2 - dx2; t2 = (cx.x2 - v) + (dx2 - (s2 - v));
@@ -608,14 +570,15 @@ export class F64x3 {
     s = r2 + c3; e3 = c3 - (s - r2);
     t = s1 + s; e2 = s - (t - s1);
     b0 = s0 + t; e1 = t - (b0 - s0);
-    zx.x0 = b0 + e1; d1 = e1 - (zx.x0 - b0);
-    zx.x1 = d1 + e2; d2 = e2 - (zx.x1 - d1);
-    zx.x2 = d2 + e3;
+    const x0 = b0 + e1; d1 = e1 - (x0 - b0);
+    const x1 = d1 + e2; d2 = e2 - (x1 - d1);
+    const x2 = d2 + e3;
 
-    // zy = xy + cy
-    s0 = xy0 + cy.x0; v = s0 - xy0; t0 = (cy.x0 - v) + (xy0 - (s0 - v));
-    s1 = xy1 + cy.x1; v = s1 - xy1; t1 = (cy.x1 - v) + (xy1 - (s1 - v));
-    s2 = xy2 + cy.x2; v = s2 - xy2; t2 = (cy.x2 - v) + (xy2 - (s2 - v));
+    // ny = 2*xy + cy
+    const xy02 = 2.0 * xy.x0, xy12 = 2.0 * xy.x1, xy22 = 2.0 * xy.x2;
+    s0 = xy02 + cy.x0; v = s0 - xy02; t0 = (cy.x0 - v) + (xy02 - (s0 - v));
+    s1 = xy12 + cy.x1; v = s1 - xy12; t1 = (cy.x1 - v) + (xy12 - (s1 - v));
+    s2 = xy22 + cy.x2; v = s2 - xy22; t2 = (cy.x2 - v) + (xy22 - (s2 - v));
     r = s1 + t0; v = r - s1; t0 = (t0 - v) + (s1 - (r - v)); s1 = r;
     r = s2 + t0; v = r - s2; u1 = (t0 - v) + (s2 - (r - v));
     r2 = r + t1; v = r2 - r; u2 = (t1 - v) + (r - (r2 - v));
@@ -623,9 +586,51 @@ export class F64x3 {
     s = r2 + c3; e3 = c3 - (s - r2);
     t = s1 + s; e2 = s - (t - s1);
     b0 = s0 + t; e1 = t - (b0 - s0);
-    zy.x0 = b0 + e1; d1 = e1 - (zy.x0 - b0);
-    zy.x1 = d1 + e2; d2 = e2 - (zy.x1 - d1);
-    zy.x2 = d2 + e3;
+    const y0 = b0 + e1; d1 = e1 - (y0 - b0);
+    const y1 = d1 + e2; d2 = e2 - (y1 - d1);
+    const y2 = d2 + e3;
+
+    t = SPLITTER * x0; const x0h = t + (x0 - t), x0l = x0 - x0h;
+    t = SPLITTER * x1; const x1h = t + (x1 - t), x1l = x1 - x1h;
+    t = SPLITTER * y0; const y0h = t + (y0 - t), y0l = y0 - y0h;
+    t = SPLITTER * y1; const y1h = t + (y1 - t), y1l = y1 - y1h;
+
+    // nx^2 -> (xx0, xx1, xx2)
+    const xp0 = x0 * x0, xhl = x0h * x0l, xq0 = ((x0h * x0h - xp0) + xhl + xhl) + x0l * x0l;
+    const x02 = 2.0 * x0, x02h = 2.0 * x0h, x02l = 2.0 * x0l;
+    const xp1 = x02 * x1, xq1 = ((x02h * x1h - xp1) + x02h * x1l + x02l * x1h) + x02l * x1l;
+    const xs1 = xp1 + xq0; v = xs1 - xp1; const xe1 = (xq0 - v) + (xp1 - (xs1 - v));
+    const xs2 = xe1 + xq1 + x02 * x2 + x1 * x1;
+    s = xs1 + xs2; e2 = xs2 - (s - xs1);
+    const xx0 = xp0 + s; e1 = s - (xx0 - xp0);
+    const xx1 = e1 + e2, xx2 = e2 - (xx1 - e1);
+
+    // ny^2 -> (yy0, yy1, yy2)
+    const yp0 = y0 * y0, yhl = y0h * y0l, yq0 = ((y0h * y0h - yp0) + yhl + yhl) + y0l * y0l;
+    const y02 = 2.0 * y0, y02h = 2.0 * y0h, y02l = 2.0 * y0l;
+    const yp1 = y02 * y1, yq1 = ((y02h * y1h - yp1) + y02h * y1l + y02l * y1h) + y02l * y1l;
+    const ys1 = yp1 + yq0; v = ys1 - yp1; const ye1 = (yq0 - v) + (yp1 - (ys1 - v));
+    const ys2 = ye1 + yq1 + y02 * y2 + y1 * y1;
+    s = ys1 + ys2; e2 = ys2 - (s - ys1);
+    const yy0 = yp0 + s; e1 = s - (yy0 - yp0);
+    const yy1 = e1 + e2, yy2 = e2 - (yy1 - e1);
+
+    // nx*ny -> (xy0, xy1, xy2)
+    const mp0 = x0 * y0, mq0 = ((x0h * y0h - mp0) + x0h * y0l + x0l * y0h) + x0l * y0l;
+    const mp1 = x0 * y1, mq1 = ((x0h * y1h - mp1) + x0h * y1l + x0l * y1h) + x0l * y1l;
+    const mp2 = x1 * y0, mq2 = ((x1h * y0h - mp2) + x1h * y0l + x1l * y0h) + x1l * y0l;
+    r = mp1 + mp2; v = r - mp1; const mu1 = (mp2 - v) + (mp1 - (r - v));
+    const ms1 = r + mq0; v = ms1 - r; const mu2 = (mq0 - v) + (r - (ms1 - v));
+    const ms2 = mu1 + mu2 + mq1 + mq2 + (x0 * y2 + x1 * y1 + x2 * y0);
+    s = ms1 + ms2; e2 = ms2 - (s - ms1);
+    const xy0 = mp0 + s; e1 = s - (xy0 - mp0);
+    const xy1 = e1 + e2, xy2 = e2 - (xy1 - e1);
+
+    x.x0 = x0; x.x1 = x1; x.x2 = x2;
+    y.x0 = y0; y.x1 = y1; y.x2 = y2;
+    xx.x0 = xx0; xx.x1 = xx1; xx.x2 = xx2;
+    yy.x0 = yy0; yy.x1 = yy1; yy.x2 = yy2;
+    xy.x0 = xy0; xy.x1 = xy1; xy.x2 = xy2;
   }
 
   /* Static comparisons */

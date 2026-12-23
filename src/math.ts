@@ -553,6 +553,10 @@ const quadOps: RealOps<F64x4> = {
 };
 
 function assertSame(a: RealLike, b: RealLike, op: string): void {
+  if (isFixed(a)) {
+    if (!isFixed(b) || a.bits !== b.bits) mixedBackends(op);
+    return;
+  }
   if (backendKey(a) !== backendKey(b)) mixedBackends(op);
 }
 
@@ -631,9 +635,13 @@ function fixedPow(X: Fixed, Y: Fixed, out: Fixed): void {
     }
   }
   if (xBn < 0n) throw new RangeError('pow: negative base with non-integer exponent');
-  const work = bits + 64;
-  const lg = fixedLogBn(xBn << 64n, work);
-  const prod = ((yBn << 64n) * lg) >> shiftBig(work);
+  const yAbs = yBn < 0n ? -yBn : yBn;
+  const yExtra = Math.max(0, bitLength(yAbs) - bits);
+  const pad = Math.max(32, yExtra + 24);
+  const work = bits + pad;
+  const sp = shiftBig(pad);
+  const lg = fixedLogBn(xBn << sp, work);
+  const prod = ((yBn << sp) * lg) >> shiftBig(work);
   const res = fixedExpBn(prod, work);
   out.bn = shiftRightRoundHalfEven(res, work - outBits);
   out.bits = outBits;
@@ -814,10 +822,11 @@ function getHalfPiBn(bits: int): bigint {
 }
 
 interface ExpTable {
+  twoLevel: boolean;
   t0: bigint[];
   t1: bigint[];
-  t2: bigint[];
-  t3: bigint[];
+  t2: bigint[] | null;
+  t3: bigint[] | null;
   invF: bigint[];
   drops: Int32Array | null;
 }
@@ -866,21 +875,36 @@ function getExpTable(w: int): ExpTable {
   const invFg = buildInvFact(wg, 16);
   const e16 = evalExpHornerRaw(oneG >> 16n, wg, invFg);
 
-  const buildNibble = (step: bigint) => {
-    const raw: bigint[] = new Array(16);
-    const out: bigint[] = new Array(16);
+  const buildTable = (step: bigint, count: int) => {
+    const raw: bigint[] = new Array(count);
+    const out: bigint[] = new Array(count);
     raw[0] = oneG; out[0] = oneW;
     raw[1] = step; out[1] = (step + half) >> sg;
-    for (let j = 2; j < 16; j++) {
+    for (let j = 2; j < count; j++) {
       raw[j] = (raw[j - 1] * step) >> swg;
       out[j] = (raw[j] + half) >> sg;
     }
-    return { out, next: (raw[15] * step) >> swg };
+    return { out, next: (raw[count - 1] * step) >> swg };
   };
-  const b3 = buildNibble(e16);
-  const b2 = buildNibble(b3.next);
-  const b1 = buildNibble(b2.next);
-  const b0 = buildNibble(b1.next);
+
+  const twoLevel = w <= 512;
+  let t0: bigint[], t1: bigint[], t2: bigint[] | null = null, t3: bigint[] | null = null;
+  if (twoLevel) {
+    // 2-level 8+8 table: 2 muls instead of 4. Since r < ln2 < 0.6932, i0 <= floor(0.6932 * 256) + 1 = 178.
+    const b1 = buildTable(e16, 256);
+    const b0 = buildTable(b1.next, 179);
+    t0 = b0.out;
+    t1 = b1.out;
+  } else {
+    const b3 = buildTable(e16, 16);
+    const b2 = buildTable(b3.next, 16);
+    const b1 = buildTable(b2.next, 16);
+    const b0 = buildTable(b1.next, 16);
+    t0 = b0.out;
+    t1 = b1.out;
+    t2 = b2.out;
+    t3 = b3.out;
+  }
 
   const invF = buildInvFact(w, 17);
   let drops: Int32Array | null = null;
@@ -895,7 +919,7 @@ function getExpTable(w: int): ExpTable {
       if (d > 0) invF[k] = invF[k] >> shiftBig(d);
     }
   }
-  tbl = { t0: b0.out, t1: b1.out, t2: b2.out, t3: b3.out, invF, drops };
+  tbl = { twoLevel, t0, t1, t2, t3, invF, drops };
   cacheSet(_expTableCache, w, tbl);
   return tbl;
 }
@@ -960,18 +984,25 @@ function fixedExpBn(xBn: bigint, bits: int): bigint {
   const tbl = getExpTable(w);
   const sw = shiftBig(w);
   const shift16 = shiftBig(w - 16);
-  // Centered rounding: |u| <= 2^-17; since r < ln2 < 0.7, idx <= 45427 so i0 <= 11 < 16.
+  // Centered rounding: |u| <= 2^-17; since r < ln2 < 0.7, idx <= 45427.
   const idx = Number((r + (1n << shiftBig(w - 17))) >> shift16);
   const u = r - (BigInt(idx) << shift16);
   let sum = evalExpHorner(u, w, tbl);
-  const i3 = idx & 15;
-  const i2 = (idx >> 4) & 15;
-  const i1 = (idx >> 8) & 15;
-  const i0 = (idx >> 12) & 15;
-  if (i3 !== 0) sum = (sum * tbl.t3[i3]) >> sw;
-  if (i2 !== 0) sum = (sum * tbl.t2[i2]) >> sw;
-  if (i1 !== 0) sum = (sum * tbl.t1[i1]) >> sw;
-  if (i0 !== 0) sum = (sum * tbl.t0[i0]) >> sw;
+  if (tbl.twoLevel) {
+    const i1 = idx & 255;
+    const i0 = idx >> 8;
+    if (i1 !== 0) sum = (sum * tbl.t1[i1]) >> sw;
+    if (i0 !== 0) sum = (sum * tbl.t0[i0]) >> sw;
+  } else {
+    const i3 = idx & 15;
+    const i2 = (idx >> 4) & 15;
+    const i1 = (idx >> 8) & 15;
+    const i0 = (idx >> 12) & 15;
+    if (i3 !== 0) sum = (sum * tbl.t3![i3]) >> sw;
+    if (i2 !== 0) sum = (sum * tbl.t2![i2]) >> sw;
+    if (i1 !== 0) sum = (sum * tbl.t1[i1]) >> sw;
+    if (i0 !== 0) sum = (sum * tbl.t0[i0]) >> sw;
+  }
   const res = m >= 0 ? (sum << shiftBig(m)) : (sum >> shiftBig(-m));
   return w === bits ? res : shiftRightRoundHalfEven(res, w - bits);
 }
@@ -1037,11 +1068,11 @@ function getTrigTable(w: int): TrigTable {
   const oneW = 1n << shiftBig(w);
   const half = 1n << shiftBig(g - 1);
   const sg = shiftBig(g);
-  // 2-level table: 7+7 = 14-bit for w <= 512 (|u| <= 2^-15), 6+6 = 12-bit for w > 512 (|u| <= 2^-13).
-  const lvlBits = w <= 512 ? 7 : 6;
+  // 2-level table: 8+8 = 16-bit for w <= 512 (|u| <= 2^-17), 6+6 = 12-bit for w > 512 (|u| <= 2^-13).
+  const lvlBits = w <= 512 ? 8 : 6;
   const totBits = lvlBits * 2;
   const fineCount = 1 << lvlBits;
-  const coarseCount = lvlBits === 7 ? 102 : 52; // > ceil((pi/4) * 2^lvlBits)
+  const coarseCount = lvlBits === 8 ? 203 : 52; // > ceil((pi/4) * 2^lvlBits) + 1
   const invG = buildTrigInv(wg, totBits);
   const stepFine = evalSinCosRaw(oneG >> shiftBig(totBits), wg, invG.invEven, invG.invOdd);
 
@@ -1206,12 +1237,13 @@ function fixedTrigBn(xBn: bigint, bits: int, wantCos: boolean): bigint {
 }
 
 interface LogTable {
+  twoLevel: boolean;
   inv0: bigint[];
   ln0: bigint[];
   inv1: bigint[];
   ln1: bigint[];
-  inv2: bigint[];
-  ln2: bigint[];
+  inv2: bigint[] | null;
+  ln2: bigint[] | null;
   invOdd: bigint[];
   drops: Int32Array | null;
 }
@@ -1233,15 +1265,72 @@ function artanhExactBn(u: bigint, w: int): bigint {
   return sum << 1n;
 }
 
+/** Exact `2 * artanh(1 / m)` at `wg` bits (fast integer division recurrence). */
+function artanhRecipBn(m: bigint, swg: bigint): bigint {
+  const m2 = m * m;
+  let term = (1n << swg) / m;
+  let sum = term;
+  for (let k = 1; ; k++) {
+    term = term / m2;
+    if (term === 0n) break;
+    const q = term / BigInt(2 * k + 1);
+    if (q === 0n) break;
+    sum += q;
+  }
+  return sum << 1n;
+}
+
 function getLogTable(w: int): LogTable {
   let tbl = _logTableCache.get(w);
   if (tbl !== undefined) return tbl;
-  const g = 16;
+  const twoLevel = w <= 512;
+  const g = twoLevel ? 32 : 16;
   const wg = w + g;
   const swg = shiftBig(wg);
   const oneG = 1n << swg;
   const half = 1n << shiftBig(g - 1);
   const sg = shiftBig(g);
+
+  if (twoLevel) {
+    // 2-level 8+8 table: base 256 (0..255) and base 65536 (0..256).
+    // Cuts runtime reduction from 3 full muls to 2 and gives |u| <= 2^-18 (u^2 <= 2^-36).
+    // Built incrementally via ln((b+j)/(b+j-1)) = 2*artanh(1/(2(b+j)-1)).
+    const buildIncr = (base: int, maxJ: int) => {
+      const inv: bigint[] = new Array(maxJ + 1);
+      const ln: bigint[] = new Array(maxJ + 1);
+      const bBig = BigInt(base);
+      let acc = 0n;
+      inv[0] = 1n << shiftBig(w);
+      ln[0] = 0n;
+      for (let j = 1; j <= maxJ; j++) {
+        inv[j] = (((bBig << swg) / BigInt(base + j)) + half) >> sg;
+        acc += artanhRecipBn(BigInt(2 * (base + j) - 1), swg);
+        ln[j] = (acc + half) >> sg;
+      }
+      return { inv, ln };
+    };
+    const l0 = buildIncr(256, 255);
+    const l1 = buildIncr(65536, 256);
+
+    const K = Math.ceil((w + 12) / 36);
+    const invOdd: bigint[] = new Array(K + 1);
+    for (let k = 0; k <= K; k++) {
+      invOdd[k] = (((oneG / BigInt(2 * k + 1)) + half) >> sg);
+    }
+    let drops: Int32Array | null = null;
+    if (w >= 256) {
+      drops = new Int32Array(K + 1);
+      const maxDrop = Math.max(0, (w - 64) & ~63);
+      for (let k = 0; k <= K; k++) {
+        const d = Math.min(maxDrop, Math.max(0, (k * 36 - 24) & ~63));
+        drops[k] = d;
+        if (d > 0) invOdd[k] = invOdd[k] >> shiftBig(d);
+      }
+    }
+    tbl = { twoLevel: true, inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: null, ln2: null, invOdd, drops };
+    cacheSet(_logTableCache, w, tbl);
+    return tbl;
+  }
 
   const buildLevel = (base: int) => {
     const inv: bigint[] = new Array(33);
@@ -1278,7 +1367,7 @@ function getLogTable(w: int): LogTable {
       if (d > 0) invOdd[k] = invOdd[k] >> shiftBig(d);
     }
   }
-  tbl = { inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: l2.inv, ln2: l2.ln, invOdd, drops };
+  tbl = { twoLevel: false, inv0: l0.inv, ln0: l0.ln, inv1: l1.inv, ln1: l1.ln, inv2: l2.inv, ln2: l2.ln, invOdd, drops };
   cacheSet(_logTableCache, w, tbl);
   return tbl;
 }
@@ -1297,20 +1386,33 @@ function fixedLogBn(xBn: bigint, bits: int): bigint {
 
   const tbl = getLogTable(w);
   let accLn = 0n;
-  const j0 = Number((m - one) >> shiftBig(w - 5));
-  if (j0 > 0) {
-    m = (m * tbl.inv0[j0]) >> sw;
-    accLn += tbl.ln0[j0];
-  }
-  const j1 = Number((m - one) >> shiftBig(w - 10));
-  if (j1 > 0) {
-    m = (m * tbl.inv1[j1]) >> sw;
-    accLn += tbl.ln1[j1];
-  }
-  const j2 = Number(((m - one) + (1n << shiftBig(w - 16))) >> shiftBig(w - 15));
-  if (j2 > 0) {
-    m = (m * tbl.inv2[j2]) >> sw;
-    accLn += tbl.ln2[j2];
+  if (tbl.twoLevel) {
+    const j0 = Number((m - one) >> shiftBig(w - 8));
+    if (j0 > 0) {
+      m = (m * tbl.inv0[j0]) >> sw;
+      accLn += tbl.ln0[j0];
+    }
+    const j1 = Number(((m - one) + (1n << shiftBig(w - 17))) >> shiftBig(w - 16));
+    if (j1 > 0) {
+      m = (m * tbl.inv1[j1]) >> sw;
+      accLn += tbl.ln1[j1];
+    }
+  } else {
+    const j0 = Number((m - one) >> shiftBig(w - 5));
+    if (j0 > 0) {
+      m = (m * tbl.inv0[j0]) >> sw;
+      accLn += tbl.ln0[j0];
+    }
+    const j1 = Number((m - one) >> shiftBig(w - 10));
+    if (j1 > 0) {
+      m = (m * tbl.inv1[j1]) >> sw;
+      accLn += tbl.ln1[j1];
+    }
+    const j2 = Number(((m - one) + (1n << shiftBig(w - 16))) >> shiftBig(w - 15));
+    if (j2 > 0) {
+      m = (m * tbl.inv2![j2]) >> sw;
+      accLn += tbl.ln2![j2];
+    }
   }
 
   const diff = m - one;
