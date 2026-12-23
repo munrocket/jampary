@@ -12,7 +12,7 @@ import {
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
 /* initialization */
 
-let DECIMAL_PLACES = 63;
+let DECIMAL_PLACES = 26;
 let PRECISION_BITS = Math.ceil(DECIMAL_PLACES * Math.LOG2E * Math.LN10);
 let bigDecimalMc = MC(DECIMAL_PLACES);
 let yaffleRounding = {
@@ -130,11 +130,11 @@ function renderDigitsButtons(active) {
     btn.type = 'button';
     btn.dataset.digits = String(digits);
     btn.textContent = window.JamparyGrades.digitsClassLabel(digits);
-    btn.style.fontSize = '13px';
-    btn.style.padding = '4px 10px';
     if (digits === active) {
-      btn.style.background = '#111827';
-      btn.style.color = '#fff';
+      btn.className = 'active';
+      btn.setAttribute('aria-pressed', 'true');
+    } else {
+      btn.setAttribute('aria-pressed', 'false');
     }
     btn.addEventListener('click', () => {
       if (digits === DECIMAL_PLACES) return;
@@ -142,7 +142,7 @@ function renderDigitsButtons(active) {
       applyMandelbrotPrecision(digits);
       renderDigitsButtons(digits);
       history.replaceState(null, '', '?digits=' + digits);
-      document.getElementById('title').innerHTML = 'Ready to benchmark';
+      document.getElementById('title').innerHTML = 'Ready to benchmark (' + digits + ' digits)';
       document.getElementById('bench-results').style.display = 'none';
       document.getElementsByClassName('bench-popup')[0].style.display = 'none';
       document.getElementById('run').disabled = false;
@@ -236,7 +236,7 @@ window.onload = async function() {
   libbfWasm = await loadWasm('libbf.wasm');
   dashuWasm = await loadWasm('dashu.wasm', { wasi: false });
 
-  document.getElementById('title').innerHTML = 'Ready to benchmark';
+  document.getElementById('title').innerHTML = 'Ready to benchmark (' + DECIMAL_PLACES + ' digits)';
   const runBtn = document.getElementById('run');
   runBtn.disabled = false;
   runBtn.addEventListener('click', () => {

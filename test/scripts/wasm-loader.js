@@ -57,7 +57,7 @@ function wasiImports(getMemory) {
 }
 
 export async function loadWasm(file, { wasi = true } = {}) {
-  const res = await fetch(new URL('./wasm/' + file, import.meta.url));
+  const res = await fetch(new URL('../wasm/' + file, import.meta.url));
   const bytes = await res.arrayBuffer();
   let memory;
   const imports = wasi ? { wasi_snapshot_preview1: wasiImports(() => memory) } : {};

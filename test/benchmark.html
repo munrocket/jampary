@@ -153,12 +153,21 @@
   </style>
 </head>
 <body>
-  <script src="./nav.js"></script>
+  <script src="./scripts/nav.js"></script>
   <h1 id="title">Loading libraries...</h1>
   <div class="digits-bar" id="digits-bar">
     <span>Digits</span>
     <button id="run" type="button" class="btn-primary" disabled>Run</button>
   </div>
+  <p class="bench-note">
+    Rounding: Jampary, GmpWasm, LibbfWasm, DashuWasm, and Naviary keep the working precision of the selected digit count.
+    Yaffle uses half-even to that many significant digits.
+    decimal.js is set to ROUND_DOWN, big.js keeps its default rounding, BigNumber.js uses ROUNDING_MODE 1, and fixed-point truncates.
+    Naviary precision is in bits (`ceil(digits * log2(10))`).
+    Arguments: 64 deterministic strings.
+    add, sub, mul, div, parse, format, sin, and cos use signed mixed-magnitude decimals (1–3 integer digits, or 0.xxx / 0.0xxx / 0.00xxx).
+    exp uses |x| &lt; 1. log and pow use x &gt; 0.
+  </p>
 
   <div id="bench-results"></div>
 
@@ -221,7 +230,7 @@
     </div>
   </div>
 
-  <script src="./grades.js"></script>
+  <script src="./scripts/grades.js"></script>
   <script src="../dist/jampary.js"></script>
   <script src="../dist/math.js"></script>
   <script src="https://www.gstatic.com/charts/loader.js"></script>

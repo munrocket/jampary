@@ -1,0 +1,1886 @@
+{
+  "generatedAt": "2026-12-23T14:20:09.285Z",
+  "browser": "Chrome",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36",
+  "unit": "ns/op",
+  "ops": [
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "parse",
+    "format",
+    "sin",
+    "cos",
+    "exp",
+    "log",
+    "pow"
+  ],
+  "mean": "opsMean",
+  "grades": [
+    {
+      "digits": 15,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 3.31,
+            "sub": 7.12,
+            "mul": 6.64,
+            "div": 6.24,
+            "parse": 66.39,
+            "format": 56.3,
+            "sin": 13.17,
+            "cos": 17.86,
+            "exp": 12.93,
+            "log": 12.39,
+            "pow": 18.26,
+            "opsMean": 5.59,
+            "trigsMean": 13.93,
+            "mathMean": 14.71
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 9.92,
+            "sub": 9.34,
+            "mul": 9.12,
+            "div": 19.03,
+            "parse": 237.3,
+            "format": 360.3,
+            "sin": 1383,
+            "cos": 933.2,
+            "exp": 1113,
+            "log": 1867,
+            "pow": 4091,
+            "opsMean": 11.26,
+            "trigsMean": 1280,
+            "mathMean": 1614
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 11.96,
+            "sub": 12.13,
+            "mul": 39.01,
+            "div": 36.55,
+            "parse": 122.4,
+            "format": 50.72,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 21.33,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 10.08,
+            "sub": 10.28,
+            "mul": 40.71,
+            "div": 106.1,
+            "parse": 294.7,
+            "format": 245.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": 4274,
+            "log": 47.79,
+            "pow": "-",
+            "opsMean": 25.86,
+            "trigsMean": 451.9,
+            "mathMean": 451.9
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 30.57,
+            "sub": 33.87,
+            "mul": 41.96,
+            "div": 79.5,
+            "parse": 571.9,
+            "format": 611.5,
+            "sin": 2913,
+            "cos": 2948,
+            "exp": 3987,
+            "log": 5033,
+            "pow": 20592,
+            "opsMean": 43.11,
+            "trigsMean": 3624,
+            "mathMean": 5129
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 30.68,
+            "sub": 44.55,
+            "mul": 148.1,
+            "div": "n/a",
+            "parse": 254.7,
+            "format": 703.1,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 58.72,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 137.9,
+            "sub": 138.9,
+            "mul": 185.5,
+            "div": 114.3,
+            "parse": 329.7,
+            "format": 134698,
+            "sin": 13396,
+            "cos": 13572,
+            "exp": 13378,
+            "log": 12828,
+            "pow": 35777,
+            "opsMean": 142,
+            "trigsMean": 13291,
+            "mathMean": 16202
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 150.5,
+            "sub": 155.6,
+            "mul": 119.2,
+            "div": 293.2,
+            "parse": 164,
+            "format": 75.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 169.1,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 197.2,
+            "sub": 224.9,
+            "mul": 232.3,
+            "div": 202.2,
+            "parse": 176.5,
+            "format": 60.86,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 213.6,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 92.9,
+            "sub": 99.66,
+            "mul": 262.5,
+            "div": 926.2,
+            "parse": 227.5,
+            "format": 134.3,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 217.8,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 251.7,
+            "sub": 250.4,
+            "mul": 311.6,
+            "div": 846.6,
+            "parse": 233.2,
+            "format": 145.5,
+            "sin": 19235,
+            "cos": 17932,
+            "exp": 11969,
+            "log": 15443,
+            "pow": 36820,
+            "opsMean": 359.1,
+            "trigsMean": 15890,
+            "mathMean": 18798
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 146.4,
+            "sub": 133,
+            "mul": 662.7,
+            "div": 7308,
+            "parse": 179.1,
+            "format": 132.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 554.2,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 26,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 4.33,
+            "sub": 8.63,
+            "mul": 8.5,
+            "div": 8.38,
+            "parse": 154,
+            "format": 138.4,
+            "sin": 428.9,
+            "cos": 424.4,
+            "exp": 564,
+            "log": 705.3,
+            "pow": 1301,
+            "opsMean": 7.19,
+            "trigsMean": 518.7,
+            "mathMean": 623.5
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 10.94,
+            "sub": 10.32,
+            "mul": 15.36,
+            "div": 94.61,
+            "parse": 324.1,
+            "format": 424.8,
+            "sin": 2016,
+            "cos": 1303,
+            "exp": 1511,
+            "log": 3074,
+            "pow": 5141,
+            "opsMean": 20.13,
+            "trigsMean": 1869,
+            "mathMean": 2288
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 17.56,
+            "sub": 19.34,
+            "mul": 52.9,
+            "div": 60.78,
+            "parse": 133.3,
+            "format": 102.6,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 32.33,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 14.09,
+            "sub": 17.86,
+            "mul": 41.94,
+            "div": 133.4,
+            "parse": 348.9,
+            "format": 299.5,
+            "sin": "-",
+            "cos": "-",
+            "exp": 7767,
+            "log": 63.3,
+            "pow": "-",
+            "opsMean": 34.45,
+            "trigsMean": 701.2,
+            "mathMean": 701.2
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 32.17,
+            "sub": 35.98,
+            "mul": 51.72,
+            "div": 106.6,
+            "parse": 758.5,
+            "format": 858.3,
+            "sin": 4045,
+            "cos": 3912,
+            "exp": 5397,
+            "log": 6599,
+            "pow": 22997,
+            "opsMean": 50.26,
+            "trigsMean": 4872,
+            "mathMean": 6646
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 37.53,
+            "sub": 28.28,
+            "mul": 229.3,
+            "div": "n/a",
+            "parse": 419.1,
+            "format": 955.2,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 62.43,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 220.6,
+            "sub": 231.5,
+            "mul": 236.2,
+            "div": 248.6,
+            "parse": 216.9,
+            "format": 148.6,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 234,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 183.5,
+            "sub": 199.9,
+            "mul": 200.5,
+            "div": 431,
+            "parse": 175,
+            "format": 119.8,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 237.3,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 242.1,
+            "sub": 224.8,
+            "mul": 270.9,
+            "div": 262.5,
+            "parse": 62500,
+            "format": 241731,
+            "sin": 17705,
+            "cos": 17940,
+            "exp": 18010,
+            "log": 23603,
+            "pow": 46712,
+            "opsMean": 249.4,
+            "trigsMean": 19169,
+            "mathMean": 22907
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 88.22,
+            "sub": 115.2,
+            "mul": 351.1,
+            "div": 1132,
+            "parse": 256.9,
+            "format": 208.9,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 252.1,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 261.8,
+            "sub": 264.6,
+            "mul": 394.7,
+            "div": 1148,
+            "parse": 283.2,
+            "format": 224.1,
+            "sin": 37649,
+            "cos": 38460,
+            "exp": 22976,
+            "log": 26284,
+            "pow": 63553,
+            "opsMean": 420.9,
+            "trigsMean": 30579,
+            "mathMean": 35397
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 201.6,
+            "sub": 186.7,
+            "mul": 1901,
+            "div": 19732,
+            "parse": 245.6,
+            "format": 193.2,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 1090,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 41,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 7.78,
+            "sub": 11.53,
+            "mul": 14,
+            "div": 87.84,
+            "parse": 363.7,
+            "format": 282.7,
+            "sin": 1146,
+            "cos": 1131,
+            "exp": 1392,
+            "log": 1661,
+            "pow": 3100,
+            "opsMean": 18.22,
+            "trigsMean": 1316,
+            "mathMean": 1562
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 15.72,
+            "sub": 19,
+            "mul": 48.63,
+            "div": 169,
+            "parse": 443.2,
+            "format": 350.5,
+            "sin": "-",
+            "cos": "-",
+            "exp": 12516,
+            "log": 72.75,
+            "pow": "-",
+            "opsMean": 39.59,
+            "trigsMean": 954.2,
+            "mathMean": 954.2
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 16.86,
+            "sub": 21.59,
+            "mul": 86.09,
+            "div": 80.65,
+            "parse": 148.1,
+            "format": 125,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 39.87,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 24.19,
+            "sub": 17.31,
+            "mul": 74.07,
+            "div": 149.5,
+            "parse": 466.3,
+            "format": 578.1,
+            "sin": 2643,
+            "cos": 1923,
+            "exp": 2453,
+            "log": 4009,
+            "pow": 7464,
+            "opsMean": 46.41,
+            "trigsMean": 2659,
+            "mathMean": 3269
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 34.56,
+            "sub": 41.59,
+            "mul": 60.89,
+            "div": 150.8,
+            "parse": 1210,
+            "format": 1422,
+            "sin": 5083,
+            "cos": 4992,
+            "exp": 6203,
+            "log": 9829,
+            "pow": 29255,
+            "opsMean": 60.27,
+            "trigsMean": 6272,
+            "mathMean": 8534
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 43.65,
+            "sub": 41.22,
+            "mul": 392.2,
+            "div": "n/a",
+            "parse": 799.9,
+            "format": 1448,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 89.02,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 241,
+            "sub": 227.6,
+            "mul": 277.2,
+            "div": 289.9,
+            "parse": 96389,
+            "format": 425000,
+            "sin": 21864,
+            "cos": 21663,
+            "exp": 21782,
+            "log": 34904,
+            "pow": 66858,
+            "opsMean": 257.7,
+            "trigsMean": 24496,
+            "mathMean": 29944
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 235,
+            "sub": 248.2,
+            "mul": 294.7,
+            "div": 291.2,
+            "parse": 285.8,
+            "format": 182.3,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 266,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 221.7,
+            "sub": 232.1,
+            "mul": 246.7,
+            "div": 475.1,
+            "parse": 194.6,
+            "format": 152,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 278.7,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 91.68,
+            "sub": 127.6,
+            "mul": 430.4,
+            "div": 1415,
+            "parse": 302.6,
+            "format": 209.6,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 290.5,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 265.4,
+            "sub": 275.7,
+            "mul": 609.1,
+            "div": 1777,
+            "parse": 342.3,
+            "format": 250.2,
+            "sin": 82911,
+            "cos": 85765,
+            "exp": 45408,
+            "log": 50042,
+            "pow": 120833,
+            "opsMean": 530.5,
+            "trigsMean": 63401,
+            "mathMean": 72130
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 267.1,
+            "sub": 234.7,
+            "mul": 4701,
+            "div": 47131,
+            "parse": 302.5,
+            "format": 259.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 1931,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 56,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 12.89,
+            "sub": 16.64,
+            "mul": 36.5,
+            "div": 130.1,
+            "parse": 563.5,
+            "format": 428.8,
+            "sin": 1756,
+            "cos": 1746,
+            "exp": 2207,
+            "log": 2643,
+            "pow": 4935,
+            "opsMean": 31.76,
+            "trigsMean": 2056,
+            "mathMean": 2450
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 17.55,
+            "sub": 23.49,
+            "mul": 97.51,
+            "div": 85.75,
+            "parse": 158.5,
+            "format": 161.6,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 43.09,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 15.8,
+            "sub": 22.36,
+            "mul": 60.46,
+            "div": 197.7,
+            "parse": 506.5,
+            "format": 392.8,
+            "sin": "-",
+            "cos": "-",
+            "exp": 15632,
+            "log": 70.31,
+            "pow": "-",
+            "opsMean": 45.33,
+            "trigsMean": 1048,
+            "mathMean": 1048
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 25.97,
+            "sub": 16.78,
+            "mul": 92.74,
+            "div": 181.1,
+            "parse": 653.7,
+            "format": 707.6,
+            "sin": 3509,
+            "cos": 2610,
+            "exp": 3367,
+            "log": 5950,
+            "pow": 9999,
+            "opsMean": 52.01,
+            "trigsMean": 3681,
+            "mathMean": 4495
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 37.75,
+            "sub": 43.06,
+            "mul": 64.08,
+            "div": 174.4,
+            "parse": 1571,
+            "format": 1745,
+            "sin": 6057,
+            "cos": 5988,
+            "exp": 9833,
+            "log": 12038,
+            "pow": 34695,
+            "opsMean": 65.28,
+            "trigsMean": 8095,
+            "mathMean": 10830
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 50.66,
+            "sub": 47.31,
+            "mul": 563,
+            "div": "n/a",
+            "parse": 1232,
+            "format": 1928,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 110.5,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 241.8,
+            "sub": 222.2,
+            "mul": 292.8,
+            "div": 327.6,
+            "parse": 132759,
+            "format": 626136,
+            "sin": 27696,
+            "cos": 27649,
+            "exp": 27523,
+            "log": 51783,
+            "pow": 83781,
+            "opsMean": 267.9,
+            "trigsMean": 32322,
+            "mathMean": 39104
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 239.2,
+            "sub": 251.6,
+            "mul": 302.6,
+            "div": 297.1,
+            "parse": 346.3,
+            "format": 208.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 271.2,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 223.6,
+            "sub": 232.5,
+            "mul": 255.3,
+            "div": 472.6,
+            "parse": 209.7,
+            "format": 180.5,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 281.4,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 105.6,
+            "sub": 140.9,
+            "mul": 568.1,
+            "div": 1725,
+            "parse": 349.8,
+            "format": 162,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 347.5,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 265.9,
+            "sub": 266.4,
+            "mul": 939.1,
+            "div": 2782,
+            "parse": 399.8,
+            "format": 176.5,
+            "sin": 157025,
+            "cos": 160667,
+            "exp": 79329,
+            "log": 79718,
+            "pow": 201515,
+            "opsMean": 655.9,
+            "trigsMean": 112388,
+            "mathMean": 126310
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 348.3,
+            "sub": 301.8,
+            "mul": 8881,
+            "div": 85551,
+            "parse": 394,
+            "format": 336.8,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 2989,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 100,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 18.6,
+            "sub": 25.19,
+            "mul": 67.39,
+            "div": 199.3,
+            "parse": 380.4,
+            "format": 406.9,
+            "sin": 1395,
+            "cos": 1385,
+            "exp": 1213,
+            "log": 1228,
+            "pow": 3174,
+            "opsMean": 50.08,
+            "trigsMean": 1302,
+            "mathMean": 1556
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 19.93,
+            "sub": 21.02,
+            "mul": 77.65,
+            "div": 345.1,
+            "parse": 865,
+            "format": 540.7,
+            "sin": "-",
+            "cos": "-",
+            "exp": 33579,
+            "log": 80.46,
+            "pow": "-",
+            "opsMean": 57.88,
+            "trigsMean": 1644,
+            "mathMean": 1644
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 21.08,
+            "sub": 22.17,
+            "mul": 196.8,
+            "div": 195.1,
+            "parse": 260.8,
+            "format": 251.4,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 65.07,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 30.74,
+            "sub": 22.17,
+            "mul": 251.3,
+            "div": 400.3,
+            "parse": 1003,
+            "format": 1242,
+            "sin": 7389,
+            "cos": 5921,
+            "exp": 7184,
+            "log": 10939,
+            "pow": 19408,
+            "opsMean": 91,
+            "trigsMean": 7657,
+            "mathMean": 9223
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 47.79,
+            "sub": 51.51,
+            "mul": 185.6,
+            "div": 446.6,
+            "parse": 2466,
+            "format": 3049,
+            "sin": 13389,
+            "cos": 13284,
+            "exp": 19158,
+            "log": 24277,
+            "pow": 57163,
+            "opsMean": 119.5,
+            "trigsMean": 16959,
+            "mathMean": 21624
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 78.6,
+            "sub": 57.07,
+            "mul": 1566,
+            "div": "n/a",
+            "parse": 3435,
+            "format": 4768,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 191.5,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 251,
+            "sub": 232.4,
+            "mul": 358.1,
+            "div": 484.4,
+            "parse": 258678,
+            "format": 1584615,
+            "sin": 43125,
+            "cos": 43673,
+            "exp": 40313,
+            "log": 84318,
+            "pow": 137302,
+            "opsMean": 317.2,
+            "trigsMean": 50301,
+            "mathMean": 61489
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 270.3,
+            "sub": 293.9,
+            "mul": 505,
+            "div": 502.8,
+            "parse": 622.6,
+            "format": 307.6,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 376.8,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 278.4,
+            "sub": 289.8,
+            "mul": 438.6,
+            "div": 688.4,
+            "parse": 340.7,
+            "format": 268.5,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 395.1,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 126.5,
+            "sub": 188.2,
+            "mul": 1161,
+            "div": 3317,
+            "parse": 502.8,
+            "format": 261.4,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 550.3,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 279.1,
+            "sub": 267.9,
+            "mul": 2587,
+            "div": 6349,
+            "parse": 569.6,
+            "format": 278.5,
+            "sin": 601302,
+            "cos": 602957,
+            "exp": 246341,
+            "log": 252885,
+            "pow": 682424,
+            "opsMean": 1053,
+            "trigsMean": 387668,
+            "mathMean": 434089
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 671.6,
+            "sub": 498.3,
+            "mul": 28071,
+            "div": 264912,
+            "parse": 633.9,
+            "format": 539.3,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 7063,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 300,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 26.59,
+            "sub": 32.82,
+            "mul": 233.4,
+            "div": 799.9,
+            "parse": 944.5,
+            "format": 1484,
+            "sin": 8619,
+            "cos": 8558,
+            "exp": 6895,
+            "log": 5549,
+            "pow": 14808,
+            "opsMean": 113,
+            "trigsMean": 7289,
+            "mathMean": 8399
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": 28.3,
+            "sub": 29.81,
+            "mul": 251.3,
+            "div": 1544,
+            "parse": 3506,
+            "format": 1861,
+            "sin": "-",
+            "cos": "-",
+            "exp": "fail",
+            "log": 90.95,
+            "pow": "-",
+            "opsMean": 134.5,
+            "trigsMean": "fail",
+            "mathMean": "fail"
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 28.94,
+            "sub": 30.64,
+            "mul": 921.1,
+            "div": 915.2,
+            "parse": 596.8,
+            "format": 1159,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 165.3,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 52.2,
+            "sub": 44.26,
+            "mul": 1340,
+            "div": 1715,
+            "parse": 4596,
+            "format": 6778,
+            "sin": 43481,
+            "cos": 37523,
+            "exp": 50979,
+            "log": 44227,
+            "pow": 100816,
+            "opsMean": 270,
+            "trigsMean": 43795,
+            "mathMean": 51742
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 95.95,
+            "sub": 97.26,
+            "mul": 854.4,
+            "div": 2769,
+            "parse": 7319,
+            "format": 8839,
+            "sin": 66108,
+            "cos": 65383,
+            "exp": 106161,
+            "log": 165196,
+            "pow": 314516,
+            "opsMean": 385.5,
+            "trigsMean": 93308,
+            "mathMean": 118978
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 310.5,
+            "sub": 304.2,
+            "mul": 808.4,
+            "div": 1892,
+            "parse": 1793182,
+            "format": 16535714,
+            "sin": 151578,
+            "cos": 151938,
+            "exp": 134101,
+            "log": 426950,
+            "pow": 555787,
+            "opsMean": 616.5,
+            "trigsMean": 190558,
+            "mathMean": 236050
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 218.5,
+            "sub": 123.9,
+            "mul": 13767,
+            "div": "n/a",
+            "parse": 27482,
+            "format": 32266,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 719.6,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 515,
+            "sub": 537.9,
+            "mul": 1891,
+            "div": 1837,
+            "parse": 738.1,
+            "format": 1198,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 990.4,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 482.1,
+            "sub": 494.9,
+            "mul": 2191,
+            "div": 1905,
+            "parse": 1697,
+            "format": 1248,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 999,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 177.8,
+            "sub": 406.3,
+            "mul": 7197,
+            "div": 16679,
+            "parse": 1159,
+            "format": 690.4,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 1716,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 390.5,
+            "sub": 421,
+            "mul": 22841,
+            "div": 40871,
+            "parse": 1382,
+            "format": 704.3,
+            "sin": 8460000,
+            "cos": 7936667,
+            "exp": 3750769,
+            "log": 4246429,
+            "pow": 11925000,
+            "opsMean": 3520,
+            "trigsMean": 5718580,
+            "mathMean": 6624029
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 2475,
+            "sub": 1380,
+            "mul": 254276,
+            "div": 2409091,
+            "parse": 1620,
+            "format": 1668,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 38034,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 500,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 40.02,
+            "sub": 46.37,
+            "mul": 560.4,
+            "div": 1955,
+            "parse": 2007,
+            "format": 5414,
+            "sin": 28858,
+            "cos": 28808,
+            "exp": 23163,
+            "log": 17103,
+            "pow": 44709,
+            "opsMean": 212.3,
+            "trigsMean": 23956,
+            "mathMean": 27140
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 40.72,
+            "sub": 45.21,
+            "mul": 2200,
+            "div": 2290,
+            "parse": 1199,
+            "format": 4724,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 310.3,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 79.65,
+            "sub": 66.72,
+            "mul": 2901,
+            "div": 3879,
+            "parse": 11213,
+            "format": 12141,
+            "sin": 119715,
+            "cos": 108333,
+            "exp": 128793,
+            "log": 101091,
+            "pow": 234902,
+            "opsMean": 494.5,
+            "trigsMean": 113993,
+            "mathMean": 131729
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 128.5,
+            "sub": 131.5,
+            "mul": 2702,
+            "div": 9965,
+            "parse": 14598,
+            "format": 18213,
+            "sin": 218956,
+            "cos": 213889,
+            "exp": 348830,
+            "log": 618182,
+            "pow": 1026316,
+            "opsMean": 821.2,
+            "trigsMean": 317007,
+            "mathMean": 400970
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 370.5,
+            "sub": 212.6,
+            "mul": 40616,
+            "div": "n/a",
+            "parse": 74361,
+            "format": 83232,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 1474,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 982.3,
+            "sub": 998.4,
+            "mul": 4679,
+            "div": 4397,
+            "parse": 3036,
+            "format": 4934,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 2119,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 1322,
+            "sub": 1334,
+            "mul": 3922,
+            "div": 4771,
+            "parse": 1436,
+            "format": 4762,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 2397,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 243.8,
+            "sub": 600.3,
+            "mul": 18354,
+            "div": 39841,
+            "parse": 1692,
+            "format": 1209,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 3216,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 494.5,
+            "sub": 488,
+            "mul": 66810,
+            "div": 108056,
+            "parse": 2171,
+            "format": 1276,
+            "sin": 23380000,
+            "cos": 22318182,
+            "exp": 15326667,
+            "log": 22172727,
+            "pow": 52725000,
+            "opsMean": 6460,
+            "trigsMean": 20520717,
+            "mathMean": 24783198
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 374300000,
+            "sub": 355.4,
+            "mul": 1690,
+            "div": 3376,
+            "parse": 5740000,
+            "format": 50150000,
+            "sin": 352472,
+            "cos": 365455,
+            "exp": 363500000,
+            "log": 363100000,
+            "pow": 1455758,
+            "opsMean": 29515,
+            "trigsMean": 11418845,
+            "mathMean": 7563374
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 4127,
+            "sub": 2209,
+            "mul": 706790,
+            "div": 6686111,
+            "parse": 2495,
+            "format": 2857,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 81012,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": "fail",
+            "sub": "fail",
+            "mul": "fail",
+            "div": "fail",
+            "parse": "fail",
+            "format": 6057,
+            "sin": "-",
+            "cos": "-",
+            "exp": "fail",
+            "log": 120.9,
+            "pow": "-",
+            "opsMean": "fail",
+            "trigsMean": "fail",
+            "mathMean": "fail"
+          }
+        }
+      ]
+    },
+    {
+      "digits": 1000,
+      "rows": [
+        {
+          "name": "Jampary",
+          "results": {
+            "add": 75.25,
+            "sub": 74.51,
+            "mul": 1875,
+            "div": 6983,
+            "parse": 5024,
+            "format": 12682,
+            "sin": 169612,
+            "cos": 171639,
+            "exp": 136209,
+            "log": 90323,
+            "pow": 239827,
+            "opsMean": 520.5,
+            "trigsMean": 137568,
+            "mathMean": 153743
+          }
+        },
+        {
+          "name": "FixedPoint",
+          "results": {
+            "add": 76.6,
+            "sub": 72.84,
+            "mul": 8306,
+            "div": 8512,
+            "parse": 2752,
+            "format": 10479,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 792.5,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "GmpWasm",
+          "results": {
+            "add": 145.5,
+            "sub": 138.1,
+            "mul": 9041,
+            "div": 12702,
+            "parse": 39030,
+            "format": 32064,
+            "sin": 456612,
+            "cos": 438043,
+            "exp": 479065,
+            "log": 337879,
+            "pow": 822222,
+            "opsMean": 1232,
+            "trigsMean": 424185,
+            "mathMean": 484219
+          }
+        },
+        {
+          "name": "LibbfWasm",
+          "results": {
+            "add": 221.3,
+            "sub": 228.6,
+            "mul": 12088,
+            "div": 42423,
+            "parse": 61967,
+            "format": 52384,
+            "sin": 1077315,
+            "cos": 1049573,
+            "exp": 1915833,
+            "log": 3204167,
+            "pow": 5261364,
+            "opsMean": 2257,
+            "trigsMean": 1623144,
+            "mathMean": 2053550
+          }
+        },
+        {
+          "name": "BigFloat32",
+          "results": {
+            "add": 735.3,
+            "sub": 733.8,
+            "mul": 174050,
+            "div": "n/a",
+            "parse": 298236,
+            "format": 304818,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 4545,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "YaffleBigDecimal",
+          "results": {
+            "add": 2447,
+            "sub": 2426,
+            "mul": 12156,
+            "div": 13364,
+            "parse": 3197,
+            "format": 10493,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 5573,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "SrknzlBigDecimal",
+          "results": {
+            "add": 1792,
+            "sub": 1816,
+            "mul": 23394,
+            "div": 15612,
+            "parse": 6451,
+            "format": 10980,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 5872,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "BigNumberJs",
+          "results": {
+            "add": 386.6,
+            "sub": 1089,
+            "mul": 70024,
+            "div": 144656,
+            "parse": 3190,
+            "format": 2997,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 8081,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "DecimalJs",
+          "results": {
+            "add": 1058,
+            "sub": 748.8,
+            "mul": 260094,
+            "div": 424094,
+            "parse": 4186,
+            "format": 2790,
+            "sin": "fail",
+            "cos": "fail",
+            "exp": 1285500000,
+            "log": 4338000000,
+            "pow": 7950000000,
+            "opsMean": 17193,
+            "trigsMean": "fail",
+            "mathMean": "fail"
+          }
+        },
+        {
+          "name": "DashuWasm",
+          "results": {
+            "add": 1784700000,
+            "sub": 568.1,
+            "mul": 6492,
+            "div": 8285,
+            "parse": 27466667,
+            "format": 290300000,
+            "sin": 1711888,
+            "cos": 1710714,
+            "exp": 1779800000,
+            "log": 1789600000,
+            "pow": 7653333,
+            "opsMean": 85935,
+            "trigsMean": 55264343,
+            "mathMean": 37215695
+          }
+        },
+        {
+          "name": "BigJs",
+          "results": {
+            "add": 8398,
+            "sub": 4487,
+            "mul": 2860714,
+            "div": 25722222,
+            "parse": 4965,
+            "format": 5959,
+            "sin": "-",
+            "cos": "-",
+            "exp": "-",
+            "log": "-",
+            "pow": "-",
+            "opsMean": 229475,
+            "trigsMean": "-",
+            "mathMean": "-"
+          }
+        },
+        {
+          "name": "NaviaryBigDecimal",
+          "results": {
+            "add": "fail",
+            "sub": "fail",
+            "mul": "fail",
+            "div": "fail",
+            "parse": "fail",
+            "format": 14223,
+            "sin": "-",
+            "cos": "-",
+            "exp": "fail",
+            "log": 124.4,
+            "pow": "-",
+            "opsMean": "fail",
+            "trigsMean": "fail",
+            "mathMean": "fail"
+          }
+        }
+      ]
+    }
+  ]
+}

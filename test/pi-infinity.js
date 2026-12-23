@@ -12,7 +12,7 @@ import {
   toApproximateString as naviaryToString
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
-import { loadAllWasm, runWasmPi } from './wasm-loader.js';
+import { loadAllWasm, runWasmPi } from './scripts/wasm-loader.js';
 
 addMath(BigDecimal, 10);
 addMath(BigFloat, 2);

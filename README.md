@@ -23,29 +23,29 @@ flowchart LR
 
 ## Demos
 
-- [Ops benchmark](https://munrocket.github.io/jampary/test/benchmark.html) — `+`, `-`, `*`, `/`, string ↔ Real, `sin`, `cos`, `exp`, `log`, and `pow` across digit counts (15, 26, 41, 56, 63, 100, 200...); missing APIs show `-`
-- [Pi calculator](https://munrocket.github.io/jampary/test/pi.html) — Chudnovsky series with exact digit count
-- [Pi infinity](https://munrocket.github.io/jampary/test/pi-infinity.html) — live π stream with selectable libraries
-- [Mandelbrot](https://munrocket.github.io/jampary/test/mandelbrot.html) — cpu Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
-- [Unit tests](https://munrocket.github.io/jampary/test/unit.html) — browser test suite runner
-- [WGSL accuracy test](https://munrocket.github.io/jampary/test/webgpu.html) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
+- [Ops benchmark](https://munrocket.github.io/jampary/#benchmark) — `+`, `-`, `*`, `/`, string ↔ Real, `sin`, `cos`, `exp`, `log`, and `pow` across digit counts (15, 26, 41, 56, 63, 100, 200...); missing APIs show `-`
+- [Pi calculator](https://munrocket.github.io/jampary/#pi) — Chudnovsky series with exact digit count
+- [Pi infinity](https://munrocket.github.io/jampary/#pi-infinity) — live π stream with selectable libraries
+- [Mandelbrot](https://munrocket.github.io/jampary/#mandelbrot) — cpu Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
+- [Unit tests](https://munrocket.github.io/jampary/#unit) — browser test suite runner
+- [WGSL accuracy test](https://munrocket.github.io/jampary/#webgpu) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
 
-## Ops benchmark result
+## Mean */+/ ops benchmark in ns/op
 
-| library | add (+) | sub (-) | mul (*) | div (/) | str->arb | arb->str | sin | exp |
+| library | 15 digits | 26 digits | 41 digits | 56 digits | 100 digits | 300 digits | 500 digits | 1000 digits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Jampary | 21.70 | 15.26 | 23.47 | 91.88 | 351.0 | 293.7 | 1093 | 1442 |
-| GmpWasm | 24.55 | 21.43 | 84.22 | 160.8 | 451.2 | 586.8 | 2858 | 2547 |
-| FixedPoint | 22.23 | 26.42 | 130.2 | 131.1 | 188.4 | 242.4 | - | - |
-| LibbfWasm | 36.79 | 41.48 | 72.79 | 148.1 | 1200 | 1367 | 5676 | 7645 |
-| NaviaryBigDecimal | 22.85 | 27.06 | 113.6 | 239.0 | 610.4 | 17.88 | - | 22763 |
-| BigFloat32 | 52.26 | 43.68 | 398.1 | n/a | 573.6 | 2221 | - | - |
-| DashuWasm | 242.4 | 228.9 | 289.3 | 317.0 | 100798 | 458824 | 22941 | 22467 |
-| YaffleBigDecimal | 389.9 | 408.9 | 451.2 | 915.5 | 239.1 | 267.8 | - | - |
-| BigNumberJs | 142.9 | 141.3 | 1373 | 3856 | 380.1 | 301.9 | - | - |
-| SrknzlBigDecimal | 659.2 | 762.9 | 681.8 | 735.0 | 321.7 | 437.8 | - | - |
-| DecimalJs | 310.4 | 329.7 | 1798 | 4907 | 524.5 | 470.8 | 320843 | 130043 |
-| BigJs | 290.1 | 275.5 | 4181 | 46893 | 371.9 | 690.6 | - | - |
+| Jampary | 5.59 | 7.19 | 18.22 | 31.76 | 50.08 | 113 | 212.3 | 520.5 |
+| GmpWasm | 11.26 | 20.13 | 46.41 | 52.01 | 91 | 270 | 494.5 | 1232 |
+| FixedPoint | 21.33 | 32.33 | 39.87 | 43.09 | 65.07 | 165.3 | 310.3 | 792.5 |
+| NaviaryBigDecimal | 25.86 | 34.45 | 39.59 | 45.33 | 57.88 | 134.5 | fail | fail |
+| LibbfWasm | 43.11 | 50.26 | 60.27 | 65.28 | 119.5 | 385.5 | 821.2 | 2257 |
+| BigFloat32 | 58.72 | 62.43 | 89.02 | 110.5 | 191.5 | 719.6 | 1474 | 4545 |
+| DashuWasm | 142 | 249.4 | 257.7 | 267.9 | 317.2 | 616.5 | 29515 | 85935 |
+| YaffleBigDecimal | 169.1 | 237.3 | 278.7 | 281.4 | 395.1 | 990.4 | 2397 | 5573 |
+| SrknzlBigDecimal | 213.6 | 234 | 266 | 271.2 | 376.8 | 999 | 2119 | 5872 |
+| BigNumberJs | 217.8 | 252.1 | 290.5 | 347.5 | 550.3 | 1716 | 3216 | 8081 |
+| DecimalJs | 359.1 | 420.9 | 530.5 | 655.9 | 1053 | 3520 | 6460 | 17193 |
+| BigJs | 554.2 | 1090 | 1931 | 2989 | 7063 | 38034 | 81012 | 229475 |
 
 ## Install
 

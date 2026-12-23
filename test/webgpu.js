@@ -1,8 +1,8 @@
-import { wgslF32 } from '../webgpu/f32.wgsl.js';
-import { wgslF32x2 } from '../webgpu/f32x2.wgsl.js';
-import { wgslF32x3 } from '../webgpu/f32x3.wgsl.js';
-import { wgslF32x4 } from '../webgpu/f32x4.wgsl.js';
-import { fixedPrelude } from '../webgpu/fixed.js';
+import { wgslF32 } from '../src/webgpu/f32.wgsl.js';
+import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
+import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
+import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
+import { fixedPrelude } from '../src/webgpu/fixed.js';
 
 const POI = {
   x: '-1.99996619445037030418434688506350579675531241540724851511761922944801584242342684381376129778868913812287046406560949864353810575744772166485672496092803920095725',
@@ -51,10 +51,13 @@ function gridSide() {
 function applyCanvas(side) {
   ui.view.width = side;
   ui.view.height = side;
-  ui.view.style.width = side + 'px';
-  ui.view.style.height = side + 'px';
-  ui.stage.style.width = side + 'px';
-  ui.stage.style.flexBasis = side + 'px';
+  ui.view.style.width = '100%';
+  ui.view.style.maxWidth = side + 'px';
+  ui.view.style.height = 'auto';
+  ui.view.style.aspectRatio = '1 / 1';
+  ui.stage.style.width = '100%';
+  ui.stage.style.maxWidth = side + 'px';
+  ui.stage.style.flexBasis = 'auto';
 }
 
 const ui = {
@@ -354,10 +357,10 @@ function buildExpansionSnippet(name, tier) {
     '// ' + name + ': ' + tier.limbs + ' × ' + F32_SIG_BITS + '-bit f32 significand = ' + bits + ' bits ≈ ' + exact + ' decimal digits.',
     '// Supported digits: ' + tier.digits + '.',
     '// Source POI scale ' + POI.scale + ' underflows f32, so this view uses scale ' + scale + '.',
+    'const MAX_ITER: u32 = ' + maxIter + 'u;',
     'const POI_X: ' + tier.vec + ' = ' + lit(x) + ';',
     'const POI_Y: ' + tier.vec + ' = ' + lit(y) + ';',
     'const POI_SCALE: ' + tier.vec + ' = ' + lit(scaleLimbs) + ';',
-    'const MAX_ITER: u32 = ' + maxIter + 'u;',
     '',
     'fn pixelC(gid: vec2u, size: vec2u) -> array<' + tier.vec + ', 2> {',
     '  let u = (f32(gid.x) + 0.5) * 2.0 / f32(size.x) - 1.0;',
@@ -469,10 +472,10 @@ function buildFixedSnippet(tier) {
       ? '// Source scale ' + POI.scale + ' is finer than ' + tier.limbs + ' u32 limbs, so the view uses the bottom limb.'
       : '// Source scale fits in these limbs.',
     '// scale ' + scale.toExponential(16),
+    'const MAX_ITER: u32 = ' + maxIter + 'u;',
     emitPack('POI_X', POI_PACK.x),
     emitPack('POI_Y', POI_PACK.y),
     emitPack('POI_SCALE', viewScale.pack),
-    'const MAX_ITER: u32 = ' + maxIter + 'u;',
     '',
     'struct Pair { x: Real, y: Real }',
     '',
@@ -715,6 +718,7 @@ async function renderGpu(name, snippet, width, height) {
   pass.end();
   enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, count * 4);
   device.queue.submit([enc.finish()]);
+  await device.queue.onSubmittedWorkDone();
   await readBuf.mapAsync(GPUMapMode.READ);
   const iters = new Uint32Array(readBuf.getMappedRange().slice(0));
   readBuf.unmap();

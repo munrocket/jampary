@@ -1,8 +1,8 @@
-import { wgslF32 } from '../webgpu/f32.wgsl.js';
-import { wgslF32x2 } from '../webgpu/f32x2.wgsl.js';
-import { wgslF32x3 } from '../webgpu/f32x3.wgsl.js';
-import { wgslF32x4 } from '../webgpu/f32x4.wgsl.js';
-import { fixedPrelude } from '../webgpu/fixed.js';
+import { wgslF32 } from '../src/webgpu/f32.wgsl.js';
+import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
+import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
+import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
+import { fixedPrelude } from '../src/webgpu/fixed.js';
 
 const statusEl = document.getElementById('status');
 const rowsEl = document.getElementById('rows');
@@ -107,6 +107,7 @@ async function readWords(device, code) {
   pass.end();
   enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, 16);
   device.queue.submit([enc.finish()]);
+  await device.queue.onSubmittedWorkDone();
   await readBuf.mapAsync(GPUMapMode.READ);
   const words = new Uint32Array(readBuf.getMappedRange().slice(0));
   readBuf.unmap();
@@ -124,16 +125,24 @@ function addRow(name, ok, detail) {
 }
 
 async function runAll() {
-  runBtn.disabled = true;
-  rowsEl.textContent = '';
-  statusEl.textContent = 'Running...';
+  if (runBtn) runBtn.disabled = true;
+  if (rowsEl) rowsEl.textContent = '';
+  if (statusEl) statusEl.textContent = 'Running...';
   if (!navigator.gpu) {
-    statusEl.textContent = 'WebGPU is not available in this browser';
-    runBtn.disabled = false;
+    if (statusEl) statusEl.textContent = 'WebGPU is not available in this browser';
+    if (runBtn) runBtn.disabled = false;
     return;
   }
   const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) {
+    if (statusEl) statusEl.textContent = 'No WebGPU adapter';
+    if (runBtn) runBtn.disabled = false;
+    return;
+  }
   const device = await adapter.requestDevice();
+  device.lost.then(info => {
+    statusEl.textContent = 'GPU device lost: ' + info.message;
+  });
   let passed = 0;
   for (const test of CASES) {
     try {
@@ -146,17 +155,20 @@ async function runAll() {
       addRow(test.name, false, String(err && err.message ? err.message : err));
     }
   }
-  statusEl.textContent = passed + '/' + CASES.length + ' passed';
-  runBtn.disabled = false;
+  if (statusEl) statusEl.textContent = passed + '/' + CASES.length + ' passed';
+  if (runBtn) runBtn.disabled = false;
 }
 
-runBtn.addEventListener('click', () => {
-  runAll().catch(err => {
-    statusEl.textContent = String(err && err.message ? err.message : err);
-    runBtn.disabled = false;
+if (runBtn) {
+  runBtn.addEventListener('click', () => {
+    runAll().catch(err => {
+      if (statusEl) statusEl.textContent = String(err && err.message ? err.message : err);
+      runBtn.disabled = false;
+    });
   });
-});
+}
 
 runAll().catch(err => {
-  statusEl.textContent = String(err && err.message ? err.message : err);
+  if (statusEl) statusEl.textContent = String(err && err.message ? err.message : err);
+  if (runBtn) runBtn.disabled = false;
 });

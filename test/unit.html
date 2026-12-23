@@ -166,7 +166,7 @@
   </style>
 </head>
 <body>
-  <script src="./nav.js"></script>
+  <script src="./scripts/nav.js"></script>
   <div class="columns">
     <section class="col">
       <h1 id="title">Running unit tests...</h1>
@@ -370,9 +370,7 @@
     })();
   </script>
 
-  <script type="module">
-    import './unit.js';
-    import './webgpu-unit.js';
-  </script>
+  <script type="module" src="./unit.js"></script>
+  <script type="module" src="./webgpu-unit.js"></script>
 </body>
 </html>

@@ -1,9 +1,198 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <link rel="icon" href="data:,">
-  <title>Benchmark</title>
-  <script>window.location.replace("./test/index.html");</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jampary tests</title>
+  <link rel="icon" href="data:," />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: 'Open Sans', sans-serif;
+      background: #fff;
+      color: #111;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+    .test-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 13px;
+      margin: 0;
+      padding: 12px 16px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .test-nav-pages {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .test-nav a {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 5px;
+      text-decoration: none;
+      color: #1f2937;
+      background: #f3f4f6;
+      border: 1px solid #e5e7eb;
+      line-height: 1.35;
+    }
+    .test-nav a:hover { background: #e5e7eb; color: #111; }
+    .test-nav a[aria-current="page"] {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+      font-weight: 600;
+    }
+    .test-nav .github-link {
+      margin-left: auto;
+      background: #2563eb;
+      color: #fff;
+      border-color: #1d4ed8;
+      font-weight: 600;
+      flex: 0 0 auto;
+    }
+    .test-nav .github-link:hover {
+      background: #1d4ed8;
+      color: #fff;
+    }
+    @media (max-width: 720px) {
+      .test-nav {
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      .test-nav-pages {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+      }
+      .test-nav-pages a {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      .test-nav .github-link {
+        margin-left: 0;
+      }
+    }
+    #frames {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+    #frames iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+      display: none;
+    }
+    #frames iframe.active {
+      display: block;
+    }
+  </style>
 </head>
-<body></body>
+<body>
+  <nav class="test-nav" aria-label="Test pages">
+    <div class="test-nav-pages">
+      <a href="#benchmark" data-page="benchmark.html" data-hash="benchmark">Ops benchmark</a>
+      <a href="#pi" data-page="pi.html" data-hash="pi">Pi</a>
+      <a href="#pi-infinity" data-page="pi-infinity.html" data-hash="pi-infinity">Pi infinity</a>
+      <a href="#mandelbrot" data-page="mandelbrot.html" data-hash="mandelbrot">Mandelbrot</a>
+      <a href="#unit" data-page="unit.html" data-hash="unit">Unit tests</a>
+      <a href="#webgpu" data-page="webgpu.html" data-hash="webgpu">WGSL</a>
+    </div>
+    <a class="github-link" href="https://github.com/munrocket/jampary" target="_blank" rel="noopener noreferrer">github</a>
+  </nav>
+  <div id="frames"></div>
+  <script>
+    (function () {
+      var frames = document.getElementById('frames');
+      var links = document.querySelectorAll('.test-nav a[data-page]');
+      var cache = {};
+      var DEFAULT_HASH = 'benchmark';
+      var SECRET_PAGES = {
+        timings: 'timings.html'
+      };
+
+      function hashName() {
+        return (location.hash || '').replace(/^#/, '');
+      }
+
+      function pageFromHash(name) {
+        if (SECRET_PAGES[name]) return SECRET_PAGES[name];
+        for (var i = 0; i < links.length; i++) {
+          if (links[i].getAttribute('data-hash') === name) {
+            return links[i].getAttribute('data-page');
+          }
+        }
+        return 'benchmark.html';
+      }
+
+      function hashFromPage(file) {
+        for (var hash in SECRET_PAGES) {
+          if (SECRET_PAGES[hash] === file) return hash;
+        }
+        for (var i = 0; i < links.length; i++) {
+          if (links[i].getAttribute('data-page') === file) {
+            return links[i].getAttribute('data-hash');
+          }
+        }
+        return DEFAULT_HASH;
+      }
+
+      function setCurrent(file) {
+        for (var i = 0; i < links.length; i++) {
+          if (links[i].getAttribute('data-page') === file) {
+            links[i].setAttribute('aria-current', 'page');
+          } else {
+            links[i].removeAttribute('aria-current');
+          }
+        }
+      }
+
+      function openPage(file) {
+        var frame = cache[file];
+        if (!frame) {
+          frame = document.createElement('iframe');
+          frame.title = 'Test page';
+          frame.src = './test/' + file + ((file === 'benchmark.html' || file === 'mandelbrot.html') ? '?digits=26' : '');
+          frames.appendChild(frame);
+          cache[file] = frame;
+        }
+        var all = frames.querySelectorAll('iframe');
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] === frame) all[i].classList.add('active');
+          else all[i].classList.remove('active');
+        }
+        setCurrent(file);
+      }
+
+      function syncFromHash() {
+        var name = hashName();
+        var file = pageFromHash(name);
+        var expected = hashFromPage(file);
+        if (name !== expected) {
+          history.replaceState(null, '', '#' + expected);
+        }
+        openPage(file);
+      }
+
+      window.addEventListener('hashchange', syncFromHash);
+      syncFromHash();
+    })();
+  </script>
+</body>
 </html>

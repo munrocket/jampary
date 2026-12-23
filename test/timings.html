@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ops timings</title>
+  <link rel="icon" href="data:," />
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Open Sans', sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 16px 16px 40px;
+    }
+    h1 { margin: 8px 0 6px; font-size: 24px; }
+    .note { font-size: 13px; color: #444; margin: 0 0 12px; }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin: 0 0 12px;
+      font-size: 13px;
+    }
+    .bar button {
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      cursor: pointer;
+    }
+    .bar button.active {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+    }
+    #chart {
+      width: 100%;
+      max-width: 960px;
+      height: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #fff;
+    }
+    #legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+    .swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 6px;
+    }
+    #status { font-size: 13px; color: #374151; margin-top: 10px; }
+    #numbers {
+      margin-top: 16px;
+      overflow-x: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #fff;
+    }
+    #numbers table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    #numbers th,
+    #numbers td {
+      padding: 6px 8px;
+      text-align: right;
+      white-space: nowrap;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    #numbers th:first-child,
+    #numbers td:first-child {
+      text-align: left;
+    }
+    #numbers thead th {
+      background: #f8fafc;
+      font-weight: 600;
+    }
+    #numbers .numbers-foot {
+      padding: 8px 10px 10px;
+      font-size: 12px;
+      color: #4b5563;
+    }
+    #markdown {
+      margin-top: 16px;
+    }
+    #markdown pre {
+      margin: 0;
+      padding: 12px;
+      overflow-x: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #f8fafc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <script src="./scripts/nav.js"></script>
+  <h1>Ops timings</h1>
+  <p class="note">Digits on the x axis, operations per second on the y axis (log scale). Higher means more operations. The default series is the geometric mean of add, sub, mul, and div. Generate fresh data with <code>npm run test:timings</code>.</p>
+  <p class="note" id="generated">Generated in: loading...</p>
+  <div class="bar" id="ops-bar"><span>Op</span></div>
+  <svg id="chart" viewBox="0 0 960 480" role="img" aria-label="Timings chart"></svg>
+  <div id="legend"></div>
+  <div id="status">Loading timings.json...</div>
+  <div id="numbers"></div>
+  <div id="markdown"><pre id="markdown-table"></pre></div>
+  <script>
+    (function () {
+      var OPS = [
+        { key: 'add', label: 'add' },
+        { key: 'sub', label: 'sub' },
+        { key: 'mul', label: 'mul' },
+        { key: 'div', label: 'div' },
+        { key: 'parse', label: 'str->arb' },
+        { key: 'format', label: 'arb->str' },
+        { key: 'sin', label: 'sin' },
+        { key: 'cos', label: 'cos' },
+        { key: 'exp', label: 'exp' },
+        { key: 'log', label: 'log' },
+        { key: 'pow', label: 'pow' },
+        { key: 'opsMean', label: '+-*/ ops mean' },
+        { key: 'trigsMean', label: 'trigs mean' },
+        { key: 'mathMean', label: 'math mean' }
+      ];
+      var SERIES_COLORS = {
+        Jampary: '#000000',
+        GmpWasm: '#e41a1c',
+        FixedPoint: '#1f78b4',
+        NaviaryBigDecimal: '#33a02c',
+        LibbfWasm: '#6a3d9a',
+        BigFloat32: '#ff7f00',
+        DashuWasm: '#8c510a',
+        YaffleBigDecimal: '#d0006f',
+        SrknzlBigDecimal: '#00a6d6',
+        BigNumberJs: '#9a7d0a',
+        DecimalJs: '#3d348b',
+        BigJs: '#ef476f'
+      };
+      var FALLBACK_COLORS = [
+        '#e41a1c', '#1f78b4', '#33a02c', '#6a3d9a', '#ff7f00',
+        '#8c510a', '#d0006f', '#00a6d6', '#9a7d0a', '#3d348b',
+        '#ef476f', '#4d4d4d'
+      ];
+      var data = null;
+      var opKey = 'opsMean';
+      var svg = document.getElementById('chart');
+      var statusEl = document.getElementById('status');
+      var generatedEl = document.getElementById('generated');
+      var legendEl = document.getElementById('legend');
+      var numbersEl = document.getElementById('numbers');
+      var markdownEl = document.getElementById('markdown-table');
+      var bar = document.getElementById('ops-bar');
+
+      function browserFromData() {
+        if (data && data.browser) return data.browser;
+        var ua = data && data.userAgent ? String(data.userAgent) : '';
+        if (/Edg\//.test(ua)) return 'Edge';
+        if (/Firefox\//.test(ua)) return 'Firefox';
+        if (/Chrome\/|Chromium\/|HeadlessChrome\//.test(ua)) return 'Chrome';
+        if (/Safari\//.test(ua)) return 'Safari';
+        return '';
+      }
+
+      function ns() {
+        return 'http://www.w3.org/2000/svg';
+      }
+
+      function el(name, attrs) {
+        var node = document.createElementNS(ns(), name);
+        Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+        return node;
+      }
+
+      function numeric(v) {
+        return typeof v === 'number' && isFinite(v) && v > 0;
+      }
+
+      function libraries() {
+        var names = [];
+        var seen = {};
+        (data.grades || []).forEach(function (grade) {
+          (grade.rows || []).forEach(function (row) {
+            if (!seen[row.name]) {
+              seen[row.name] = true;
+              names.push(row.name);
+            }
+          });
+        });
+        return names;
+      }
+
+      function opsPerSec(ns) {
+        return 1e9 / ns;
+      }
+
+      function seriesFor(name) {
+        return (data.grades || []).map(function (grade, index) {
+          var row = (grade.rows || []).filter(function (r) { return r.name === name; })[0];
+          var value = row && row.results ? row.results[opKey] : null;
+          return {
+            index: index,
+            digits: grade.digits,
+            value: numeric(value) ? opsPerSec(value) : null
+          };
+        });
+      }
+
+      function colorFor(name, idx) {
+        if (SERIES_COLORS[name]) return SERIES_COLORS[name];
+        return FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+      }
+
+      function formatOps(v) {
+        if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M';
+        if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'k';
+        if (v >= 10) return v.toFixed(0);
+        return v.toFixed(1);
+      }
+
+      function rawValue(name, digits) {
+        var grade = (data.grades || []).filter(function (g) { return g.digits === digits; })[0];
+        var row = grade && (grade.rows || []).filter(function (r) { return r.name === name; })[0];
+        return row && row.results ? row.results[opKey] : null;
+      }
+
+      function formatAbsolute(v) {
+        if (typeof v === 'number' && isFinite(v)) return String(v);
+        if (v == null || v === '') return 'n/a';
+        return String(v);
+      }
+
+      function renderNumbers(names, grades, opLabel) {
+        numbersEl.textContent = '';
+        var table = document.createElement('table');
+        var thead = document.createElement('thead');
+        var headRow = document.createElement('tr');
+        var libHead = document.createElement('th');
+        libHead.textContent = 'Library';
+        headRow.appendChild(libHead);
+        grades.forEach(function (grade) {
+          var th = document.createElement('th');
+          th.textContent = String(grade.digits) + ' digits';
+          headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        var tbody = document.createElement('tbody');
+        var md = [
+          '| library | ' + grades.map(function (grade) { return grade.digits + ' digits'; }).join(' | ') + ' |',
+          '| ' + ['---'].concat(grades.map(function () { return '---'; })).join(' | ') + ' |'
+        ];
+        names.forEach(function (name) {
+          var tr = document.createElement('tr');
+          var nameCell = document.createElement('td');
+          nameCell.textContent = name;
+          tr.appendChild(nameCell);
+          var mdCells = [];
+          grades.forEach(function (grade) {
+            var td = document.createElement('td');
+            var value = formatAbsolute(rawValue(name, grade.digits));
+            td.textContent = value;
+            tr.appendChild(td);
+            mdCells.push(value);
+          });
+          tbody.appendChild(tr);
+          md.push('| ' + name + ' | ' + mdCells.join(' | ') + ' |');
+        });
+        table.appendChild(tbody);
+        numbersEl.appendChild(table);
+        var foot = document.createElement('div');
+        foot.className = 'numbers-foot';
+        foot.textContent = opLabel + ' absolute timings in ' + (data.unit || 'ns/op') + '.';
+        numbersEl.appendChild(foot);
+        markdownEl.textContent = md.join('\n');
+      }
+
+      function draw() {
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        legendEl.textContent = '';
+        if (!data) return;
+
+        var grades = data.grades || [];
+        var names = libraries();
+        var minY = Infinity;
+        var maxY = 0;
+        names.forEach(function (name) {
+          seriesFor(name).forEach(function (pt) {
+            if (pt.value == null) return;
+            if (pt.value < minY) minY = pt.value;
+            if (pt.value > maxY) maxY = pt.value;
+          });
+        });
+        if (!(maxY > 0) || !isFinite(minY)) {
+          minY = 1;
+          maxY = 10;
+        }
+
+        var logMin = Math.floor(Math.log(minY) / Math.LN10);
+        var logMax = Math.ceil(Math.log(maxY) / Math.LN10);
+        if (logMax <= logMin) logMax = logMin + 1;
+
+        var left = 72, right = 20, top = 24, bottom = 48;
+        var w = 960, h = 480;
+        var plotW = w - left - right;
+        var plotH = h - top - bottom;
+        var last = Math.max(grades.length - 1, 1);
+
+        function xOf(index) {
+          return left + (index / last) * plotW;
+        }
+        function yOf(value) {
+          var t = (Math.log(value) / Math.LN10 - logMin) / (logMax - logMin);
+          return top + plotH - t * plotH;
+        }
+
+        svg.appendChild(el('rect', { x: 0, y: 0, width: w, height: h, fill: '#fff' }));
+        svg.appendChild(el('line', { x1: left, y1: top, x2: left, y2: top + plotH, stroke: '#9ca3af' }));
+        svg.appendChild(el('line', { x1: left, y1: top + plotH, x2: left + plotW, y2: top + plotH, stroke: '#9ca3af' }));
+
+        grades.forEach(function (grade, index) {
+          var x = xOf(index);
+          svg.appendChild(el('line', { x1: x, y1: top + plotH, x2: x, y2: top + plotH + 4, stroke: '#9ca3af' }));
+          var label = el('text', { x: x, y: top + plotH + 20, 'text-anchor': 'middle', 'font-size': '12', fill: '#374151' });
+          label.textContent = String(grade.digits);
+          svg.appendChild(label);
+        });
+
+        for (var exp = logMin; exp <= logMax; exp++) {
+          var yv = Math.pow(10, exp);
+          var y = yOf(yv);
+          svg.appendChild(el('line', { x1: left - 4, y1: y, x2: left + plotW, y2: y, stroke: exp === logMin ? '#9ca3af' : '#e5e7eb' }));
+          var ylab = el('text', { x: left - 8, y: y + 4, 'text-anchor': 'end', 'font-size': '11', fill: '#374151' });
+          ylab.textContent = formatOps(yv);
+          svg.appendChild(ylab);
+        }
+
+        var xTitle = el('text', { x: left + plotW / 2, y: h - 10, 'text-anchor': 'middle', 'font-size': '13', fill: '#111' });
+        xTitle.textContent = 'digits';
+        svg.appendChild(xTitle);
+        var yTitle = el('text', {
+          x: 16, y: top + plotH / 2, 'text-anchor': 'middle', 'font-size': '13', fill: '#111',
+          transform: 'rotate(-90 16 ' + (top + plotH / 2) + ')'
+        });
+        yTitle.textContent = 'ops/s';
+        svg.appendChild(yTitle);
+
+        names.forEach(function (name, idx) {
+          var color = colorFor(name, idx);
+          var pts = seriesFor(name).filter(function (pt) { return pt.value != null; });
+          if (!pts.length) return;
+          var d = pts.map(function (pt, i) {
+            return (i ? 'L' : 'M') + xOf(pt.index) + ' ' + yOf(pt.value);
+          }).join(' ');
+          svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': '2' }));
+          pts.forEach(function (pt) {
+            svg.appendChild(el('circle', { cx: xOf(pt.index), cy: yOf(pt.value), r: 3, fill: color }));
+          });
+          var item = document.createElement('span');
+          item.innerHTML = '<span class="swatch" style="background:' + color + '"></span>';
+          item.appendChild(document.createTextNode(name));
+          legendEl.appendChild(item);
+        });
+
+        var opLabel = (OPS.filter(function (op) { return op.key === opKey; })[0] || {}).label || opKey;
+        var browser = browserFromData();
+        generatedEl.textContent = browser
+          ? 'Generated in ' + browser + (data.generatedAt ? ' at ' + data.generatedAt : '') + '.'
+          : (data.generatedAt ? 'Generated at ' + data.generatedAt + '.' : 'Generated browser is unknown.');
+        statusEl.textContent = 'Showing ' + opLabel + ' in ops/s.';
+        renderNumbers(names, grades, opLabel);
+      }
+
+      OPS.forEach(function (op) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = op.label;
+        if (op.key === opKey) btn.className = 'active';
+        btn.addEventListener('click', function () {
+          opKey = op.key;
+          Array.prototype.forEach.call(bar.querySelectorAll('button'), function (b) {
+            b.className = b === btn ? 'active' : '';
+          });
+          draw();
+        });
+        bar.appendChild(btn);
+      });
+
+      fetch('./timings.json').then(function (res) {
+        if (!res.ok) throw new Error('timings.json is missing; run npm run test:timings');
+        return res.json();
+      }).then(function (json) {
+        data = json;
+        draw();
+      }).catch(function (err) {
+        statusEl.textContent = String(err && err.message ? err.message : err);
+      });
+    })();
+  </script>
+</body>
+</html>

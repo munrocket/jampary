@@ -2,12 +2,12 @@
   if (window !== window.top) return;
 
   var PAGES = [
-    { href: './benchmark.html', file: 'benchmark.html', label: 'Ops benchmark' },
-    { href: './pi.html', file: 'pi.html', label: 'Pi' },
-    { href: './pi-infinity.html', file: 'pi-infinity.html', label: 'Pi infinity' },
-    { href: './mandelbrot.html', file: 'mandelbrot.html', label: 'Mandelbrot' },
-    { href: './unit.html', file: 'unit.html', label: 'Unit tests' },
-    { href: './webgpu.html', file: 'webgpu.html', label: 'WGSL' }
+    { href: '../#benchmark', file: 'benchmark.html', label: 'Ops benchmark' },
+    { href: '../#pi', file: 'pi.html', label: 'Pi' },
+    { href: '../#pi-infinity', file: 'pi-infinity.html', label: 'Pi infinity' },
+    { href: '../#mandelbrot', file: 'mandelbrot.html', label: 'Mandelbrot' },
+    { href: '../#unit', file: 'unit.html', label: 'Unit tests' },
+    { href: '../#webgpu', file: 'webgpu.html', label: 'WGSL' }
   ];
 
   var path = location.pathname.split('/').pop() || '';
@@ -27,6 +27,10 @@
     '.test-nav a:hover{background:#e5e7eb;color:#111;}' +
     '.test-nav a[aria-current="page"]{' +
       'background:#111827;color:#fff;border-color:#111827;font-weight:600;' +
+    '}' +
+    '@media (max-width:720px){' +
+      '.test-nav{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;}' +
+      '.test-nav a{flex:0 0 auto;white-space:nowrap;}' +
     '}';
   document.head.appendChild(style);
 

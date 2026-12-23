@@ -1,6 +1,6 @@
 {
   "name": "jampary",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Modern arbitrary-precision arithmetic library using floating-point expansions.",
   "author": "munrocket",
   "license": "MIT",
@@ -24,9 +24,11 @@
     "build": "rollup -c",
     "watch": "rollup -cw",
     "serve": "servez -p 1234",
-    "test": "npm run build && node ./test/unit.js"
+    "test": "npm run build && node ./test/unit.js",
+    "test:timings": "node ./test/scripts/timings.js"
   },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "rollup": "^1.27.14",
     "rollup-plugin-typescript2": "^0.25.3",
     "servez": "^1.11.0",

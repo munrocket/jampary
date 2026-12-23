@@ -14,28 +14,51 @@
       color: #111;
       background: #fff;
     }
-    .btn-primary {
-      background: #2563eb;
-      color: #fff;
-      border: 1px solid #1d4ed8;
+    .digits-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin: 0 0 12px;
+      font-size: 13px;
+    }
+    .digits-bar button {
+      font-size: 13px;
+      padding: 4px 10px;
       border-radius: 5px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: #111;
       cursor: pointer;
     }
-    .btn-primary:hover:not(:disabled) {
+    .digits-bar button.active {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+      font-weight: 600;
+    }
+    .digits-bar button.btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #1d4ed8;
+      margin-left: 8px;
+      padding: 4px 12px;
+    }
+    .digits-bar button.btn-primary:hover:not(:disabled) {
       background: #1d4ed8;
     }
-    .btn-primary:disabled {
+    .digits-bar button.btn-primary:disabled {
       opacity: 0.55;
       cursor: default;
     }
   </style>
 </head>
 <body>
-  <script src="./nav.js"></script>
+  <script src="./scripts/nav.js"></script>
   <h1 id="title">Loading libraries...</h1>
-  <div id="digits-bar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px;font-size:13px;">
+  <div class="digits-bar" id="digits-bar">
     <span>Digits</span>
-    <button id="run" type="button" class="btn-primary" disabled style="font-size:13px;padding:4px 12px;margin-left:8px;">Run</button>
+    <button id="run" type="button" class="btn-primary" disabled>Run</button>
   </div>
   <div style="display: flex; justify-content: left; align-items: center; height: 220px;">
     <div style="width: 280px; align-content: center;">
@@ -64,7 +87,7 @@
   </div>
   <pre id="bench-results" style="display: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; padding: 16px 0 0; color: #111; background: #fff;"></pre>
 
-  <script src="./grades.js"></script>
+  <script src="./scripts/grades.js"></script>
   <script src="../dist/jampary.js"></script>
   <script src="https://www.gstatic.com/charts/loader.js"></script>
   <script src="https://unpkg.com/decimal.js"></script>

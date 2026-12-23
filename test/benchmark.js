@@ -9,7 +9,8 @@ import {
   divide as naviaryDiv,
   exp as naviaryExp,
   ln as naviaryLn,
-  toNumber as naviaryToNumber
+  toNumber as naviaryToNumber,
+  toApproximateString as naviaryToApproximateString
 } from 'https://cdn.jsdelivr.net/npm/@naviary/bigdecimal/dist/index.js';
 import { FixedPoint } from 'https://cdn.jsdelivr.net/npm/fixed-point@0.8.0/build/fixed-point.js';
 let DECIMAL_PLACES = 26;
@@ -19,7 +20,8 @@ const POOL_MASK = POOL_SIZE - 1;
 const PAIR_OFFSET = 17;
 const BENCH_STRIDE = 1024;
 const TARGET_MS = 250;
-const OPS = [
+const PROBE_MS = 20;
+const ALL_OPS = [
   { key: 'add', label: 'add (+)', chartId: 'chart-add', wasmId: 0 },
   { key: 'sub', label: 'sub (-)', chartId: 'chart-sub', wasmId: 1 },
   { key: 'mul', label: 'mul (*)', chartId: 'chart-mul', wasmId: 2 },
@@ -32,6 +34,9 @@ const OPS = [
   { key: 'log', label: 'log', chartId: 'chart-log', wasmId: 9 },
   { key: 'pow', label: 'pow', chartId: 'chart-pow', wasmId: 10 }
 ];
+const OPS_KEYS = ['add', 'sub', 'mul', 'div'];
+const ARITH_ONLY = new URLSearchParams(location.search).get('ops') === 'arith';
+const OPS = ARITH_ONLY ? ALL_OPS.filter(op => OPS_KEYS.indexOf(op.key) !== -1) : ALL_OPS;
 const MATH_KEYS = ['sin', 'cos', 'exp', 'log', 'pow'];
 
 let bigDecimalMc = MC(DECIMAL_PLACES);
@@ -220,32 +225,45 @@ function parseNaviaryFromDecimalString(str) {
   return naviaryDiv(naviaryFromBigInt(num, bits), naviaryFromBigInt(den, bits), bits);
 }
 
+function nsPerOp(elapsedMs, ops) {
+  return (elapsedMs * 1e6) / Math.max(1, ops);
+}
+
 function measureBatch(runBatch) {
-  // Warmup
-  runBatch(64);
-  // Calibrate batch size to take ~15-30ms per probe, then accumulate >= TARGET_MS
-  let batch = 64;
-  while (batch < 1 << 24) {
-    const t0 = performance.now();
+  const start = performance.now();
+  const deadline = start + TARGET_MS;
+
+  let t0 = performance.now();
+  runBatch(1);
+  let lastMs = performance.now() - t0;
+  if (lastMs >= TARGET_MS) return nsPerOp(lastMs, 1);
+
+  let warmElapsed = lastMs;
+  while (performance.now() < deadline && warmElapsed < PROBE_MS) {
+    const batch = lastMs >= 1 ? 1 : Math.max(1, Math.min(64, Math.round(PROBE_MS / Math.max(lastMs, 1e-6))));
+    t0 = performance.now();
     runBatch(batch);
     const dt = performance.now() - t0;
-    if (dt >= 20) {
-      batch = Math.max(64, Math.min(1 << 24, Math.round(batch * (40 / Math.max(dt, 1)))));
-      break;
-    }
-    batch *= 4;
+    lastMs = dt / batch;
+    warmElapsed = performance.now() - start;
+    if (dt >= TARGET_MS) return nsPerOp(dt, batch);
   }
 
+  let batch = Math.max(1, Math.min(1 << 24, Math.round(PROBE_MS / Math.max(lastMs, 1e-6))));
   let totalOps = 0;
-  const start = performance.now();
   let elapsed = 0;
+  const measureStart = performance.now();
   do {
+    if (performance.now() >= deadline && totalOps > 0) break;
+    t0 = performance.now();
     runBatch(batch);
+    const dt = performance.now() - t0;
     totalOps += batch;
-    elapsed = performance.now() - start;
-  } while (elapsed < TARGET_MS);
+    elapsed = performance.now() - measureStart;
+    if (dt >= TARGET_MS) break;
+  } while (elapsed < TARGET_MS && performance.now() < deadline);
 
-  return (elapsed * 1e6) / totalOps; // ns/op
+  return nsPerOp(elapsed, totalOps);
 }
 
 function makeJsPoolRunner(pool, fn) {
@@ -499,7 +517,7 @@ function buildLibraries(strings, wasm, expStrings, logStrings) {
         mul: makeJsPoolRunner(pool, (a, b) => naviaryMul(a, b)),
         div: makeJsPoolRunner(pool, (a, b) => naviaryDiv(a, b)),
         parse: makeJsParseRunner(strings, parseNaviaryFromDecimalString),
-        format: makeJsFormatRunner(pool, v => String(naviaryToNumber(v))),
+        format: makeJsFormatRunner(pool, v => naviaryToApproximateString(v)),
         sin: null,
         cos: null,
         exp: makeJsUnaryRunner(expPool, a => naviaryExp(a, PRECISION_BITS)),
@@ -606,31 +624,18 @@ function checkOp(lib, op, expected) {
 }
 
 function runOp(lib, op, expected) {
+  const t0 = performance.now();
   const checked = checkOp(lib, op, expected);
+  const checkMs = performance.now() - t0;
   if (checked === null) return missingOpResult(op);
   if (checked === 'fail') return 'fail';
   try {
+    // The correctness call already used this op's time cap.
+    if (checkMs >= TARGET_MS) return checkMs * 1e6;
     const ns = lib.run(op);
     return Number.isFinite(ns) && ns > 0 ? ns : 'fail';
   } catch (err) {
     return 'fail';
-  }
-}
-
-function verifyCorrectness(adapters, strings, expStrings, logStrings) {
-  const expected = expectedOps(strings, expStrings, logStrings);
-  const warnings = [];
-  for (const lib of adapters) {
-    for (const op of OPS) {
-      const got = checkOp(lib, op, expected);
-      if (got === null) continue;
-      if (got === 'fail') {
-        warnings.push(`${lib.name}.${op.key}: fail`);
-      }
-    }
-  }
-  if (warnings.length) {
-    console.warn('Sanity check warnings:', warnings);
   }
 }
 
@@ -642,7 +647,6 @@ function formatNs(v) {
   return v.toFixed(2);
 }
 
-const OPS_KEYS = ['add', 'sub', 'mul', 'div'];
 const TRIG_KEYS = ['sin', 'cos', 'exp', 'log'];
 const MATH_MEAN_KEYS = MATH_KEYS;
 
@@ -674,10 +678,14 @@ function showTextResults(rows) {
   const headers = [
     { text: 'library' },
     ...OPS.map(op => ({ text: op.label })),
-    { text: 'ops mean', className: 'ops-mean' },
-    { text: 'trigs mean', className: 'trigs-mean' },
-    { text: 'math mean', className: 'math-mean' }
+    { text: 'ops mean', className: 'ops-mean' }
   ];
+  if (!ARITH_ONLY) {
+    headers.push(
+      { text: 'trigs mean', className: 'trigs-mean' },
+      { text: 'math mean', className: 'math-mean' }
+    );
+  }
   for (const h of headers) {
     const th = document.createElement('th');
     th.textContent = h.text;
@@ -693,10 +701,14 @@ function showTextResults(rows) {
     const cells = [
       { text: row.name },
       ...OPS.map(op => ({ text: formatNs(row.results[op.key]) })),
-      { text: formatNs(geomMeanKeys(row, OPS_KEYS)), className: 'ops-mean' },
-      { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-mean' },
-      { text: formatNs(geomMeanKeys(row, MATH_MEAN_KEYS)), className: 'math-mean' }
+      { text: formatNs(geomMeanKeys(row, OPS_KEYS)), className: 'ops-mean' }
     ];
+    if (!ARITH_ONLY) {
+      cells.push(
+        { text: formatNs(geomMeanKeys(row, TRIG_KEYS)), className: 'trigs-mean' },
+        { text: formatNs(geomMeanKeys(row, MATH_MEAN_KEYS)), className: 'math-mean' }
+      );
+    }
     for (const cell of cells) {
       const td = document.createElement('td');
       td.textContent = cell.text;
@@ -748,8 +760,10 @@ function drawCharts(rows) {
       .map(item => [item[0], Number(item[1].toFixed(2))])
       .sort((a, b) => a[1] - b[1]);
     drawBarChart('chart-ops-mean', opsItems);
-    drawBarChart('chart-trigs-mean', trigItems);
-    drawBarChart('chart-math-mean', mathItems);
+    if (!ARITH_ONLY) {
+      drawBarChart('chart-trigs-mean', trigItems);
+      drawBarChart('chart-math-mean', mathItems);
+    }
     for (const op of OPS) {
       const items = rows
         .filter(r => typeof r.results[op.key] === 'number')
@@ -820,7 +834,6 @@ async function runBenchmark(digits) {
     const logStrings = makeDomainStrings(POOL_SIZE, DECIMAL_PLACES, 'log');
     const adapters = buildLibraries(strings, wasmModules, expStrings, logStrings);
     const expected = expectedOps(strings, expStrings, logStrings);
-    verifyCorrectness(adapters.filter(lib => window.JamparyGrades.supports(lib.name, DECIMAL_PLACES)), strings, expStrings, logStrings);
 
     const rows = [];
     for (let i = 0; i < adapters.length; i++) {
