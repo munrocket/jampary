@@ -1,13 +1,13 @@
 // Quad-single (Float32x4) arithmetic for WebGPU.
 // In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
 
-import { expansionUnary } from './unary.wgsl.js';
+import { expansionMath } from './math.wgsl.js';
 
 export const wgslF32x4 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { return select(a, a + b, b != 0.); }
-fn sub11(a: f32, b: f32) -> f32 { return select(a, a - b, b != 0.); }
-fn mul11(a: f32, b: f32) -> f32 { return select(a, a * b, b != 1.); }
-fn div11(a: f32, b: f32) -> f32 { return select(a, a / b, b != 1.); }
+fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
@@ -219,4 +219,4 @@ fn div44(X: vec4f, Y: vec4f) -> vec4f {
   let corr = div22(R.xy, Y.xy);
   return add44(U, vec4f(corr, 0., 0.));
 }
-` + expansionUnary(4);
+` + expansionMath(4);

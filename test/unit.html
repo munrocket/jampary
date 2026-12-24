@@ -7,171 +7,15 @@
   <title>Unit Tests</title>
   <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Open Sans', sans-serif;
-      margin: 16px 24px 48px;
-      color: #111;
-      background: #fff;
-    }
-    h1 {
-      margin: 0 0 10px;
-      font-size: 24px;
-    }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-    .summary {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      font-size: 13px;
-    }
-    .badge {
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-weight: 600;
-      background: #f3f4f6;
-      color: #111;
-      border: 1px solid #e5e7eb;
-    }
-    .badge.pass { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
-    .badge.fail { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
-    .toolbar button {
-      font-size: 13px;
-      padding: 4px 10px;
-      border-radius: 5px;
-      border: 1px solid #d1d5db;
-      background: #fff;
-      color: #111;
-      cursor: pointer;
-    }
-    .toolbar button:hover { background: #f3f4f6; }
-    .toolbar button.active {
-      background: #111827;
-      color: #fff;
-      border-color: #111827;
-    }
-    .toolbar button.btn-primary {
-      background: #2563eb;
-      color: #fff;
-      border-color: #1d4ed8;
-    }
-    .toolbar button.btn-primary:hover:not(:disabled) {
-      background: #1d4ed8;
-    }
-    .columns {
-      display: flex;
-      flex-direction: row;
-      align-items: flex-start;
-      gap: 28px;
-    }
-    .col {
-      flex: 1 1 0;
-      min-width: 0;
-    }
-    #suites {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    details.suite {
-      border: 1px solid #e5e7eb;
-      border-radius: 6px;
-      background: #fff;
-      overflow: hidden;
-    }
-    details.suite.has-fail {
-      border-color: #fca5a5;
-    }
-    details.suite > summary {
-      list-style: none;
-      cursor: pointer;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 12px;
-      font-size: 14px;
-      font-weight: 600;
-      background: #f9fafb;
-    }
-    details.suite.has-fail > summary {
-      background: #fef2f2;
-      color: #991b1b;
-    }
-    .suite-count {
-      font-size: 12px;
-      font-weight: 600;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .suite-count.ok { color: #047857; }
-    .suite-count.bad { color: #b91c1c; }
-    .assertions {
-      margin: 0;
-      padding: 6px 12px 10px;
-      list-style: none;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      line-height: 1.5;
-      border-top: 1px solid #e5e7eb;
-    }
-    .assertions li.ok::before {
-      content: 'PASS ';
-      color: #059669;
-      font-weight: 700;
-    }
-    .assertions li.fail {
-      color: #991b1b;
-    }
-    .assertions li.fail::before {
-      content: 'FAIL ';
-      color: #dc2626;
-      font-weight: 700;
-    }
-    .diag {
-      margin: 4px 0 6px 18px;
-      padding: 8px 10px;
-      background: #fef2f2;
-      border-left: 3px solid #dc2626;
-      white-space: pre-wrap;
-      font-size: 12px;
-      color: #7f1d1d;
-    }
-    .wgsl-table { border-collapse: collapse; font-size: 13px; width: 100%; }
-    .wgsl-table th, .wgsl-table td {
-      text-align: left;
-      padding: 4px 12px 4px 0;
-      border-bottom: 1px solid #e5e7eb;
-    }
-    .wgsl-table td.pass { color: #047857; }
-    .wgsl-table td.fail { color: #b91c1c; }
-    #status { font-size: 13px; }
-    #raw-tap {
-      display: none;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      line-height: 1.45;
-      padding: 12px 14px;
-      background: #f8fafc;
-      border: 1px solid #e5e7eb;
-      border-radius: 6px;
-      overflow-x: auto;
-      white-space: pre;
-    }
-  </style>
+  <link rel="stylesheet" href="./scripts/tap-view.css" />
 </head>
-<body>
+<body data-title="Unit Tests">
   <script src="./scripts/nav.js"></script>
   <div class="columns">
     <section class="col">
-      <h1 id="title">Running unit tests...</h1>
+      <h1 id="title">Running CPU unit tests...</h1>
       <div class="toolbar">
-        <div class="summary" id="summary">
+        <div class="summary">
           <span class="badge" id="badge-status">Running...</span>
           <span class="badge" id="badge-pass">Passed: 0</span>
           <span class="badge" id="badge-fail">Failed: 0</span>
@@ -181,196 +25,23 @@
         <button id="btn-raw" type="button">Raw TAP</button>
         <button id="btn-rerun" type="button" class="btn-primary">Re-run</button>
       </div>
-      <div id="suites"></div>
-      <pre id="raw-tap"></pre>
+      <div id="cpu-suites" class="suites"></div>
     </section>
     <section class="col">
-      <h1>WGSL Unit Tests</h1>
+      <h1>GPU unit tests</h1>
       <div class="toolbar">
-        <div id="status">Waiting for WebGPU...</div>
-        <button id="run" type="button" class="btn-primary">Re-run</button>
+        <div class="summary">
+          <span class="badge" id="view-status-gpu">Running...</span>
+          <span class="badge" id="view-count-gpu">0 passed</span>
+        </div>
       </div>
-      <table class="wgsl-table">
-        <thead><tr><th>Test</th><th>Result</th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
+      <div id="gpu-suites" class="suites" data-badge="gpu"></div>
     </section>
   </div>
+  <pre id="raw-tap"></pre>
 
-  <script>
-    (function () {
-      var origLog = console.log.bind(console);
-      var rawLines = [];
-      var suites = [];
-      var currentSuite = null;
-      var lastAssertion = null;
-      var inDiag = false;
-      var passed = 0;
-      var failed = 0;
-      var mode = 'all';
-
-      function ensureSuite(name) {
-        currentSuite = { name: name, items: [], pass: 0, fail: 0 };
-        suites.push(currentSuite);
-      }
-
-      function handleLine(line) {
-        rawLines.push(line);
-        var trimmed = line.trim();
-
-        if (trimmed === '---') {
-          inDiag = true;
-          return;
-        }
-        if (trimmed === '...') {
-          inDiag = false;
-          return;
-        }
-        if (inDiag && lastAssertion) {
-          lastAssertion.diag.push(line);
-          return;
-        }
-
-        if (line.startsWith('ok ')) {
-          if (!currentSuite) ensureSuite('Tests');
-          passed++;
-          currentSuite.pass++;
-          lastAssertion = { ok: true, text: line.replace(/^ok \d+\s*-?\s*/, ''), diag: [] };
-          currentSuite.items.push(lastAssertion);
-        } else if (line.startsWith('not ok ')) {
-          if (!currentSuite) ensureSuite('Tests');
-          failed++;
-          currentSuite.fail++;
-          lastAssertion = { ok: false, text: line.replace(/^not ok \d+\s*-?\s*/, ''), diag: [] };
-          currentSuite.items.push(lastAssertion);
-        } else if (line.startsWith('# ')) {
-          var comment = line.slice(2);
-          if (
-            comment === 'ok' ||
-            comment === 'not ok' ||
-            comment.startsWith('success:') ||
-            comment.startsWith('skipped:') ||
-            comment.startsWith('failure:')
-          ) {
-            if (comment.startsWith('failure:')) {
-              finish();
-            }
-          } else {
-            ensureSuite(comment);
-            lastAssertion = null;
-          }
-        }
-      }
-
-      function render() {
-        var suitesEl = document.getElementById('suites');
-        var rawEl = document.getElementById('raw-tap');
-
-        if (mode === 'raw') {
-          suitesEl.style.display = 'none';
-          rawEl.style.display = 'block';
-          rawEl.textContent = rawLines.join('\n');
-          return;
-        }
-
-        rawEl.style.display = 'none';
-        suitesEl.style.display = 'flex';
-        suitesEl.textContent = '';
-
-        var shown = 0;
-        for (var i = 0; i < suites.length; i++) {
-          var s = suites[i];
-          if (mode === 'fail' && s.fail === 0) continue;
-          shown++;
-
-          var details = document.createElement('details');
-          details.className = 'suite' + (s.fail > 0 ? ' has-fail' : '');
-          if (s.fail > 0) details.open = true;
-
-          var summary = document.createElement('summary');
-          var titleSpan = document.createElement('span');
-          titleSpan.textContent = s.name;
-          var countSpan = document.createElement('span');
-          countSpan.className = 'suite-count ' + (s.fail > 0 ? 'bad' : 'ok');
-          countSpan.textContent = s.fail > 0
-            ? (s.fail + ' failed / ' + (s.pass + s.fail))
-            : (s.pass + '/' + s.pass + ' passed');
-          summary.appendChild(titleSpan);
-          summary.appendChild(countSpan);
-          details.appendChild(summary);
-
-          var ul = document.createElement('ul');
-          ul.className = 'assertions';
-          for (var j = 0; j < s.items.length; j++) {
-            var item = s.items[j];
-            if (mode === 'fail' && item.ok) continue;
-            var li = document.createElement('li');
-            li.className = item.ok ? 'ok' : 'fail';
-            li.textContent = item.text;
-            if (item.diag.length) {
-              var pre = document.createElement('pre');
-              pre.className = 'diag';
-              pre.textContent = item.diag.join('\n');
-              li.appendChild(pre);
-            }
-            ul.appendChild(li);
-          }
-          details.appendChild(ul);
-          suitesEl.appendChild(details);
-        }
-
-        if (shown === 0 && mode === 'fail') {
-          var empty = document.createElement('p');
-          empty.style.color = '#065f46';
-          empty.style.fontWeight = '600';
-          empty.textContent = 'No failing assertions.';
-          suitesEl.appendChild(empty);
-        }
-      }
-
-      function finish() {
-        var titleEl = document.getElementById('title');
-        var statusEl = document.getElementById('badge-status');
-        var passEl = document.getElementById('badge-pass');
-        var failEl = document.getElementById('badge-fail');
-
-        titleEl.textContent = failed === 0
-          ? 'Unit Tests: All Passed'
-          : ('Unit Tests: ' + failed + ' Failed');
-        statusEl.textContent = failed === 0 ? 'PASS' : 'FAIL';
-        statusEl.className = 'badge ' + (failed === 0 ? 'pass' : 'fail');
-        passEl.textContent = 'Passed: ' + passed;
-        passEl.className = 'badge pass';
-        failEl.textContent = 'Failed: ' + failed;
-        failEl.className = 'badge' + (failed > 0 ? ' fail' : '');
-        render();
-      }
-
-      function setMode(next) {
-        mode = next;
-        document.getElementById('btn-all').className = next === 'all' ? 'active' : '';
-        document.getElementById('btn-fail').className = next === 'fail' ? 'active' : '';
-        document.getElementById('btn-raw').className = next === 'raw' ? 'active' : '';
-        render();
-      }
-
-      document.getElementById('btn-all').addEventListener('click', function () { setMode('all'); });
-      document.getElementById('btn-fail').addEventListener('click', function () { setMode('fail'); });
-      document.getElementById('btn-raw').addEventListener('click', function () { setMode('raw'); });
-      document.getElementById('btn-rerun').addEventListener('click', function () { location.reload(); });
-
-      console.log = function () {
-        origLog.apply(console, arguments);
-        var text = Array.prototype.map.call(arguments, String).join(' ');
-        var lines = text.split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) {
-          handleLine(lines[i]);
-        }
-      };
-    })();
-  </script>
-
+  <script src="./scripts/tap-view.js"></script>
   <script type="module" src="./unit.js"></script>
-  <script type="module" src="./webgpu-unit.js"></script>
+  <script type="module" src="./gpu-unit.js"></script>
 </body>
 </html>

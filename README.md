@@ -27,7 +27,7 @@ flowchart LR
 - [Pi calculator](https://munrocket.github.io/jampary/#pi) — Chudnovsky series with exact digit count
 - [Pi infinity](https://munrocket.github.io/jampary/#pi-infinity) — live π stream with selectable libraries
 - [Mandelbrot](https://munrocket.github.io/jampary/#mandelbrot) — cpu Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
-- [Unit tests](https://munrocket.github.io/jampary/#unit) — browser test suite runner
+- [Unit tests](https://munrocket.github.io/jampary/#unit) — CPU suites plus WebGPU/WGSL suites (GPU half needs a browser with WebGPU)
 - [WGSL accuracy test](https://munrocket.github.io/jampary/#webgpu) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
 
 ## Mean */+/ ops benchmark in ns/op

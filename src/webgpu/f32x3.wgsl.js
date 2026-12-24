@@ -1,13 +1,13 @@
 // Triple-single (Float32x3) arithmetic for WebGPU.
 // In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
 
-import { expansionUnary } from './unary.wgsl.js';
+import { expansionMath } from './math.wgsl.js';
 
 export const wgslF32x3 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { return select(a, a + b, b != 0.); }
-fn sub11(a: f32, b: f32) -> f32 { return select(a, a - b, b != 0.); }
-fn mul11(a: f32, b: f32) -> f32 { return select(a, a * b, b != 1.); }
-fn div11(a: f32, b: f32) -> f32 { return select(a, a / b, b != 1.); }
+fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
@@ -122,4 +122,4 @@ fn div33(X: vec3f, Y: vec3f) -> vec3f {
   let R = add33(X, -mul33(Y, U));
   return add33(U, vec3f(div11(R[0], Y[0]), 0., 0.));
 }
-` + expansionUnary(3);
+` + expansionMath(3);

@@ -14,4 +14,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # `npm test` builds and runs the CPU suites only (test/unit.js never loads
+      # the WebGPU module). The browser run in `npm run test:browser` covers the
+      # GPU/WGSL suites and needs a real adapter, so it stays local.
       - run: npm test

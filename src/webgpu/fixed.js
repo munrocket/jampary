@@ -4,6 +4,8 @@
 // S = sum d[i] * 2^(32*i), d[0] least significant.
 // Results are shifted so the top bit of d[N-1] is set.
 
+import { fixedMath } from './math.wgsl.js';
+
 function newtonIters(limbs) {
   const bits = limbs * 32;
   let correct = 24;
@@ -367,39 +369,5 @@ fn div(a: Real, b: Real) -> Real {
   if (a.sign == 0 || b.sign == 0) { return fixedZero(); }
   return mul(a, fixedInv(b));
 }
-
-fn fixedCmp(a: Real, b: Real) -> i32 {
-  if (a.sign == 0 && b.sign == 0) { return 0; }
-  if (a.sign != b.sign) { return select(-1, 1, a.sign > b.sign); }
-  let c = fixedCmpAbs(a, b);
-  if (a.sign < 0) { return -c; }
-  return c;
-}
-
-fn neg(a: Real) -> Real {
-  var r = a;
-  r.sign = -r.sign;
-  return r;
-}
-
-fn abs(a: Real) -> Real {
-  var r = a;
-  if (r.sign < 0) { r.sign = 1; }
-  return r;
-}
-
-fn sign(a: Real) -> i32 { return a.sign; }
-
-fn max(a: Real, b: Real) -> Real {
-  if (fixedCmp(a, b) >= 0) { return a; }
-  return b;
-}
-
-fn min(a: Real, b: Real) -> Real {
-  if (fixedCmp(a, b) <= 0) { return a; }
-  return b;
-}
-
-fn inv(a: Real) -> Real { return fixedInv(a); }
-`;
+` + fixedMath(n);
 }

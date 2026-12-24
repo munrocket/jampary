@@ -4,7 +4,7 @@ The GPU code lives in `webgpu/` as JavaScript strings. Import one, put it at the
 
 ## Load a prelude
 
-`wgslPrelude(limbs)` returns the whole library for that width: the kernels, `struct Real`, and `add` / `sub` / `mul` / `div` / `abs` / `neg` / `max` / `min` / `inv` / `sign` / `fromF32` / `toF32`.
+`wgslPrelude(limbs)` returns the whole library for that width: the kernels, `struct Real`, and `add` / `sub` / `mul` / `div` / `abs` / `neg` / `max` / `min` / `inv` / `sqr` / `sqrt` / `sin` / `cos` / `exp` / `log` / `pow` / `sign` / `fromF32` / `toF32`.
 
 ```js
 import { wgslPrelude } from './webgpu/jampary.js';
@@ -55,11 +55,11 @@ zy = add22(add22(xy, xy), cy);
 
 | Width | Names |
 | --- | --- |
-| `f32` | `add11` `sub11` `mul11` `div11` `abs11` `sign11` `neg11` `max11` `min11` `inv11` |
-| `vec2f` | `add22` … `inv22` |
-| `vec3f` | `add33` … `inv33` |
-| `vec4f` | `add44` … `inv44` |
-| fixed `Real` | `add` `sub` `mul` `div` `abs` `sign` `neg` `max` `min` `inv` |
+| `f32` | `add11` `sub11` `mul11` `div11` `abs11` `sign11` `neg11` `max11` `min11` `inv11` `sqr11` `sqrt11` `sin11` `cos11` `exp11` `log11` `pow11` |
+| `vec2f` | `add22` … `pow22` |
+| `vec3f` | `add33` … `pow33` |
+| `vec4f` | `add44` … `pow44` |
+| fixed `Real` | `add` `sub` `mul` `div` `abs` `sign` `neg` `max` `min` `inv` `sqr` `sqrt` `sin` `cos` `exp` `log` `pow` |
 
 `sign11` … `sign44` and fixed `sign` return `i32`.
 
@@ -84,4 +84,4 @@ const code = wgslPrelude(limbs) + shader;
 
 `fromF32` writes one `f32`. An expansion cannot represent a magnitude below the `f32` range (about `1e-38`). Widen a deep-zoom scale on the CPU and upload the widened value. A fixed shader can store the full scale as `u32` limbs and copy the top `N` limbs the current digit count uses.
 
-The [WGSL accuracy test](../test/webgpu.html) does both. Its snippet pane is the fragment between the prelude and the orbit loop: edit it and apply. The same page runs a CPU compare at the grid size of the selected grade.
+The [unit tests](../test/unit.html) cover every prelude tier against GNU MPFR. The [WGSL accuracy test](../test/webgpu.html) does both. Its snippet pane is the fragment between the prelude and the orbit loop: edit it and apply. The same page runs a CPU compare at the grid size of the selected grade.
