@@ -56,9 +56,17 @@ function wasiImports(getMemory) {
   };
 }
 
+async function readWasmBytes(url) {
+  if (typeof process !== 'undefined' && process.versions && process.versions.node) {
+    const { readFile } = await import('node:fs/promises');
+    return readFile(url);
+  }
+  const res = await fetch(url);
+  return res.arrayBuffer();
+}
+
 export async function loadWasm(file, { wasi = true } = {}) {
-  const res = await fetch(new URL('../wasm/' + file, import.meta.url));
-  const bytes = await res.arrayBuffer();
+  const bytes = await readWasmBytes(new URL('../wasm/' + file, import.meta.url));
   let memory;
   const imports = wasi ? { wasi_snapshot_preview1: wasiImports(() => memory) } : {};
   const { instance } = await WebAssembly.instantiate(bytes, imports);
@@ -77,9 +85,83 @@ export async function loadAllWasm() {
 }
 
 const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+const EVAL_SLOT_SIZE = 8192;
+
+export const MPFR_OP = Object.freeze({
+  add: 0,
+  sub: 1,
+  mul: 2,
+  div: 3,
+  parse: 4,
+  sqrt: 5,
+  sin: 6,
+  cos: 7,
+  exp: 8,
+  log: 9,
+  pow: 10,
+  sqr: 11,
+  inv: 12,
+  abs: 13,
+  neg: 14,
+  max: 15,
+  min: 16,
+  constOne: 17,
+  constPi: 18,
+  constE: 19,
+  constLn2: 20,
+  cmp: 21,
+  sgn: 22,
+  addNumber: 23,
+  subNumber: 24,
+  mulNumber: 25,
+  divNumber: 26,
+  frexpM: 27,
+  frexpE: 28,
+  log10Abs: 29,
+  csqrAddRe: 30,
+  csqrAddIm: 31,
+  scale2ExpInt: 32,
+  toF64: 33,
+});
 
 export function runWasmPi(exports, digits, guard) {
   const len = exports.chudnovsky_pi(digits, guard);
   const ptr = exports.pi_buf();
   return textDecoder.decode(new Uint8Array(exports.memory.buffer, ptr, len));
+}
+
+export async function loadMpfrOracle() {
+  const exports = await loadWasm('mpfr.wasm');
+  const base = exports.eval_buf();
+
+  function writeSlot(slot, text) {
+    const encoded = textEncoder.encode(String(text));
+    if (encoded.length >= EVAL_SLOT_SIZE) {
+      throw new RangeError(`MPFR slot overflow: ${encoded.length} >= ${EVAL_SLOT_SIZE}`);
+    }
+    const mem = new Uint8Array(exports.memory.buffer);
+    const offset = base + slot * EVAL_SLOT_SIZE;
+    mem.set(encoded, offset);
+    mem[offset + encoded.length] = 0;
+  }
+
+  function evalOp(opId, args = [], digits = 56, guard = 48) {
+    for (let i = 0; i < args.length && i < 3; i++) {
+      if (args[i] !== undefined && args[i] !== null) writeSlot(i, args[i]);
+    }
+    const len = exports.smoke_eval(opId, digits + guard, digits + 12);
+    if (len < 0) throw new Error(`MPFR smoke_eval failed (op=${opId})`);
+    const offset = base + 4 * EVAL_SLOT_SIZE;
+    return textDecoder.decode(new Uint8Array(exports.memory.buffer, offset, len));
+  }
+
+  function check(opId, args, gotStr, digits = 56, { scaled = 0, guard = 48 } = {}) {
+    const ref = evalOp(opId, args, digits, guard);
+    writeSlot(3, gotStr);
+    const accDigits = exports.smoke_check(digits + guard, scaled ? 1 : 0);
+    return { ref, got: String(gotStr), accDigits };
+  }
+
+  return { exports, evalOp, check };
 }

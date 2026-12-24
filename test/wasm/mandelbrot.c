@@ -1,8 +1,8 @@
 #include <stdint.h>
+#include <stdlib.h>
 
 #ifdef USE_LIBBF
 #include "libbf.h"
-#include <stdlib.h>
 #else
 #include "gmp.h"
 #include "mpfr.h"
@@ -13,10 +13,12 @@
 #define BENCH_N 64
 #define BENCH_STRIDE 1024
 #define PI_BUF_SIZE 36000
+#define EVAL_SLOT_SIZE 8192
 
 static unsigned char pixel_buf[MAX_W * MAX_H * 4];
 static char bench_str_buf[BENCH_N * BENCH_STRIDE];
 static char pi_str_buf[PI_BUF_SIZE];
+static char eval_str_buf[5 * EVAL_SLOT_SIZE];
 static volatile long bench_sink;
 
 static int prec_bits(int decimal_places) {
@@ -39,6 +41,9 @@ char *str_buf(void) { return bench_str_buf; }
 
 __attribute__((export_name("pi_buf")))
 char *pi_buf(void) { return pi_str_buf; }
+
+__attribute__((export_name("eval_buf")))
+char *eval_buf(void) { return eval_str_buf; }
 
 #ifdef USE_LIBBF
 
@@ -279,6 +284,19 @@ int chudnovsky_pi(int digits, int guard) {
   return out_len;
 }
 
+__attribute__((export_name("smoke_eval")))
+int smoke_eval(int op_id, int work_digits, int out_digits) {
+  (void)op_id; (void)work_digits; (void)out_digits;
+  eval_str_buf[4 * EVAL_SLOT_SIZE] = 0;
+  return 0;
+}
+
+__attribute__((export_name("smoke_check")))
+double smoke_check(int work_digits, int mode) {
+  (void)work_digits; (void)mode;
+  return 0.0;
+}
+
 #else
 
 static mpfr_t x, y, xx, xy, yy, tx, ty, tdx, tdy, cx, cy, tmp, tmp2, sum, four;
@@ -495,6 +513,278 @@ int chudnovsky_pi(int digits, int guard) {
 
   mpfr_clears(sum, m, l, xv, c, term, t1, pi, (mpfr_ptr)0);
   return out_len;
+}
+
+static int copy_cstr(char *dst, const char *src, int max_len) {
+  int i = 0;
+  while (src[i] && i < max_len) {
+    dst[i] = src[i];
+    i++;
+  }
+  dst[i] = 0;
+  return i;
+}
+
+static int write_exp(char *dst, long e) {
+  int n = 0;
+  dst[n++] = 'e';
+  if (e < 0) {
+    dst[n++] = '-';
+    e = -e;
+  } else {
+    dst[n++] = '+';
+  }
+  char rev[24];
+  int r = 0;
+  if (e == 0) rev[r++] = '0';
+  while (e > 0) {
+    rev[r++] = (char)('0' + (e % 10));
+    e /= 10;
+  }
+  while (r > 0) dst[n++] = rev[--r];
+  return n;
+}
+
+static mpfr_t smoke_a, smoke_b, smoke_c, smoke_t1, smoke_t2, smoke_res;
+static mpfr_prec_t smoke_prec;
+static int smoke_ready;
+
+static void ensure_smoke_vars(mpfr_prec_t prec) {
+  if (!smoke_ready) {
+    mpfr_inits2(prec, smoke_a, smoke_b, smoke_c, smoke_t1, smoke_t2, smoke_res, (mpfr_ptr)0);
+    smoke_ready = 1;
+    smoke_prec = prec;
+    return;
+  }
+  if (smoke_prec == prec) return;
+  mpfr_set_prec(smoke_a, prec);
+  mpfr_set_prec(smoke_b, prec);
+  mpfr_set_prec(smoke_c, prec);
+  mpfr_set_prec(smoke_t1, prec);
+  mpfr_set_prec(smoke_t2, prec);
+  mpfr_set_prec(smoke_res, prec);
+  smoke_prec = prec;
+}
+
+static double parse_double_exact(const char *s) {
+  mpfr_t d53;
+  mpfr_init2(d53, 53);
+  mpfr_set_str(d53, s, 10, MPFR_RNDN);
+  double v = mpfr_get_d(d53, MPFR_RNDN);
+  mpfr_clear(d53);
+  return v;
+}
+
+__attribute__((export_name("smoke_eval")))
+int smoke_eval(int op_id, int work_digits, int out_digits) {
+  if (work_digits < 16) work_digits = 16;
+  if (out_digits < 2) out_digits = 2;
+  if (out_digits > EVAL_SLOT_SIZE - 64) out_digits = EVAL_SLOT_SIZE - 64;
+
+  mpfr_prec_t prec = (mpfr_prec_t)prec_bits(work_digits) + 64;
+  ensure_smoke_vars(prec);
+
+  const char *slot0 = &eval_str_buf[0 * EVAL_SLOT_SIZE];
+  const char *slot1 = &eval_str_buf[1 * EVAL_SLOT_SIZE];
+  const char *slot2 = &eval_str_buf[2 * EVAL_SLOT_SIZE];
+  char *dst = &eval_str_buf[4 * EVAL_SLOT_SIZE];
+
+  if (op_id < 17 || op_id >= 21) {
+    if (mpfr_set_str(smoke_a, slot0, 10, MPFR_RNDN) != 0) {
+      dst[0] = 0;
+      return -1;
+    }
+  }
+  if (op_id == 0 || op_id == 1 || op_id == 2 || op_id == 3 ||
+      op_id == 10 || op_id == 15 || op_id == 16 || op_id == 21 ||
+      op_id == 30 || op_id == 31 || op_id == 32) {
+    if (mpfr_set_str(smoke_b, slot1, 10, MPFR_RNDN) != 0) {
+      dst[0] = 0;
+      return -1;
+    }
+  }
+  if (op_id == 30 || op_id == 31) {
+    if (mpfr_set_str(smoke_c, slot2, 10, MPFR_RNDN) != 0) {
+      dst[0] = 0;
+      return -1;
+    }
+  }
+
+  if (op_id == 0) {
+    mpfr_add(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 1) {
+    mpfr_sub(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 2) {
+    mpfr_mul(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 3) {
+    mpfr_div(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 4) {
+    mpfr_set(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 5) {
+    mpfr_sqrt(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 6) {
+    mpfr_sin(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 7) {
+    mpfr_cos(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 8) {
+    mpfr_exp(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 9) {
+    mpfr_log(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 10) {
+    mpfr_pow(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 11) {
+    mpfr_sqr(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 12) {
+    mpfr_ui_div(smoke_res, 1UL, smoke_a, MPFR_RNDN);
+  } else if (op_id == 13) {
+    mpfr_abs(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 14) {
+    mpfr_neg(smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 15) {
+    mpfr_max(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 16) {
+    mpfr_min(smoke_res, smoke_a, smoke_b, MPFR_RNDN);
+  } else if (op_id == 17) {
+    mpfr_set_ui(smoke_res, 1UL, MPFR_RNDN);
+  } else if (op_id == 18) {
+    mpfr_const_pi(smoke_res, MPFR_RNDN);
+  } else if (op_id == 19) {
+    mpfr_set_ui(smoke_t1, 1UL, MPFR_RNDN);
+    mpfr_exp(smoke_res, smoke_t1, MPFR_RNDN);
+  } else if (op_id == 20) {
+    mpfr_const_log2(smoke_res, MPFR_RNDN);
+  } else if (op_id == 21) {
+    int c = mpfr_cmp(smoke_a, smoke_b);
+    mpfr_set_si(smoke_res, c < 0 ? -1L : (c > 0 ? 1L : 0L), MPFR_RNDN);
+  } else if (op_id == 22) {
+    int s = mpfr_sgn(smoke_a);
+    mpfr_set_si(smoke_res, s < 0 ? -1L : (s > 0 ? 1L : 0L), MPFR_RNDN);
+  } else if (op_id == 23) {
+    mpfr_add_d(smoke_res, smoke_a, parse_double_exact(slot1), MPFR_RNDN);
+  } else if (op_id == 24) {
+    mpfr_sub_d(smoke_res, smoke_a, parse_double_exact(slot1), MPFR_RNDN);
+  } else if (op_id == 25) {
+    mpfr_mul_d(smoke_res, smoke_a, parse_double_exact(slot1), MPFR_RNDN);
+  } else if (op_id == 26) {
+    mpfr_div_d(smoke_res, smoke_a, parse_double_exact(slot1), MPFR_RNDN);
+  } else if (op_id == 27) {
+    mpfr_exp_t fe = 0;
+    mpfr_frexp(&fe, smoke_res, smoke_a, MPFR_RNDN);
+  } else if (op_id == 28) {
+    mpfr_exp_t fe = 0;
+    mpfr_frexp(&fe, smoke_t1, smoke_a, MPFR_RNDN);
+    mpfr_set_si(smoke_res, mpfr_zero_p(smoke_a) ? 0L : (long)fe, MPFR_RNDN);
+  } else if (op_id == 29) {
+    mpfr_abs(smoke_t1, smoke_a, MPFR_RNDN);
+    mpfr_log10(smoke_res, smoke_t1, MPFR_RNDN);
+  } else if (op_id == 30) {
+    mpfr_sqr(smoke_t1, smoke_a, MPFR_RNDN);
+    mpfr_sqr(smoke_t2, smoke_b, MPFR_RNDN);
+    mpfr_sub(smoke_t1, smoke_t1, smoke_t2, MPFR_RNDN);
+    mpfr_add(smoke_res, smoke_t1, smoke_c, MPFR_RNDN);
+  } else if (op_id == 31) {
+    mpfr_mul(smoke_t1, smoke_a, smoke_b, MPFR_RNDN);
+    mpfr_mul_2ui(smoke_t1, smoke_t1, 1UL, MPFR_RNDN);
+    mpfr_add(smoke_res, smoke_t1, smoke_c, MPFR_RNDN);
+  } else if (op_id == 32) {
+    long b = mpfr_get_si(smoke_b, MPFR_RNDN);
+    if (b >= 0) mpfr_mul_2ui(smoke_res, smoke_a, (unsigned long)b, MPFR_RNDN);
+    else mpfr_div_2ui(smoke_res, smoke_a, (unsigned long)(-b), MPFR_RNDN);
+    mpfr_rint(smoke_res, smoke_res, MPFR_RNDN);
+    if (!mpfr_nan_p(smoke_res) && !mpfr_inf_p(smoke_res)) {
+      mpz_t z;
+      mpz_init(z);
+      mpfr_get_z(z, smoke_res, MPFR_RNDN);
+      if (mpz_sizeinbase(z, 10) + 4 < EVAL_SLOT_SIZE) {
+        mpz_get_str(dst, 10, z);
+        mpz_clear(z);
+        int zlen = 0;
+        while (dst[zlen]) zlen++;
+        return zlen;
+      }
+      mpz_clear(z);
+    }
+  } else if (op_id == 33) {
+    double dv = mpfr_get_d(smoke_a, MPFR_RNDN);
+    mpfr_set_d(smoke_res, dv, MPFR_RNDN);
+  } else {
+    dst[0] = 0;
+    return -1;
+  }
+
+  if (mpfr_nan_p(smoke_res)) return copy_cstr(dst, "NaN", EVAL_SLOT_SIZE - 1);
+  if (mpfr_inf_p(smoke_res)) {
+    return copy_cstr(dst, mpfr_signbit(smoke_res) ? "-Infinity" : "Infinity", EVAL_SLOT_SIZE - 1);
+  }
+  if (mpfr_zero_p(smoke_res)) return copy_cstr(dst, "0", EVAL_SLOT_SIZE - 1);
+
+  mpfr_exp_t exp = 0;
+  char *text = mpfr_get_str(0, &exp, 10, (size_t)out_digits, smoke_res, MPFR_RNDN);
+  if (!text) {
+    dst[0] = 0;
+    return -1;
+  }
+  int pos = 0;
+  const char *p = text;
+  if (*p == '-') {
+    dst[pos++] = '-';
+    p++;
+  }
+  dst[pos++] = p[0];
+  if (p[1]) {
+    dst[pos++] = '.';
+    for (int i = 1; p[i] && pos < EVAL_SLOT_SIZE - 32; i++) {
+      dst[pos++] = p[i];
+    }
+  }
+  pos += write_exp(&dst[pos], (long)exp - 1L);
+  dst[pos] = 0;
+  mpfr_free_str(text);
+  return pos;
+}
+
+static mpfr_t chk_got, chk_diff, chk_denom;
+static mpfr_prec_t chk_prec;
+static int chk_ready;
+
+__attribute__((export_name("smoke_check")))
+double smoke_check(int work_digits, int mode) {
+  if (!smoke_ready) return -1000.0;
+  if (work_digits < 16) work_digits = 16;
+  mpfr_prec_t prec = (mpfr_prec_t)prec_bits(work_digits) + 64;
+  if (!chk_ready) {
+    mpfr_inits2(prec, chk_got, chk_diff, chk_denom, (mpfr_ptr)0);
+    chk_ready = 1;
+    chk_prec = prec;
+  } else if (chk_prec != prec) {
+    mpfr_set_prec(chk_got, prec);
+    mpfr_set_prec(chk_diff, prec);
+    mpfr_set_prec(chk_denom, prec);
+    chk_prec = prec;
+  }
+
+  const char *slot3 = &eval_str_buf[3 * EVAL_SLOT_SIZE];
+  if (mpfr_set_str(chk_got, slot3, 10, MPFR_RNDN) != 0) return -1000.0;
+
+  if (mpfr_nan_p(smoke_res)) return mpfr_nan_p(chk_got) ? 1e9 : -1000.0;
+  if (mpfr_inf_p(smoke_res)) {
+    return (mpfr_inf_p(chk_got) && mpfr_sgn(chk_got) == mpfr_sgn(smoke_res)) ? 1e9 : -1000.0;
+  }
+  if (mpfr_nan_p(chk_got) || mpfr_inf_p(chk_got)) return -1000.0;
+
+  mpfr_sub(chk_diff, chk_got, smoke_res, MPFR_RNDN);
+  mpfr_abs(chk_diff, chk_diff, MPFR_RNDN);
+  if (mpfr_zero_p(chk_diff)) return 1e9;
+
+  mpfr_abs(chk_denom, smoke_res, MPFR_RNDN);
+  if (mode == 1) {
+    if (mpfr_cmp_ui(chk_denom, 1UL) < 0) mpfr_set_ui(chk_denom, 1UL, MPFR_RNDN);
+  } else {
+    if (mpfr_zero_p(chk_denom)) mpfr_set_ui(chk_denom, 1UL, MPFR_RNDN);
+  }
+  mpfr_div(chk_diff, chk_diff, chk_denom, MPFR_RNDN);
+  mpfr_log10(chk_diff, chk_diff, MPFR_RNDN);
+  return -mpfr_get_d(chk_diff, MPFR_RNDN);
 }
 
 #endif

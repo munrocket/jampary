@@ -38,6 +38,7 @@ LINK=("$CLANG" --target=wasm32-wasip1 -O3 -mexec-model=reactor
       -Wl,--export=mandelbrot -Wl,--export=pixels
       -Wl,--export=str_buf -Wl,--export=bench_init -Wl,--export=bench_op
       -Wl,--export=pi_buf -Wl,--export=chudnovsky_pi
+      -Wl,--export=eval_buf -Wl,--export=smoke_eval -Wl,--export=smoke_check
       -Wl,--export-memory
       -lm -lwasi-emulated-signal -lwasi-emulated-process-clocks
       -lwasi-emulated-getpid -lwasi-emulated-mman)
