@@ -4,10 +4,10 @@
 import { expansionMath } from './math.wgsl.js';
 
 export const wgslF32x3 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
-fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
-fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
-fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, bitcast<u32>(s) == 0xffffffffu); }
+fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, s == 0.0); }
+fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, s == 0.0); }
+fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, s == 0.0); }
+fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, s == 0.0); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
