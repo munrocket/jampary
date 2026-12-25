@@ -50,6 +50,7 @@ async function main() {
     await page.goto('http://127.0.0.1:' + port + PAGE);
     const ready = await page.waitForFunction(
       () => document.body.getAttribute('data-status'),
+      null,
       { timeout: TIMEOUT }
     ).then(() => true, () => false);
 

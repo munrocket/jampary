@@ -3,8 +3,9 @@ import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
 import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
 import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
 import { fixedPrelude } from '../src/webgpu/fixed.js';
-import { wgslPrelude } from '../src/webgpu/jampary.js';
+import { initWebGPU, hasHardwareFma, wgslPrelude } from '../src/webgpu/jampary.js';
 import { test } from './zora.js';
+import { fmaMode } from './scripts/fma-badge.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
 
 function f32(word) {
@@ -99,7 +100,7 @@ for (const b of BACKENDS) {
 // Verify uniform wgslPrelude(limbs) compiles and runs every math op without builtin shadowing errors.
 const PRELUDE_CASES = [];
 for (const limbs of [1, 2, 3, 4, 5]) {
-  const lib = wgslPrelude(limbs);
+  const lib = () => wgslPrelude(limbs);
   const body = [
     '  let a = fromF32(1.25);',
     '  let b = fromF32(0.75);',
@@ -248,17 +249,30 @@ const MPFR_TIERS = [
   { id: 'fixed(4)', kind: 'fixed', limbs: 4, lib: fixedPrelude(4), op: s => s, lit: x => `fromF32(${f32Lit(x)})`, minDigits: 35.5, places: 46 },
 ];
 
-let devicePromise = null;
-function getDevice() {
-  if (!devicePromise) {
-    devicePromise = (async () => {
+function resolveLib(lib) {
+  return typeof lib === 'function' ? lib() : lib;
+}
+
+let gpuPromise = null;
+let initCalls = 0;
+function getGpu() {
+  if (!gpuPromise) {
+    gpuPromise = (async () => {
       if (typeof navigator === 'undefined' || !navigator.gpu) return null;
       const adapter = await navigator.gpu.requestAdapter();
       if (!adapter) return null;
-      return adapter.requestDevice();
+      const device = await adapter.requestDevice();
+      initCalls++;
+      await initWebGPU(device);
+      return device;
     })();
   }
-  return devicePromise;
+  return gpuPromise;
+}
+
+/** Resolve the page-wide WebGPU device and probe FMA once; null when WebGPU is unavailable. */
+export function initGpuTests() {
+  return getGpu();
 }
 
 let oraclePromise = null;
@@ -309,15 +323,16 @@ function assertCase(t, c, got) {
 async function runCases(t, device, cases) {
   const groups = new Map();
   for (const c of cases) {
-    let list = groups.get(c.lib);
-    if (!list) { list = []; groups.set(c.lib, list); }
+    const lib = resolveLib(c.lib);
+    let list = groups.get(lib);
+    if (!list) { list = []; groups.set(lib, list); }
     list.push(c);
   }
-  for (const [, list] of groups.entries()) {
+  for (const [lib, list] of groups.entries()) {
     const body = list.map((c, i) => `  {\n${c.body.replace(/outw\[0\]/g, `outw[${i}]`)}\n  }`).join('\n');
     let words;
     try {
-      words = await readWords(device, shader(list[0].lib, body), list.length);
+      words = await readWords(device, shader(lib, body), list.length);
     } catch (err) {
       const msg = String(err && err.message ? err.message : err);
       for (const c of list) t.equal(msg, 'shader compiles and runs', c.name);
@@ -360,7 +375,7 @@ async function runMpfrTier(t, device, tier) {
   const wordCount = MPFR_MATH_OPS.length * stride;
   let words;
   try {
-    words = await readWords(device, shader(tier.lib, lines.join('\n')), wordCount);
+    words = await readWords(device, shader(resolveLib(tier.lib), lines.join('\n')), wordCount);
   } catch (err) {
     const msg = String(err && err.message ? err.message : err);
     for (const op of MPFR_MATH_OPS) t.equal(msg, 'shader compiles and runs', op.name);
@@ -385,7 +400,69 @@ async function runMpfrTier(t, device, tier) {
   }
 }
 
+async function runDekkerFallbackSuite(t, device) {
+  t.equal(initCalls, 1, 'initWebGPU probe runs once per page');
+  t.equal(typeof hasHardwareFma(), 'boolean', 'hasHardwareFma() returns boolean');
+  t.equal(fmaMode(), hasHardwareFma() ? 'hw_fma' : 'sw_fma', 'page reports ' + fmaMode());
+
+  for (const limbs of [1, 2, 3, 4]) {
+    const sw = wgslPrelude(limbs, { fma: false });
+    t.equal(/\bfma\s*\(/.test(sw), false, `wgslPrelude(${limbs}, { fma: false }) emits no hardware fma()`);
+    const hw = wgslPrelude(limbs, { fma: true });
+    t.equal(/\bfma\s*\(/.test(hw), true, `wgslPrelude(${limbs}, { fma: true }) uses hardware fma()`);
+  }
+
+  // Verify Dekker software `fma111` + `twoProd` on exact single-rounding edge cases
+  // where unfused `a * b + c` collapses to 0, plus full multi-limb division/transcendental precision.
+  const sw2 = wgslF32x2({ fma: false });
+  const edgeBody = [
+    '  outw[0] = bitcast<u32>(fma111(bitcast<f32>(0x3f800001u), bitcast<f32>(0x3f800001u), bitcast<f32>(0xbf800002u)));',
+    '  outw[1] = bitcast<u32>(fma111(bitcast<f32>(0x3f800801u), bitcast<f32>(0x3f800801u), bitcast<f32>(0xbf801003u)));',
+    '  outw[2] = bitcast<u32>(fma111(bitcast<f32>(0x3f800400u), bitcast<f32>(0x3f7ff800u), bitcast<f32>(0xbf800000u)));',
+  ].join('\n');
+  const edgeWords = await readWords(device, shader(sw2, edgeBody), 3);
+  t.equal(edgeWords[0], 0x28800000, 'software fma111 (1+2^-23)^2 residual == 2^-46');
+  t.equal(edgeWords[1], 0xb37fbffc, 'software fma111 round-up negative residual');
+  t.equal(edgeWords[2], 0xb2800000, 'software fma111 (1+2^-13)(1-2^-13) - 1 == -2^-26');
+
+  const mpfr = await getOracle();
+  const swTiers = [
+    { id: 'f32x2 (dekker)', limbs: 2, lib: () => wgslF32x2({ fma: false }), tag: '22', vec: x => `vec2f(${x}, 0.0)`, minDigits: 12.5, places: 20 },
+    { id: 'f32x3 (dekker)', limbs: 3, lib: () => wgslF32x3({ fma: false }), tag: '33', vec: x => `vec3f(${x}, 0.0, 0.0)`, minDigits: 19.5, places: 28 },
+    { id: 'f32x4 (dekker)', limbs: 4, lib: () => wgslF32x4({ fma: false }), tag: '44', vec: x => `vec4f(${x}, 0.0, 0.0, 0.0)`, minDigits: 26.0, places: 36 },
+  ];
+  const ops = [
+    { label: 'div(1, 7)', mpfrId: MPFR_OP.div, args: ['1', '7'], call: tier => `div${tier.tag}(${tier.vec('1.0')}, ${tier.vec('7.0')})` },
+    { label: 'sin(1.25)', mpfrId: MPFR_OP.sin, args: ['1.25'], call: tier => `sin${tier.tag}(${tier.vec('1.25')})` },
+    { label: 'exp(0.625)', mpfrId: MPFR_OP.exp, args: ['0.625'], call: tier => `exp${tier.tag}(${tier.vec('0.625')})` },
+    { label: 'log(5.75)', mpfrId: MPFR_OP.log, args: ['5.75'], call: tier => `log${tier.tag}(${tier.vec('5.75')})` },
+  ];
+  for (const tier of swTiers) {
+    const lines = [];
+    for (let idx = 0; idx < ops.length; idx++) {
+      const base = idx * tier.limbs;
+      lines.push('  {');
+      lines.push(`    let v = ${ops[idx].call(tier)};`);
+      for (let l = 0; l < tier.limbs; l++) {
+        lines.push(`    outw[${base + l}] = bitcast<u32>(v[${l}]);`);
+      }
+      lines.push('  }');
+    }
+    const words = await readWords(device, shader(tier.lib(), lines.join('\n')), ops.length * tier.limbs);
+    for (let idx = 0; idx < ops.length; idx++) {
+      const gotStr = expansionWordsToDecimal(words, idx * tier.limbs, tier.limbs, tier.places);
+      const chk = mpfr.check(ops[idx].mpfrId, ops[idx].args, gotStr, Math.max(tier.places, 48));
+      if (chk.accDigits >= tier.minDigits) {
+        t.ok(true, `${tier.id} ${ops[idx].label} (${chk.accDigits.toFixed(2)}d)`);
+      } else {
+        t.equal(`${gotStr} (${chk.accDigits.toFixed(2)}d)`, `${chk.ref} (>=${tier.minDigits}d)`, `${tier.id} ${ops[idx].label}`);
+      }
+    }
+  }
+}
+
 const WGSL_SUITES = [
+  { name: 'WGSL FMA init & Dekker software fallback', run: (t, device) => runDekkerFallbackSuite(t, device) },
   { name: 'WGSL smoke: arithmetic kernels across all tiers', run: (t, device) => runCases(t, device, ARITH_CASES) },
   { name: 'WGSL smoke: math kernels (sqr, sqrt, sin, cos, exp, log, pow) across all tiers', run: (t, device) => runCases(t, device, MATH_CASES) },
   { name: 'WGSL smoke: wgslPrelude(limbs) Real math compiles and runs', run: (t, device) => runCases(t, device, PRELUDE_CASES) },
@@ -405,7 +482,7 @@ for (const suite of WGSL_SUITES) {
     continue;
   }
   test(suite.name, async t => {
-    const device = await getDevice();
+    const device = await getGpu();
     if (!device) return t.ok(true, 'WebGPU adapter unavailable');
     await suite.run(t, device);
   });

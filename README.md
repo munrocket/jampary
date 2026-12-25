@@ -107,6 +107,7 @@ Full documentation: [docs/](docs/README.md). Fast loops: [docs/performance.md](d
 The GPU code uses the same architecture as the CPU library: `f32`, `f32x2`, `f32x3`, `f32x4`, and `fixed`, behind one `Real` type. WGSL cannot switch backends at runtime, so each accuracy needs its prelude inlined at the top of the shader. `wgslPrelude(limbs)` returns that chunk, and changing accuracy recompiles the shader with the matching prelude.
 
 ```js
+await initWebGPU(device); // only once, check sw/hw fma
 const code = wgslPrelude(2) + shader; // f32x2
 device.createShaderModule({ code });
 ```

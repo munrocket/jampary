@@ -6,6 +6,7 @@
   <title>WGSL accuracy test</title>
   <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
+  <link rel="stylesheet" href="./scripts/tap-view.css" />
   <style>
     html, body { min-height: 100%; }
     body {
@@ -90,7 +91,7 @@
 </head>
 <body>
   <script src="./scripts/nav.js"></script>
-  <h1>WGSL accuracy test</h1>
+  <h1>WGSL accuracy test <span class="badge" id="fma-mode">...</span></h1>
   <div class="bar">
     <button id="f32" type="button" disabled>7 | f32</button>
     <button id="f32x2" type="button" class="active" disabled>14 | f32x2</button>

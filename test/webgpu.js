@@ -3,6 +3,8 @@ import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
 import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
 import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
 import { fixedPrelude } from '../src/webgpu/fixed.js';
+import { initWebGPU } from '../src/webgpu/jampary.js';
+import { setFmaBadge, fmaMode, FMA_LABEL } from './scripts/fma-badge.js';
 
 const POI = {
   x: '-1.99996619445037030418434688506350579675531241540724851511761922944801584242342684381376129778868913812287046406560949864353810575744772166485672496092803920095725',
@@ -658,6 +660,8 @@ async function initGpu() {
   if (!adapter) throw new Error('No WebGPU adapter');
   const device = await adapter.requestDevice();
   device.lost.then(info => setStatus('GPU device lost: ' + info.message));
+  await initWebGPU(device);
+  setFmaBadge(fmaMode());
   return device;
 }
 
@@ -678,7 +682,9 @@ function parseScale(snippet, fallback) {
 
 async function renderGpu(name, snippet, width, height) {
   const device = gpu;
-  const code = tierOf(name).lib + '\n' + snippet + '\n' + kernelSource(name);
+  const tier = tierOf(name);
+  const lib = typeof tier.lib === 'function' ? tier.lib() : tier.lib;
+  const code = lib + '\n' + snippet + '\n' + kernelSource(name);
   const module = device.createShaderModule({ code });
   const info = await module.getCompilationInfo();
   const errors = info.messages.filter(m => m.type === 'error');
@@ -822,7 +828,8 @@ function metaText(name, scale, maxIter) {
     return tier.digits + ' digits · ' + tier.limbs + ' limbs · ' +
       scale.toExponential(3) + (fits ? '' : ' widened') + ' · ' + maxIter + ' iter';
   }
-  return tier.digits + ' digits · ' + scale.toExponential(3) + ' · ' + maxIter + ' iter';
+  return tier.digits + ' digits · ' + fmaMode() + ' · ' +
+    scale.toExponential(3) + ' · ' + maxIter + ' iter';
 }
 
 async function showTier(name, snippetOverride) {
@@ -871,6 +878,7 @@ async function runSmoke() {
 
 function fail(err) {
   setStatus(String(err && err.message ? err.message : err));
+  setFmaBadge(gpu ? fmaMode() : FMA_LABEL.none);
 }
 
 async function boot() {

@@ -3,6 +3,9 @@ import { wgslF32x2 } from './f32x2.wgsl.js';
 import { wgslF32x3 } from './f32x3.wgsl.js';
 import { wgslF32x4 } from './f32x4.wgsl.js';
 import { fixedPrelude } from './fixed.js';
+import { initWebGPU, hasHardwareFma } from './fma.wgsl.js';
+
+export { initWebGPU, hasHardwareFma };
 
 const expansion = {
   1: { src: wgslF32, vec: 'f32', tag: '11', from: 'x', to: 'a.v' },
@@ -11,10 +14,10 @@ const expansion = {
   4: { src: wgslF32x4, vec: 'vec4f', tag: '44', from: 'vec4f(x, 0.0, 0.0, 0.0)', to: 'a.v[0]' }
 };
 
-function expansionPrelude(limbs) {
+function expansionPrelude(limbs, options) {
   const e = expansion[limbs];
   const t = e.tag;
-  return `${e.src}
+  return `${e.src(options)}
 struct Real { v: ${e.vec} }
 fn add(a: Real, b: Real) -> Real { return Real(add${t}(a.v, b.v)); }
 fn sub(a: Real, b: Real) -> Real { return Real(sub${t}(a.v, b.v)); }
@@ -38,11 +41,11 @@ fn toF32(a: Real) -> f32 { return ${e.to}; }
 `;
 }
 
-export function wgslPrelude(limbs) {
+export function wgslPrelude(limbs, options) {
   const n = Number(limbs);
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('wgslPrelude: limb count must be a positive integer');
   }
-  if (n <= 4) return expansionPrelude(n);
+  if (n <= 4) return expansionPrelude(n, options);
   return fixedPrelude(n);
 }

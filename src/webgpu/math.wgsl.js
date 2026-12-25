@@ -238,15 +238,15 @@ fn exp11(a: f32) -> f32 {
   let k = round(a * 1.4426950408889634);
   let ln2_0 = ${f32Lit(ln2Parts[0])};
   let ln2_1 = ${f32Lit(ln2Parts[1])};
-  let r = fma(-k, ln2_1, fma(-k, ln2_0, a));
+  let r = fma111(-k, ln2_1, fma111(-k, ln2_0, a));
   var y = 1.984126984126984e-4;
-  y = fma(y, r, 1.388888888888889e-3);
-  y = fma(y, r, 8.333333333333333e-3);
-  y = fma(y, r, 4.1666666666666664e-2);
-  y = fma(y, r, 1.6666666666666666e-1);
-  y = fma(y, r, 0.5);
-  y = fma(y, r, 1.0);
-  y = fma(y, r, 1.0);
+  y = fma111(y, r, 1.388888888888889e-3);
+  y = fma111(y, r, 8.333333333333333e-3);
+  y = fma111(y, r, 4.1666666666666664e-2);
+  y = fma111(y, r, 1.6666666666666666e-1);
+  y = fma111(y, r, 0.5);
+  y = fma111(y, r, 1.0);
+  y = fma111(y, r, 1.0);
   let ki = i32(k);
   let k1 = ki / 2;
   let k2 = ki - k1;
@@ -267,15 +267,15 @@ fn log11(a: f32) -> f32 {
   let u = (m - 1.0) / (m + 1.0);
   let u2 = u * u;
   var s = 1.0 / 9.0;
-  s = fma(s, u2, 1.0 / 7.0);
-  s = fma(s, u2, 1.0 / 5.0);
-  s = fma(s, u2, 1.0 / 3.0);
-  s = fma(s, u2, 1.0);
+  s = fma111(s, u2, 1.0 / 7.0);
+  s = fma111(s, u2, 1.0 / 5.0);
+  s = fma111(s, u2, 1.0 / 3.0);
+  s = fma111(s, u2, 1.0);
   let lnm = 2.0 * u * s;
   let ef = f32(e);
   let ln2_0 = ${f32Lit(ln2Parts[0])};
   let ln2_1 = ${f32Lit(ln2Parts[1])};
-  return fma(ef, ln2_0, fma(ef, ln2_1, lnm));
+  return fma111(ef, ln2_0, fma111(ef, ln2_1, lnm));
 }
 
 fn trigCore11(a: f32, wantCos: bool) -> f32 {
@@ -288,27 +288,27 @@ fn trigCore11(a: f32, wantCos: bool) -> f32 {
   let c1 = ${f32Lit(halfPiParts[1])};
   let c2 = ${f32Lit(halfPiParts[2])};
   let c3 = ${f32Lit(halfPiParts[3])};
-  var r = fma(-q, c0, a);
-  r = fma(-q, c1, r);
-  r = fma(-q, c2, r);
-  r = fma(-q, c3, r);
+  var r = fma111(-q, c0, a);
+  r = fma111(-q, c1, r);
+  r = fma111(-q, c2, r);
+  r = fma111(-q, c3, r);
   let quad = i32(q) & 3;
   let eff = select(quad, (quad + 1) & 3, wantCos);
   let r2 = r * r;
   var res: f32;
   if ((eff & 1) != 0) {
     var c = -1.0 / 3628800.0;
-    c = fma(c, r2, 1.0 / 40320.0);
-    c = fma(c, r2, -1.0 / 720.0);
-    c = fma(c, r2, 1.0 / 24.0);
-    c = fma(c, r2, -0.5);
-    res = fma(c, r2, 1.0);
+    c = fma111(c, r2, 1.0 / 40320.0);
+    c = fma111(c, r2, -1.0 / 720.0);
+    c = fma111(c, r2, 1.0 / 24.0);
+    c = fma111(c, r2, -0.5);
+    res = fma111(c, r2, 1.0);
   } else {
     var s = 1.0 / 362880.0;
-    s = fma(s, r2, -1.0 / 5040.0);
-    s = fma(s, r2, 1.0 / 120.0);
-    s = fma(s, r2, -1.0 / 6.0);
-    res = fma(s * r2, r, r);
+    s = fma111(s, r2, -1.0 / 5040.0);
+    s = fma111(s, r2, 1.0 / 120.0);
+    s = fma111(s, r2, -1.0 / 6.0);
+    res = fma111(s * r2, r, r);
   }
   if ((eff & 2) != 0) { res = -res; }
   return res;
@@ -558,10 +558,10 @@ fn logSeed${tag}(m: f32) -> f32 {
   let u = (m - 1.0) / (m + 1.0);
   let u2 = u * u;
   var s = 1.0 / 9.0;
-  s = fma(s, u2, 1.0 / 7.0);
-  s = fma(s, u2, 1.0 / 5.0);
-  s = fma(s, u2, 1.0 / 3.0);
-  s = fma(s, u2, 1.0);
+  s = fma111(s, u2, 1.0 / 7.0);
+  s = fma111(s, u2, 1.0 / 5.0);
+  s = fma111(s, u2, 1.0 / 3.0);
+  s = fma111(s, u2, 1.0);
   return 2.0 * u * s;
 }
 
@@ -903,10 +903,10 @@ fn fixedLogSeed(m: f32) -> f32 {
   let u = (m - 1.0) / (m + 1.0);
   let u2 = u * u;
   var s = 1.0 / 9.0;
-  s = fma(s, u2, 1.0 / 7.0);
-  s = fma(s, u2, 1.0 / 5.0);
-  s = fma(s, u2, 1.0 / 3.0);
-  s = fma(s, u2, 1.0);
+  s = s * u2 + 1.0 / 7.0;
+  s = s * u2 + 1.0 / 5.0;
+  s = s * u2 + 1.0 / 3.0;
+  s = s * u2 + 1.0;
   return 2.0 * u * s;
 }
 

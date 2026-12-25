@@ -4,11 +4,14 @@ The GPU code lives in `webgpu/` as JavaScript strings. Import one, put it at the
 
 ## Load a prelude
 
+`initWebGPU(device)` probes the GPU once to check whether WGSL `fma` is truly single-rounded in hardware; if not, preludes switch `twoProd` to Dekker splitting (`SPLITTER = 4097.0`) and `fma111` to software FMA (`twoProd` + `twoSum`).
+
 `wgslPrelude(limbs)` returns the whole library for that width: the kernels, `struct Real`, and `add` / `sub` / `mul` / `div` / `abs` / `neg` / `max` / `min` / `inv` / `sqr` / `sqrt` / `sin` / `cos` / `exp` / `log` / `pow` / `sign` / `fromF32` / `toF32`.
 
 ```js
-import { wgslPrelude } from './webgpu/jampary.js';
+import { initWebGPU, wgslPrelude } from './webgpu/jampary.js';
 
+await initWebGPU(device);
 const code = wgslPrelude(2) + `
 fn step(z: Real, c: Real) -> Real {
   return add(mul(z, z), c);
@@ -27,7 +30,7 @@ device.createShaderModule({ code });
 
 One `f32` significand is 24 bits, so an expansion of `k` limbs supports `floor(k × 24 × log10(2))` decimal digits. Fixed limb count for a digit budget is `ceil(digits × log2(10) / 32)`, at least 1.
 
-You can also import a single file and call the numbered kernels yourself: `wgslF32`, `wgslF32x2`, `wgslF32x3`, `wgslF32x4` from `webgpu/*.wgsl.js`, or `fixedPrelude(n)` from `webgpu/fixed.js`.
+You can also import a single file and call the numbered kernels yourself: `wgslF32()`, `wgslF32x2()`, `wgslF32x3()`, `wgslF32x4()` from `webgpu/*.wgsl.js`, or `fixedPrelude(n)` from `webgpu/fixed.js`. Pass `{ fma: false }` (or `{ fma: true }`) to force the Dekker software or hardware FMA prelude explicitly.
 
 ## Call the functions
 

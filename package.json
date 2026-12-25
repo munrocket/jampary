@@ -1,6 +1,6 @@
 {
   "name": "jampary",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Modern arbitrary-precision arithmetic library using floating-point expansions.",
   "author": "munrocket",
   "license": "MIT",

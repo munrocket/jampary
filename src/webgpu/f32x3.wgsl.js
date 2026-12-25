@@ -1,9 +1,10 @@
 // Triple-single (Float32x3) arithmetic for WebGPU.
 // In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
 
+import { HW_FMA, SW_FMA, resolveFma } from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
 
-export const wgslF32x3 = /* wgsl */ `
+const HEAD_F32X3 = /* wgsl */ `
 fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, s == 0.0); }
 fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, s == 0.0); }
 fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, s == 0.0); }
@@ -19,12 +20,9 @@ fn twoSum(a: f32, b: f32) -> vec2f {
   let b1 = sub11(s, a);
   return vec2f(s, add11(sub11(b, b1), sub11(a, sub11(s, b1))));
 }
+`;
 
-fn twoProd(a: f32, b: f32) -> vec2f {
-  let ab = mul11(a, b);
-  return vec2f(ab, fma(a, b, -ab));
-}
-
+const BODY_F32X3 = /* wgsl */ `
 fn add33(X: vec3f, Y: vec3f) -> vec3f {
   var t = twoSum(X[0], Y[0]);
   var a = t[0];
@@ -112,7 +110,7 @@ fn mul33(X: vec3f, Y: vec3f) -> vec3f {
 fn div22(X: vec2f, Y: vec2f) -> vec2f {
   let w = div11(1., Y[0]);
   let z = mul11(X[0], w);
-  let r = add11(fma(-Y[0], z, X[0]), fma(-Y[1], z, X[1]));
+  let r = add11(fma111(-Y[0], z, X[0]), fma111(-Y[1], z, X[1]));
   return fastTwoSum(z, mul11(r, w));
 }
 
@@ -123,3 +121,10 @@ fn div33(X: vec3f, Y: vec3f) -> vec3f {
   return add33(U, vec3f(div11(R[0], Y[0]), 0., 0.));
 }
 ` + expansionMath(3);
+
+const PRELUDE_HW = HEAD_F32X3 + HW_FMA + BODY_F32X3;
+const PRELUDE_SW = HEAD_F32X3 + SW_FMA + BODY_F32X3;
+
+export function wgslF32x3(options) {
+  return resolveFma(options) ? PRELUDE_HW : PRELUDE_SW;
+}

@@ -28,20 +28,33 @@
       <div id="cpu-suites" class="suites"></div>
     </section>
     <section class="col">
-      <h1>GPU unit tests</h1>
+      <h1>GPU unit tests <span class="badge" id="fma-mode">no webgpu</span></h1>
       <div class="toolbar">
         <div class="summary">
           <span class="badge" id="view-status-gpu">Running...</span>
           <span class="badge" id="view-count-gpu">0 passed</span>
         </div>
       </div>
-      <div id="gpu-suites" class="suites" data-badge="gpu"></div>
+      <div id="gpu-suites" class="suites" data-badge="gpu" data-empty="no webgpu — CPU tests only"></div>
     </section>
   </div>
   <pre id="raw-tap"></pre>
 
   <script src="./scripts/tap-view.js"></script>
-  <script type="module" src="./unit.js"></script>
-  <script type="module" src="./gpu-unit.js"></script>
+  <script type="module">
+    import { report } from './zora.js';
+    import './unit.js';
+    import { initGpuTests } from './gpu-unit.js';
+    import { setFmaBadge, fmaMode, FMA_LABEL } from './scripts/fma-badge.js';
+
+    // One FMA probe per page: the CPU suites run either way, the GPU suites use
+    // the same device and prelude choice that this badge reports.
+    initGpuTests().then(device => {
+      setFmaBadge(device ? fmaMode() : FMA_LABEL.none);
+    }).catch(() => {
+      setFmaBadge(FMA_LABEL.none);
+    });
+    report();
+  </script>
 </body>
 </html>

@@ -22,6 +22,7 @@
     this.inDiag = false;
     this.pass = 0;
     this.fail = 0;
+    this.skip = 0;
   }
 
   View.prototype.line = function (line) {
@@ -45,7 +46,7 @@
       if (isSummary(comment)) return;
       this.last = null;
       if (this.accept(comment)) {
-        this.current = { name: comment, items: [], pass: 0, fail: 0 };
+        this.current = { name: comment, items: [], pass: 0, fail: 0, skip: 0 };
         this.suites.push(this.current);
       } else {
         this.current = null;
@@ -59,9 +60,18 @@
     if (!ok && !bad) return;
     if (!this.current) return;
 
-    this.last = { ok: ok, text: line.replace(/^(?:not )?ok \d+\s*-?\s*/, ''), diag: [] };
+    var skipped = ok && /#\s*SKIP\s*$/.test(trimmed);
+    this.last = {
+      ok: ok,
+      skip: skipped,
+      text: line.replace(/^(?:not )?ok \d+\s*-?\s*/, '').replace(/\s*#\s*SKIP\s*$/, ''),
+      diag: []
+    };
     this.current.items.push(this.last);
-    if (ok) {
+    if (skipped) {
+      this.skip++;
+      this.current.skip++;
+    } else if (ok) {
       this.pass++;
       this.current.pass++;
     } else {
@@ -89,10 +99,12 @@
       var titleSpan = document.createElement('span');
       titleSpan.textContent = s.name;
       var countSpan = document.createElement('span');
-      countSpan.className = 'suite-count ' + (s.fail > 0 ? 'bad' : 'ok');
+      countSpan.className = 'suite-count ' + (s.fail > 0 ? 'bad' : s.skip === s.items.length ? 'skip' : 'ok');
       countSpan.textContent = s.fail > 0
         ? (s.fail + ' failed / ' + (s.pass + s.fail))
-        : (s.pass + '/' + s.pass + ' passed');
+        : s.skip === s.items.length
+          ? 'skipped'
+          : s.pass + '/' + (s.pass + s.skip) + ' passed';
       summary.appendChild(titleSpan);
       summary.appendChild(countSpan);
       details.appendChild(summary);
@@ -103,7 +115,7 @@
         var item = s.items[j];
         if (mode === 'fail' && item.ok) continue;
         var li = document.createElement('li');
-        li.className = item.ok ? 'ok' : 'fail';
+        li.className = item.skip ? 'skip' : (item.ok ? 'ok' : 'fail');
         li.textContent = item.text;
         if (item.diag.length) {
           var pre = document.createElement('pre');
@@ -183,6 +195,12 @@
       var view = views[k];
       var suffix = view.root.getAttribute('data-badge') || '';
       if (!suffix) continue;
+      var empty = view.root.getAttribute('data-empty');
+      if (empty && view.pass + view.fail === 0) {
+        setBadge('view-status-' + suffix, 'SKIP', 'skip');
+        setBadge('view-count-' + suffix, empty, 'skip');
+        continue;
+      }
       setBadge('view-status-' + suffix, view.fail === 0 ? 'PASS' : 'FAIL', view.fail === 0 ? 'pass' : 'fail');
       setBadge(
         'view-count-' + suffix,

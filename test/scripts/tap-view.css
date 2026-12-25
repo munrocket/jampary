@@ -42,6 +42,9 @@ h1 {
 }
 .badge.pass { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
 .badge.fail { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.badge.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.badge.skip { background: #f3f4f6; color: #4b5563; border-color: #e5e7eb; }
+.note { font-size: 13px; color: #4b5563; margin: 0 0 10px; }
 .toolbar button {
   font-size: 13px;
   padding: 4px 10px;
@@ -101,6 +104,7 @@ details.suite.has-fail > summary {
 }
 .suite-count.ok { color: #047857; }
 .suite-count.bad { color: #b91c1c; }
+.suite-count.skip { color: #4b5563; }
 .assertions {
   margin: 0;
   padding: 6px 12px 10px;
@@ -121,6 +125,14 @@ details.suite.has-fail > summary {
 .assertions li.fail::before {
   content: 'FAIL ';
   color: #dc2626;
+  font-weight: 700;
+}
+.assertions li.skip {
+  color: #6b7280;
+}
+.assertions li.skip::before {
+  content: 'SKIP ';
+  color: #6b7280;
   font-weight: 700;
 }
 .diag {
