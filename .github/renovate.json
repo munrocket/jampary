@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "This is the ONLY Renovate config for this repo. Do not add a renovate.json at the repo root:",
+    "Renovate stops at the first config file it finds, and a root renovate.json takes precedence over this one.",
+    "Monthly update branches (first Wednesday of the month), silent branch automerge for minor/patch/pin/digest, PR for majors."
+  ],
+  "extends": ["config:recommended"],
+  "schedule": ["* * 1-7 * 3"],
+  "automerge": true,
+  "automergeType": "branch",
+  "bumpVersion": "patch",
+  "packageRules": [
+    {
+      "description": "Major updates break builds (rollup 1.x, typescript 3.x); always review them in a PR.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
+  ]
+}
