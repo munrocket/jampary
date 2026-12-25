@@ -4,7 +4,7 @@ import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
 import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
 import { fixedPrelude } from '../src/webgpu/fixed.js';
 import { wgslPrelude } from '../src/webgpu/jampary.js';
-import { test } from '../node_modules/zora/dist/bundle/index.mjs';
+import { test } from './zora.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
 
 function f32(word) {

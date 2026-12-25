@@ -1,4 +1,4 @@
-import { test } from '../node_modules/zora/dist/bundle/index.mjs';
+import { test } from './zora.js';
 import {
   Real, add, sub, mul, div, sqrt, abs, neg, inv, sqr, clone, cmp, csqrAdd, backendTierFor,
 } from '../dist/jampary.esm.js';
