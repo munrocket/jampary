@@ -76,6 +76,8 @@ const PRELUDE_EXPECT = Math.abs(
 ) + 2.0 - 0.5 + 1.25;
 
 const MPFR_MATH_OPS = [
+  { name: 'div(1, 7)', op: 'div', mpfrId: MPFR_OP.div, args: ['1', '7'] },
+  { name: 'inv(7)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['7'] },
   { name: 'sqr(-1.375)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['-1.375'] },
   { name: 'sqrt(2.25)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2.25'] },
   { name: 'sqrt(3)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['3'] },
@@ -202,17 +204,17 @@ const TIER_PASSES = [
   {
     id: 'fixed',
     kind: 'fixed',
-    limbs: 2,
-    minDigits: 17.0,
-    places: 26,
-    preludeLabel: 'fixedPrelude(2) Real math',
-    lib: () => fixedPrelude(2),
+    limbs: 4,
+    minDigits: 32.0,
+    places: 46,
+    preludeLabel: 'fixedPrelude(4) Real math',
+    lib: () => fixedPrelude(4),
     arith: [
       { name: 'fixed add 1.5+2.5', op: 'add', args: [1.5, 2.5], expect: 4 },
       { name: 'fixed sub 3-1', op: 'sub', args: [3, 1], expect: 2 },
       { name: 'fixed mul 1.5*4', op: 'mul', args: [1.5, 4], expect: 6 },
       { name: 'fixed div 1/4', op: 'div', args: [1, 4], expect: 0.25 },
-      { name: 'fixed drops a scale finer than the limb width', op: 'add', args: [2, 1e-20], expect: 2 },
+      { name: 'fixed drops a scale finer than the limb width', op: 'add', args: [1e20, 1e-20], expect: 1e20 },
       ...commonArithCases('fixed'),
     ],
     math: commonMathCases('fixed'),
