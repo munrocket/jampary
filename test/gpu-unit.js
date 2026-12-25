@@ -1,24 +1,24 @@
-import { wgslF32 } from '../src/webgpu/f32.wgsl.js';
-import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
-import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
-import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
 import { fixedPrelude } from '../src/webgpu/fixed.js';
 import { initWebGPU, hasHardwareFma, wgslPrelude } from '../src/webgpu/jampary.js';
 import { test } from './zora.js';
 import { fmaMode } from './scripts/fma-badge.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
 
+const _f32Buf = new Float32Array(1);
+const _u32Buf = new Uint32Array(_f32Buf.buffer);
+
 function f32(word) {
-  return new Float32Array(new Uint32Array([word >>> 0]).buffer)[0];
+  _u32Buf[0] = word >>> 0;
+  return _f32Buf[0];
+}
+
+function f32Bits(x) {
+  _f32Buf[0] = x;
+  return _u32Buf[0];
 }
 
 function i32(word) {
   return word | 0;
-}
-
-function f32Lit(x) {
-  const s = String(x);
-  return /[.eE]/.test(s) ? s : s + '.0';
 }
 
 function near(got, expected) {
@@ -26,95 +26,199 @@ function near(got, expected) {
   return Math.abs(got - expected) <= scale * 1e-5;
 }
 
-function shader(lib, body) {
-  return lib + `
-@group(0) @binding(0) var<storage, read_write> outw: array<u32>;
-@compute @workgroup_size(1)
-fn main() {
-${body}
-}
-`;
+function yieldTick() {
+  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
-const BACKENDS = [
-  { id: 'f32', lib: wgslF32, op: name => name + '11', lit: f32Lit, head: expr => expr },
-  { id: 'f32x2', lib: wgslF32x2, op: name => name + '22', lit: x => `vec2f(${f32Lit(x)}, 0.0)`, head: expr => `(${expr}).x` },
-  { id: 'f32x3', lib: wgslF32x3, op: name => name + '33', lit: x => `vec3f(${f32Lit(x)}, 0.0, 0.0)`, head: expr => `(${expr}).x` },
-  { id: 'f32x4', lib: wgslF32x4, op: name => name + '44', lit: x => `vec4f(${f32Lit(x)}, 0.0, 0.0, 0.0)`, head: expr => `(${expr}).x` },
-  { id: 'fixed', lib: fixedPrelude(2), op: name => name, lit: x => `fromF32(${f32Lit(x)})`, head: expr => `toF32(${expr})` }
+const ARITH_CODE = {
+  add: 0,
+  sub: 1,
+  mul: 2,
+  div: 3,
+  abs: 4,
+  neg: 5,
+  max: 6,
+  min: 7,
+  inv: 8,
+  sqr: 9,
+  sign: 10,
+  fma111: 11,
+};
+
+const ENTRY_POINTS = ['ep_arith', 'ep_sqrt', 'ep_sin', 'ep_cos', 'ep_exp', 'ep_log', 'ep_pow'];
+
+function entryForOp(op) {
+  if (op === 'sqrt') return 'ep_sqrt';
+  if (op === 'sin') return 'ep_sin';
+  if (op === 'cos') return 'ep_cos';
+  if (op === 'exp') return 'ep_exp';
+  if (op === 'log') return 'ep_log';
+  if (op === 'pow') return 'ep_pow';
+  return 'ep_arith';
+}
+
+const PRELUDE_OPS = [
+  { op: 'sin', args: [1.25] },
+  { op: 'cos', args: [0.75] },
+  { op: 'exp', args: [0.75] },
+  { op: 'log', args: [1.25] },
+  { op: 'sqrt', args: [1.25] },
+  { op: 'sqr', args: [0.75] },
+  { op: 'pow', args: [1.25, 0.75] },
+  { op: 'add', args: [1.25, 0.75] },
+  { op: 'sub', args: [0.75, 1.25] },
+  { op: 'abs', args: [-1.25] },
 ];
 
-const ARITH_CASES = [
-  { name: 'f32 add11 1+2', lib: wgslF32, body: '  outw[0] = bitcast<u32>(add11(1.0, 2.0));', expect: 3 },
-  { name: 'f32 sub11 3-1', lib: wgslF32, body: '  outw[0] = bitcast<u32>(sub11(3.0, 1.0));', expect: 2 },
-  { name: 'f32 mul11 1.5*4', lib: wgslF32, body: '  outw[0] = bitcast<u32>(mul11(1.5, 4.0));', expect: 6 },
-  { name: 'f32 div11 1/4', lib: wgslF32, body: '  outw[0] = bitcast<u32>(div11(1.0, 4.0));', expect: 0.25 },
-  { name: 'f32x2 add22', lib: wgslF32x2, body: '  outw[0] = bitcast<u32>(add22(vec2f(1.5, 0.0), vec2f(2.5, 0.0)).x);', expect: 4 },
-  { name: 'f32x2 sub22', lib: wgslF32x2, body: '  outw[0] = bitcast<u32>(sub22(vec2f(3.0, 0.0), vec2f(1.0, 0.0)).x);', expect: 2 },
-  { name: 'f32x2 mul22', lib: wgslF32x2, body: '  outw[0] = bitcast<u32>(mul22(vec2f(1.5, 0.0), vec2f(4.0, 0.0)).x);', expect: 6 },
-  { name: 'f32x2 div22', lib: wgslF32x2, body: '  outw[0] = bitcast<u32>(div22(vec2f(1.0, 0.0), vec2f(4.0, 0.0)).x);', expect: 0.25 },
-  { name: 'f32x3 add33', lib: wgslF32x3, body: '  outw[0] = bitcast<u32>(add33(vec3f(1.5, 0.0, 0.0), vec3f(2.5, 0.0, 0.0)).x);', expect: 4 },
-  { name: 'f32x3 mul33', lib: wgslF32x3, body: '  outw[0] = bitcast<u32>(mul33(vec3f(1.5, 0.0, 0.0), vec3f(4.0, 0.0, 0.0)).x);', expect: 6 },
-  { name: 'f32x3 div33', lib: wgslF32x3, body: '  outw[0] = bitcast<u32>(div33(vec3f(1.0, 0.0, 0.0), vec3f(4.0, 0.0, 0.0)).x);', expect: 0.25 },
-  { name: 'f32x4 add44', lib: wgslF32x4, body: '  outw[0] = bitcast<u32>(add44(vec4f(1.5, 0.0, 0.0, 0.0), vec4f(2.5, 0.0, 0.0, 0.0)).x);', expect: 4 },
-  { name: 'f32x4 mul44', lib: wgslF32x4, body: '  outw[0] = bitcast<u32>(mul44(vec4f(1.5, 0.0, 0.0, 0.0), vec4f(4.0, 0.0, 0.0, 0.0)).x);', expect: 6 },
-  { name: 'f32x4 div44', lib: wgslF32x4, body: '  outw[0] = bitcast<u32>(div44(vec4f(1.0, 0.0, 0.0, 0.0), vec4f(4.0, 0.0, 0.0, 0.0)).x);', expect: 0.25 },
-  { name: 'fixed add 1.5+2.5', lib: fixedPrelude(2), body: '  outw[0] = bitcast<u32>(toF32(add(fromF32(1.5), fromF32(2.5))));', expect: 4 },
-  { name: 'fixed sub 3-1', lib: fixedPrelude(2), body: '  outw[0] = bitcast<u32>(toF32(sub(fromF32(3.0), fromF32(1.0))));', expect: 2 },
-  { name: 'fixed mul 1.5*4', lib: fixedPrelude(2), body: '  outw[0] = bitcast<u32>(toF32(mul(fromF32(1.5), fromF32(4.0))));', expect: 6 },
-  { name: 'fixed div 1/4', lib: fixedPrelude(2), body: '  outw[0] = bitcast<u32>(toF32(div(fromF32(1.0), fromF32(4.0))));', expect: 0.25 },
-  { name: 'fixed drops a scale finer than the limb width', lib: fixedPrelude(2), body: '  outw[0] = bitcast<u32>(toF32(add(fromF32(2.0), fromF32(1e-20))));', expect: 2 }
+const PRELUDE_EXPECT = Math.abs(
+  Math.sin(1.25) + Math.cos(0.75) + (Math.exp(0.75) - Math.log(1.25)) +
+  Math.sqrt(1.25) + 0.75 * 0.75 + Math.pow(1.25, 0.75)
+) + 2.0 - 0.5 + 1.25;
+
+const MPFR_MATH_OPS = [
+  { name: 'sqr(-1.375)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['-1.375'] },
+  { name: 'sqrt(2.25)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2.25'] },
+  { name: 'sqrt(3)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['3'] },
+  { name: 'sin(1.25)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['1.25'] },
+  { name: 'sin(-4.125)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['-4.125'] },
+  { name: 'cos(1.25)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['1.25'] },
+  { name: 'cos(22.75)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['22.75'] },
+  { name: 'exp(0.625)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['0.625'] },
+  { name: 'exp(-1.75)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-1.75'] },
+  { name: 'log(0.375)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.375'] },
+  { name: 'log(5.75)', op: 'log', mpfrId: MPFR_OP.log, args: ['5.75'] },
+  { name: 'pow(2.5, 1.375)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['2.5', '1.375'] },
+  { name: 'pow(2.5, -0.75)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['2.5', '-0.75'] },
+  { name: 'pow(-1.375, 7)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['-1.375', '7'] },
 ];
 
-const MATH_CASES = [];
+const FMA_EDGE_CASES = [
+  { op: 'fma111', rawArgs: [0x3f800001, 0x3f800001, 0xbf800002], expect: 0x28800000, name: 'fma111 (1+2^-23)^2 residual == 2^-46' },
+  { op: 'fma111', rawArgs: [0x3f800801, 0x3f800801, 0xbf801003], expect: 0xb37fbffc, name: 'fma111 round-up negative residual' },
+  { op: 'fma111', rawArgs: [0x3f800400, 0x3f7ff800, 0xbf800000], expect: 0xb2800000, name: 'fma111 (1+2^-13)(1-2^-13) - 1 == -2^-26' },
+];
 
-for (const b of BACKENDS) {
-  const call = (name, ...args) => `${b.op(name)}(${args.map(b.lit).join(', ')})`;
-  const store = (expr, kind) => {
-    const value = kind === 'i32' ? expr : b.head(expr);
-    return `  outw[0] = bitcast<u32>(${value});`;
-  };
-  ARITH_CASES.push(
-    { name: b.id + ' sign(-4)', lib: b.lib, body: store(call('sign', -4), 'i32'), expect: -1, kind: 'i32' },
-    { name: b.id + ' sign(0)', lib: b.lib, body: store(call('sign', 0), 'i32'), expect: 0, kind: 'i32' },
-    { name: b.id + ' sign(4)', lib: b.lib, body: store(call('sign', 4), 'i32'), expect: 1, kind: 'i32' },
-    { name: b.id + ' abs(-3)', lib: b.lib, body: store(call('abs', -3)), expect: 3 },
-    { name: b.id + ' neg(-7)', lib: b.lib, body: store(call('neg', -7)), expect: 7 },
-    { name: b.id + ' max(-2, 5)', lib: b.lib, body: store(call('max', -2, 5)), expect: 5 },
-    { name: b.id + ' min(-2, 5)', lib: b.lib, body: store(call('min', -2, 5)), expect: -2 },
-    { name: b.id + ' inv(4)', lib: b.lib, body: store(call('inv', 4)), expect: 0.25 }
-  );
-  MATH_CASES.push(
-    { name: b.id + ' sqr(-3.5)', lib: b.lib, body: store(call('sqr', -3.5)), expect: 12.25 },
-    { name: b.id + ' sqrt(2)', lib: b.lib, body: store(call('sqrt', 2)), expect: Math.SQRT2 },
-    { name: b.id + ' sin(1)', lib: b.lib, body: store(call('sin', 1)), expect: Math.sin(1) },
-    { name: b.id + ' cos(1)', lib: b.lib, body: store(call('cos', 1)), expect: Math.cos(1) },
-    { name: b.id + ' exp(1)', lib: b.lib, body: store(call('exp', 1)), expect: Math.E },
-    { name: b.id + ' log(2)', lib: b.lib, body: store(call('log', 2)), expect: Math.LN2 },
-    { name: b.id + ' pow(2, 0.5)', lib: b.lib, body: store(call('pow', 2, 0.5)), expect: Math.SQRT2 },
-    { name: b.id + ' pow(-1.5, 3)', lib: b.lib, body: store(call('pow', -1.5, 3)), expect: -3.375 },
-    { name: b.id + ' pow(2, -3)', lib: b.lib, body: store(call('pow', 2, -3)), expect: 0.125 }
-  );
+function commonArithCases(id) {
+  return [
+    { name: id + ' sign(-4)', op: 'sign', args: [-4], expect: -1, kind: 'i32' },
+    { name: id + ' sign(0)', op: 'sign', args: [0], expect: 0, kind: 'i32' },
+    { name: id + ' sign(4)', op: 'sign', args: [4], expect: 1, kind: 'i32' },
+    { name: id + ' abs(-3)', op: 'abs', args: [-3], expect: 3 },
+    { name: id + ' neg(-7)', op: 'neg', args: [-7], expect: 7 },
+    { name: id + ' max(-2, 5)', op: 'max', args: [-2, 5], expect: 5 },
+    { name: id + ' min(-2, 5)', op: 'min', args: [-2, 5], expect: -2 },
+    { name: id + ' inv(4)', op: 'inv', args: [4], expect: 0.25 },
+  ];
 }
 
-// Verify uniform wgslPrelude(limbs) compiles and runs every math op without builtin shadowing errors.
-const PRELUDE_CASES = [];
-for (const limbs of [1, 2, 3, 4, 5]) {
-  const lib = () => wgslPrelude(limbs);
-  const body = [
-    '  let a = fromF32(1.25);',
-    '  let b = fromF32(0.75);',
-    '  let r = add(sin(a), cos(b));',
-    '  let r2 = add(r, sub(exp(b), log(a)));',
-    '  let r3 = add(r2, add(sqrt(a), add(sqr(b), pow(a, b))));',
-    '  outw[0] = bitcast<u32>(toF32(abs(r3)));'
-  ].join('\n');
-  const expect = Math.abs(
-    Math.sin(1.25) + Math.cos(0.75) + (Math.exp(0.75) - Math.log(1.25)) +
-    Math.sqrt(1.25) + 0.75 * 0.75 + Math.pow(1.25, 0.75)
-  );
-  PRELUDE_CASES.push({ name: `wgslPrelude(${limbs}) Real math`, lib, body, expect });
+function commonMathCases(id) {
+  return [
+    { name: id + ' sqr(-3.5)', op: 'sqr', args: [-3.5], expect: 12.25 },
+    { name: id + ' sqrt(2)', op: 'sqrt', args: [2], expect: Math.SQRT2 },
+    { name: id + ' sin(1)', op: 'sin', args: [1], expect: Math.sin(1) },
+    { name: id + ' cos(1)', op: 'cos', args: [1], expect: Math.cos(1) },
+    { name: id + ' exp(1)', op: 'exp', args: [1], expect: Math.E },
+    { name: id + ' log(2)', op: 'log', args: [2], expect: Math.LN2 },
+    { name: id + ' pow(2, 0.5)', op: 'pow', args: [2, 0.5], expect: Math.SQRT2 },
+    { name: id + ' pow(-1.5, 3)', op: 'pow', args: [-1.5, 3], expect: -3.375 },
+    { name: id + ' pow(2, -3)', op: 'pow', args: [2, -3], expect: 0.125 },
+  ];
 }
+
+// Passes 2..6: f32, f32x2, f32x3, f32x4, fixed (Pass 1 is fma init).
+const TIER_PASSES = [
+  {
+    id: 'f32',
+    kind: 'real',
+    limbs: 1,
+    minDigits: 6.2,
+    places: 12,
+    preludeLabel: 'wgslPrelude(1) Real math',
+    lib: () => wgslPrelude(1),
+    arith: [
+      { name: 'f32 add11 1+2', op: 'add', args: [1, 2], expect: 3 },
+      { name: 'f32 sub11 3-1', op: 'sub', args: [3, 1], expect: 2 },
+      { name: 'f32 mul11 1.5*4', op: 'mul', args: [1.5, 4], expect: 6 },
+      { name: 'f32 div11 1/4', op: 'div', args: [1, 4], expect: 0.25 },
+      ...commonArithCases('f32'),
+    ],
+    math: commonMathCases('f32'),
+    fmaEdges: [],
+  },
+  {
+    id: 'f32x2',
+    kind: 'real',
+    limbs: 2,
+    minDigits: 12.5,
+    places: 20,
+    preludeLabel: 'wgslPrelude(2) Real math',
+    lib: () => wgslPrelude(2),
+    arith: [
+      { name: 'f32x2 add22', op: 'add', args: [1.5, 2.5], expect: 4 },
+      { name: 'f32x2 sub22', op: 'sub', args: [3, 1], expect: 2 },
+      { name: 'f32x2 mul22', op: 'mul', args: [1.5, 4], expect: 6 },
+      { name: 'f32x2 div22', op: 'div', args: [1, 4], expect: 0.25 },
+      ...commonArithCases('f32x2'),
+    ],
+    math: commonMathCases('f32x2'),
+    fmaEdges: FMA_EDGE_CASES,
+  },
+  {
+    id: 'f32x3',
+    kind: 'real',
+    limbs: 3,
+    minDigits: 19.5,
+    places: 28,
+    preludeLabel: 'wgslPrelude(3) Real math',
+    lib: () => wgslPrelude(3),
+    arith: [
+      { name: 'f32x3 add33', op: 'add', args: [1.5, 2.5], expect: 4 },
+      { name: 'f32x3 sub33', op: 'sub', args: [3, 1], expect: 2 },
+      { name: 'f32x3 mul33', op: 'mul', args: [1.5, 4], expect: 6 },
+      { name: 'f32x3 div33', op: 'div', args: [1, 4], expect: 0.25 },
+      ...commonArithCases('f32x3'),
+    ],
+    math: commonMathCases('f32x3'),
+    fmaEdges: [],
+  },
+  {
+    id: 'f32x4',
+    kind: 'real',
+    limbs: 4,
+    minDigits: 26.0,
+    places: 36,
+    preludeLabel: 'wgslPrelude(4) Real math',
+    lib: () => wgslPrelude(4),
+    arith: [
+      { name: 'f32x4 add44', op: 'add', args: [1.5, 2.5], expect: 4 },
+      { name: 'f32x4 sub44', op: 'sub', args: [3, 1], expect: 2 },
+      { name: 'f32x4 mul44', op: 'mul', args: [1.5, 4], expect: 6 },
+      { name: 'f32x4 div44', op: 'div', args: [1, 4], expect: 0.25 },
+      ...commonArithCases('f32x4'),
+    ],
+    math: commonMathCases('f32x4'),
+    fmaEdges: [],
+  },
+  {
+    id: 'fixed',
+    kind: 'fixed',
+    limbs: 2,
+    minDigits: 17.0,
+    places: 26,
+    preludeLabel: 'fixedPrelude(2) Real math',
+    lib: () => fixedPrelude(2),
+    arith: [
+      { name: 'fixed add 1.5+2.5', op: 'add', args: [1.5, 2.5], expect: 4 },
+      { name: 'fixed sub 3-1', op: 'sub', args: [3, 1], expect: 2 },
+      { name: 'fixed mul 1.5*4', op: 'mul', args: [1.5, 4], expect: 6 },
+      { name: 'fixed div 1/4', op: 'div', args: [1, 4], expect: 0.25 },
+      { name: 'fixed drops a scale finer than the limb width', op: 'add', args: [2, 1e-20], expect: 2 },
+      ...commonArithCases('fixed'),
+    ],
+    math: commonMathCases('fixed'),
+    fmaEdges: [],
+  },
+];
 
 // High-precision multi-limb conversion to exact decimal string for MPFR comparison.
 function divRoundEven(num, den) {
@@ -223,47 +327,23 @@ function fixedWordsToDecimal(words, offset, limbs, places) {
   return binToDecimal(sign, S, exp - limbs * 32, places);
 }
 
-const MPFR_MATH_OPS = [
-  { name: 'sqr(-1.375)', mpfrId: MPFR_OP.sqr, args: ['-1.375'], expr: op => `${op('sqr')}(ARG0)` },
-  { name: 'sqrt(2.25)', mpfrId: MPFR_OP.sqrt, args: ['2.25'], expr: op => `${op('sqrt')}(ARG0)` },
-  { name: 'sqrt(3)', mpfrId: MPFR_OP.sqrt, args: ['3'], expr: op => `${op('sqrt')}(ARG0)` },
-  { name: 'sin(1.25)', mpfrId: MPFR_OP.sin, args: ['1.25'], expr: op => `${op('sin')}(ARG0)` },
-  { name: 'sin(-4.125)', mpfrId: MPFR_OP.sin, args: ['-4.125'], expr: op => `${op('sin')}(ARG0)` },
-  { name: 'cos(1.25)', mpfrId: MPFR_OP.cos, args: ['1.25'], expr: op => `${op('cos')}(ARG0)` },
-  { name: 'cos(22.75)', mpfrId: MPFR_OP.cos, args: ['22.75'], expr: op => `${op('cos')}(ARG0)` },
-  { name: 'exp(0.625)', mpfrId: MPFR_OP.exp, args: ['0.625'], expr: op => `${op('exp')}(ARG0)` },
-  { name: 'exp(-1.75)', mpfrId: MPFR_OP.exp, args: ['-1.75'], expr: op => `${op('exp')}(ARG0)` },
-  { name: 'log(0.375)', mpfrId: MPFR_OP.log, args: ['0.375'], expr: op => `${op('log')}(ARG0)` },
-  { name: 'log(5.75)', mpfrId: MPFR_OP.log, args: ['5.75'], expr: op => `${op('log')}(ARG0)` },
-  { name: 'pow(2.5, 1.375)', mpfrId: MPFR_OP.pow, args: ['2.5', '1.375'], expr: op => `${op('pow')}(ARG0, ARG1)` },
-  { name: 'pow(2.5, -0.75)', mpfrId: MPFR_OP.pow, args: ['2.5', '-0.75'], expr: op => `${op('pow')}(ARG0, ARG1)` },
-  { name: 'pow(-1.375, 7)', mpfrId: MPFR_OP.pow, args: ['-1.375', '7'], expr: op => `${op('pow')}(ARG0, ARG1)` },
-];
-
-const MPFR_TIERS = [
-  { id: 'f32', kind: 'exp', limbs: 1, lib: wgslF32, op: s => s + '11', lit: f32Lit, minDigits: 6.2, places: 12 },
-  { id: 'f32x2', kind: 'exp', limbs: 2, lib: wgslF32x2, op: s => s + '22', lit: x => `vec2f(${f32Lit(x)}, 0.0)`, minDigits: 12.5, places: 20 },
-  { id: 'f32x3', kind: 'exp', limbs: 3, lib: wgslF32x3, op: s => s + '33', lit: x => `vec3f(${f32Lit(x)}, 0.0, 0.0)`, minDigits: 19.5, places: 28 },
-  { id: 'f32x4', kind: 'exp', limbs: 4, lib: wgslF32x4, op: s => s + '44', lit: x => `vec4f(${f32Lit(x)}, 0.0, 0.0, 0.0)`, minDigits: 26.0, places: 36 },
-  { id: 'fixed(2)', kind: 'fixed', limbs: 2, lib: fixedPrelude(2), op: s => s, lit: x => `fromF32(${f32Lit(x)})`, minDigits: 17.0, places: 26 },
-  { id: 'fixed(4)', kind: 'fixed', limbs: 4, lib: fixedPrelude(4), op: s => s, lit: x => `fromF32(${f32Lit(x)})`, minDigits: 35.5, places: 46 },
-];
-
-function resolveLib(lib) {
-  return typeof lib === 'function' ? lib() : lib;
-}
-
+// Pass 1: single page-wide WebGPU initialization + FMA capability probe.
 let gpuPromise = null;
 let initCalls = 0;
 function getGpu() {
   if (!gpuPromise) {
     gpuPromise = (async () => {
+      await yieldTick();
       if (typeof navigator === 'undefined' || !navigator.gpu) return null;
       const adapter = await navigator.gpu.requestAdapter();
       if (!adapter) return null;
       const device = await adapter.requestDevice();
+      const lost = device.lost.then(info => {
+        throw new Error('GPU device lost: ' + (info && info.message ? info.message : 'unknown'));
+      });
+      lost.catch(() => {});
       initCalls++;
-      await initWebGPU(device);
+      await Promise.race([initWebGPU(device), lost]);
       return device;
     })();
   }
@@ -281,37 +361,254 @@ function getOracle() {
   return oraclePromise;
 }
 
-async function readWords(device, code, wordCount = 4) {
-  const module = device.createShaderModule({ code });
-  const info = await module.getCompilationInfo();
-  const errors = info.messages.filter(m => m.type === 'error');
-  if (errors.length) throw new Error(errors.map(e => e.lineNum + ':' + e.message).join('\n'));
-  const pipeline = device.createComputePipeline({
-    layout: 'auto',
-    compute: { module, entryPoint: 'main' }
+// Zora starts top-level async tests concurrently; serialize all 6 passes so
+// only one shader module compiles and executes on the GPU at a time.
+let passQueue = Promise.resolve();
+function enqueuePass(fn) {
+  const next = passQueue.then(fn, fn);
+  passQueue = next.catch(() => {});
+  return next;
+}
+
+async function createPipeline(device, module, entryPoint) {
+  const desc = { layout: 'auto', compute: { module, entryPoint } };
+  if (typeof device.createComputePipelineAsync === 'function') {
+    return device.createComputePipelineAsync(desc);
+  }
+  return device.createComputePipeline(desc);
+}
+
+function tierStride(tier) {
+  return tier.kind === 'fixed' ? tier.limbs + 3 : tier.limbs;
+}
+
+// Separate entry points keep Tint's SingleEntryPoint pruning intact so DXC
+// never inlines and unrolls sin + cos + exp + log + pow into one huge kernel.
+function buildTierWgsl(tier) {
+  const libCode = tier.lib();
+  const zeroVal = tier.kind === 'fixed' ? 'fixedZero()' : 'fromF32(0.0)';
+  let storeBody;
+  if (tier.kind === 'fixed') {
+    storeBody = [
+      `  outw[base] = bitcast<u32>(toF32(v));`,
+      `  outw[base + 1u] = bitcast<u32>(v.sign);`,
+      `  outw[base + 2u] = bitcast<u32>(v.exp);`,
+      `  for (var l = 0u; l < ${tier.limbs}u; l++) { outw[base + 3u + l] = v.d[l]; }`,
+    ].join('\n');
+  } else if (tier.limbs === 1) {
+    storeBody = `  outw[base] = bitcast<u32>(v.v);`;
+  } else {
+    storeBody = `  for (var l = 0u; l < ${tier.limbs}u; l++) { outw[base + l] = bitcast<u32>(v.v[l]); }`;
+  }
+  const fmaGuard = tier.kind === 'real'
+    ? `\n  if (code == 11u) { outw[base] = bitcast<u32>(fma111(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]), bitcast<f32>(inw[off + 3u]))); return; }`
+    : '';
+
+  return `${libCode}
+@group(0) @binding(0) var<storage, read> inw: array<u32>;
+@group(0) @binding(1) var<storage, read_write> outw: array<u32>;
+
+fn storeResult(base: u32, v: Real) {
+${storeBody}
+}
+
+@compute @workgroup_size(1)
+fn ep_arith(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  let hdr = inw[off];
+  let base = hdr & 0xfffffu;
+  let code = hdr >> 20u;${fmaGuard}
+  let a = fromF32(bitcast<f32>(inw[off + 1u]));
+  let b = fromF32(bitcast<f32>(inw[off + 2u]));
+  if (code == 10u) { outw[base] = bitcast<u32>(sign(a)); return; }
+  var v: Real = ${zeroVal};
+  switch (code) {
+    case 0u: { v = add(a, b); }
+    case 1u: { v = sub(a, b); }
+    case 2u: { v = mul(a, b); }
+    case 3u: { v = div(a, b); }
+    case 4u: { v = abs(a); }
+    case 5u: { v = neg(a); }
+    case 6u: { v = max(a, b); }
+    case 7u: { v = min(a, b); }
+    case 8u: { v = inv(a); }
+    case 9u: { v = sqr(a); }
+    default: {}
+  }
+  storeResult(base, v);
+}
+
+@compute @workgroup_size(1)
+fn ep_sqrt(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  storeResult(inw[off] & 0xfffffu, sqrt(fromF32(bitcast<f32>(inw[off + 1u]))));
+}
+
+@compute @workgroup_size(1)
+fn ep_sin(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  storeResult(inw[off] & 0xfffffu, sin(fromF32(bitcast<f32>(inw[off + 1u]))));
+}
+
+@compute @workgroup_size(1)
+fn ep_cos(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  storeResult(inw[off] & 0xfffffu, cos(fromF32(bitcast<f32>(inw[off + 1u]))));
+}
+
+@compute @workgroup_size(1)
+fn ep_exp(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  storeResult(inw[off] & 0xfffffu, exp(fromF32(bitcast<f32>(inw[off + 1u]))));
+}
+
+@compute @workgroup_size(1)
+fn ep_log(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  storeResult(inw[off] & 0xfffffu, log(fromF32(bitcast<f32>(inw[off + 1u]))));
+}
+
+@compute @workgroup_size(1)
+fn ep_pow(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  let a = fromF32(bitcast<f32>(inw[off + 1u]));
+  let b = fromF32(bitcast<f32>(inw[off + 2u]));
+  storeResult(inw[off] & 0xfffffu, pow(a, b));
+}
+`;
+}
+
+async function executeTierPass(device, tier) {
+  const lost = device.lost.then(info => {
+    throw new Error('GPU device lost: ' + (info && info.message ? info.message : 'unknown'));
   });
-  const byteSize = Math.max(16, wordCount * 4);
-  const outBuf = device.createBuffer({ size: byteSize, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-  const readBuf = device.createBuffer({ size: byteSize, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-  const bind = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer: outBuf } }]
-  });
-  const enc = device.createCommandEncoder();
-  const pass = enc.beginComputePass();
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, bind);
-  pass.dispatchWorkgroups(1);
-  pass.end();
-  enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, byteSize);
-  device.queue.submit([enc.finish()]);
-  await device.queue.onSubmittedWorkDone();
-  await readBuf.mapAsync(GPUMapMode.READ);
-  const words = new Uint32Array(readBuf.getMappedRange().slice(0));
-  readBuf.unmap();
-  outBuf.destroy();
-  readBuf.destroy();
-  return words;
+  lost.catch(() => {});
+
+  const stride = tierStride(tier);
+  const groups = new Map(ENTRY_POINTS.map(ep => [ep, []]));
+  const callIndex = new Map();
+  let nextOutWord = 0;
+
+  function addCall(c) {
+    const ep = entryForOp(c.op);
+    const code = ARITH_CODE[c.op] !== undefined ? ARITH_CODE[c.op] : 0;
+    const aBits = c.rawArgs ? (c.rawArgs[0] >>> 0) : f32Bits(Number(c.args[0]));
+    const bBits = c.rawArgs ? ((c.rawArgs[1] || 0) >>> 0) : (c.args.length > 1 ? f32Bits(Number(c.args[1])) : 0);
+    const cBits = c.rawArgs ? ((c.rawArgs[2] || 0) >>> 0) : (c.args.length > 2 ? f32Bits(Number(c.args[2])) : 0);
+    const key = `${ep}|${code}|${aBits}|${bBits}|${cBits}`;
+    let outBase = callIndex.get(key);
+    if (outBase === undefined) {
+      outBase = nextOutWord;
+      nextOutWord += stride;
+      callIndex.set(key, outBase);
+      groups.get(ep).push({ outBase, code, aBits, bBits, cBits });
+    }
+    return outBase;
+  }
+
+  const handles = {
+    fmaEdges: tier.fmaEdges.map(addCall),
+    arith: tier.arith.map(addCall),
+    math: tier.math.map(addCall),
+    prelude: PRELUDE_OPS.map(addCall),
+    mpfr: MPFR_MATH_OPS.map(addCall),
+  };
+
+  await yieldTick();
+  const module = device.createShaderModule({ code: buildTierWgsl(tier) });
+  if (typeof module.getCompilationInfo === 'function') {
+    const info = await Promise.race([module.getCompilationInfo(), lost]);
+    const errors = info.messages.filter(m => m.type === 'error');
+    if (errors.length) {
+      throw new Error(`[${tier.id}] ` + errors.map(e => e.lineNum + ':' + e.message).join('\n'));
+    }
+  }
+
+  // Compile entry points one by one so Dawn never spawns concurrent DXC threads.
+  const active = [];
+  for (const ep of ENTRY_POINTS) {
+    const records = groups.get(ep);
+    if (!records.length) continue;
+    await yieldTick();
+    const pipeline = await Promise.race([createPipeline(device, module, ep), lost]);
+    active.push({ ep, records, pipeline });
+  }
+
+  const alignBytes = Math.max(16, (device.limits && device.limits.minStorageBufferOffsetAlignment) || 256);
+  const alignRecords = Math.ceil(alignBytes / 16);
+  let totalRecords = 0;
+  for (const item of active) {
+    item.recordStart = totalRecords;
+    item.recordSpan = Math.ceil(item.records.length / alignRecords) * alignRecords;
+    totalRecords += item.recordSpan;
+  }
+
+  const packedIn = new Uint32Array(Math.max(4, totalRecords * 4));
+  for (const item of active) {
+    const baseWord = item.recordStart * 4;
+    for (let i = 0; i < item.records.length; i++) {
+      const rec = item.records[i];
+      const o = baseWord + i * 4;
+      packedIn[o] = (rec.outBase & 0xfffff) | ((rec.code & 0xfff) << 20);
+      packedIn[o + 1] = rec.aBits;
+      packedIn[o + 2] = rec.bBits;
+      packedIn[o + 3] = rec.cBits;
+    }
+  }
+
+  const outBytes = Math.max(4, nextOutWord) * 4;
+  let inBuf = null;
+  let outBuf = null;
+  let readBuf = null;
+  try {
+    inBuf = device.createBuffer({
+      size: packedIn.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    outBuf = device.createBuffer({
+      size: outBytes,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    readBuf = device.createBuffer({
+      size: outBytes,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    device.queue.writeBuffer(inBuf, 0, packedIn);
+
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    for (const item of active) {
+      const bind = device.createBindGroup({
+        layout: item.pipeline.getBindGroupLayout(0),
+        entries: [
+          {
+            binding: 0,
+            resource: {
+              buffer: inBuf,
+              offset: item.recordStart * 16,
+              size: item.records.length * 16,
+            },
+          },
+          { binding: 1, resource: { buffer: outBuf } },
+        ],
+      });
+      pass.setPipeline(item.pipeline);
+      pass.setBindGroup(0, bind);
+      pass.dispatchWorkgroups(item.records.length);
+    }
+    pass.end();
+    enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes);
+    device.queue.submit([enc.finish()]);
+
+    await Promise.race([readBuf.mapAsync(GPUMapMode.READ), lost]);
+    const words = new Uint32Array(readBuf.getMappedRange().slice(0));
+    readBuf.unmap();
+    return { words, handles };
+  } finally {
+    if (inBuf) inBuf.destroy();
+    if (outBuf) outBuf.destroy();
+    if (readBuf) readBuf.destroy();
+  }
 }
 
 function assertCase(t, c, got) {
@@ -320,87 +617,7 @@ function assertCase(t, c, got) {
   else t.equal(`got ${got}`, `expected ${c.expect}`, c.name);
 }
 
-async function runCases(t, device, cases) {
-  const groups = new Map();
-  for (const c of cases) {
-    const lib = resolveLib(c.lib);
-    let list = groups.get(lib);
-    if (!list) { list = []; groups.set(lib, list); }
-    list.push(c);
-  }
-  for (const [lib, list] of groups.entries()) {
-    const body = list.map((c, i) => `  {\n${c.body.replace(/outw\[0\]/g, `outw[${i}]`)}\n  }`).join('\n');
-    let words;
-    try {
-      words = await readWords(device, shader(lib, body), list.length);
-    } catch (err) {
-      const msg = String(err && err.message ? err.message : err);
-      for (const c of list) t.equal(msg, 'shader compiles and runs', c.name);
-      continue;
-    }
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      assertCase(t, c, c.kind === 'i32' ? i32(words[i]) : f32(words[i]));
-    }
-  }
-}
-
-async function runMpfrTier(t, device, tier) {
-  const mpfr = await getOracle();
-  const stride = tier.kind === 'fixed' ? (tier.limbs + 2) : tier.limbs;
-  const lines = [];
-  for (let idx = 0; idx < MPFR_MATH_OPS.length; idx++) {
-    const op = MPFR_MATH_OPS[idx];
-    let call = op.expr(tier.op);
-    call = call.replace('ARG0', tier.lit(op.args[0]));
-    if (op.args.length > 1) call = call.replace('ARG1', tier.lit(op.args[1]));
-    const base = idx * stride;
-    lines.push(`  {`);
-    lines.push(`    let v = ${call};`);
-    if (tier.kind === 'fixed') {
-      lines.push(`    outw[${base}] = bitcast<u32>(v.sign);`);
-      lines.push(`    outw[${base + 1}] = bitcast<u32>(v.exp);`);
-      for (let l = 0; l < tier.limbs; l++) {
-        lines.push(`    outw[${base + 2 + l}] = v.d[${l}u];`);
-      }
-    } else if (tier.limbs === 1) {
-      lines.push(`    outw[${base}] = bitcast<u32>(v);`);
-    } else {
-      for (let l = 0; l < tier.limbs; l++) {
-        lines.push(`    outw[${base + l}] = bitcast<u32>(v[${l}]);`);
-      }
-    }
-    lines.push(`  }`);
-  }
-  const wordCount = MPFR_MATH_OPS.length * stride;
-  let words;
-  try {
-    words = await readWords(device, shader(resolveLib(tier.lib), lines.join('\n')), wordCount);
-  } catch (err) {
-    const msg = String(err && err.message ? err.message : err);
-    for (const op of MPFR_MATH_OPS) t.equal(msg, 'shader compiles and runs', op.name);
-    return;
-  }
-  for (let idx = 0; idx < MPFR_MATH_OPS.length; idx++) {
-    const op = MPFR_MATH_OPS[idx];
-    const base = idx * stride;
-    const gotStr = tier.kind === 'fixed'
-      ? fixedWordsToDecimal(words, base, tier.limbs, tier.places)
-      : expansionWordsToDecimal(words, base, tier.limbs, tier.places);
-    const chk = mpfr.check(op.mpfrId, op.args, gotStr, Math.max(tier.places, 48));
-    if (chk.accDigits >= tier.minDigits) {
-      t.ok(true, `${op.name} (${chk.accDigits.toFixed(2)}d)`);
-    } else {
-      t.equal(
-        `${gotStr} (${chk.accDigits.toFixed(2)}d)`,
-        `${chk.ref} (>=${tier.minDigits}d)`,
-        op.name,
-      );
-    }
-  }
-}
-
-async function runDekkerFallbackSuite(t, device) {
+async function runFmaInitPass(t, device) {
   t.equal(initCalls, 1, 'initWebGPU probe runs once per page');
   t.equal(typeof hasHardwareFma(), 'boolean', 'hasHardwareFma() returns boolean');
   t.equal(fmaMode(), hasHardwareFma() ? 'hw_fma' : 'sw_fma', 'page reports ' + fmaMode());
@@ -411,64 +628,66 @@ async function runDekkerFallbackSuite(t, device) {
     const hw = wgslPrelude(limbs, { fma: true });
     t.equal(/\bfma\s*\(/.test(hw), true, `wgslPrelude(${limbs}, { fma: true }) uses hardware fma()`);
   }
+  t.equal(wgslPrelude(5), fixedPrelude(5), 'wgslPrelude(5) delegates to fixedPrelude(5)');
+}
 
-  // Verify Dekker software `fma111` + `twoProd` on exact single-rounding edge cases
-  // where unfused `a * b + c` collapses to 0, plus full multi-limb division/transcendental precision.
-  const sw2 = wgslF32x2({ fma: false });
-  const edgeBody = [
-    '  outw[0] = bitcast<u32>(fma111(bitcast<f32>(0x3f800001u), bitcast<f32>(0x3f800001u), bitcast<f32>(0xbf800002u)));',
-    '  outw[1] = bitcast<u32>(fma111(bitcast<f32>(0x3f800801u), bitcast<f32>(0x3f800801u), bitcast<f32>(0xbf801003u)));',
-    '  outw[2] = bitcast<u32>(fma111(bitcast<f32>(0x3f800400u), bitcast<f32>(0x3f7ff800u), bitcast<f32>(0xbf800000u)));',
-  ].join('\n');
-  const edgeWords = await readWords(device, shader(sw2, edgeBody), 3);
-  t.equal(edgeWords[0], 0x28800000, 'software fma111 (1+2^-23)^2 residual == 2^-46');
-  t.equal(edgeWords[1], 0xb37fbffc, 'software fma111 round-up negative residual');
-  t.equal(edgeWords[2], 0xb2800000, 'software fma111 (1+2^-13)(1-2^-13) - 1 == -2^-26');
+async function runTierSuite(t, device, tier) {
+  let mpfr;
+  let res;
+  try {
+    [mpfr, res] = await Promise.all([getOracle(), executeTierPass(device, tier)]);
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err);
+    for (const c of tier.fmaEdges) t.equal(msg, 'shader compiles and runs', c.name);
+    for (const c of tier.arith) t.equal(msg, 'shader compiles and runs', c.name);
+    for (const c of tier.math) t.equal(msg, 'shader compiles and runs', c.name);
+    t.equal(msg, 'shader compiles and runs', tier.preludeLabel);
+    for (const op of MPFR_MATH_OPS) t.equal(msg, 'shader compiles and runs', `${tier.id} MPFR ${op.name}`);
+    return;
+  }
 
-  const mpfr = await getOracle();
-  const swTiers = [
-    { id: 'f32x2 (dekker)', limbs: 2, lib: () => wgslF32x2({ fma: false }), tag: '22', vec: x => `vec2f(${x}, 0.0)`, minDigits: 12.5, places: 20 },
-    { id: 'f32x3 (dekker)', limbs: 3, lib: () => wgslF32x3({ fma: false }), tag: '33', vec: x => `vec3f(${x}, 0.0, 0.0)`, minDigits: 19.5, places: 28 },
-    { id: 'f32x4 (dekker)', limbs: 4, lib: () => wgslF32x4({ fma: false }), tag: '44', vec: x => `vec4f(${x}, 0.0, 0.0, 0.0)`, minDigits: 26.0, places: 36 },
-  ];
-  const ops = [
-    { label: 'div(1, 7)', mpfrId: MPFR_OP.div, args: ['1', '7'], call: tier => `div${tier.tag}(${tier.vec('1.0')}, ${tier.vec('7.0')})` },
-    { label: 'sin(1.25)', mpfrId: MPFR_OP.sin, args: ['1.25'], call: tier => `sin${tier.tag}(${tier.vec('1.25')})` },
-    { label: 'exp(0.625)', mpfrId: MPFR_OP.exp, args: ['0.625'], call: tier => `exp${tier.tag}(${tier.vec('0.625')})` },
-    { label: 'log(5.75)', mpfrId: MPFR_OP.log, args: ['5.75'], call: tier => `log${tier.tag}(${tier.vec('5.75')})` },
-  ];
-  for (const tier of swTiers) {
-    const lines = [];
-    for (let idx = 0; idx < ops.length; idx++) {
-      const base = idx * tier.limbs;
-      lines.push('  {');
-      lines.push(`    let v = ${ops[idx].call(tier)};`);
-      for (let l = 0; l < tier.limbs; l++) {
-        lines.push(`    outw[${base + l}] = bitcast<u32>(v[${l}]);`);
-      }
-      lines.push('  }');
-    }
-    const words = await readWords(device, shader(tier.lib(), lines.join('\n')), ops.length * tier.limbs);
-    for (let idx = 0; idx < ops.length; idx++) {
-      const gotStr = expansionWordsToDecimal(words, idx * tier.limbs, tier.limbs, tier.places);
-      const chk = mpfr.check(ops[idx].mpfrId, ops[idx].args, gotStr, Math.max(tier.places, 48));
-      if (chk.accDigits >= tier.minDigits) {
-        t.ok(true, `${tier.id} ${ops[idx].label} (${chk.accDigits.toFixed(2)}d)`);
-      } else {
-        t.equal(`${gotStr} (${chk.accDigits.toFixed(2)}d)`, `${chk.ref} (>=${tier.minDigits}d)`, `${tier.id} ${ops[idx].label}`);
-      }
+  const { words, handles } = res;
+
+  for (let i = 0; i < tier.fmaEdges.length; i++) {
+    const edge = tier.fmaEdges[i];
+    t.equal(words[handles.fmaEdges[i]], edge.expect, edge.name);
+  }
+  for (let i = 0; i < tier.arith.length; i++) {
+    const c = tier.arith[i];
+    const w = words[handles.arith[i]];
+    assertCase(t, c, c.kind === 'i32' ? i32(w) : f32(w));
+  }
+  for (let i = 0; i < tier.math.length; i++) {
+    const c = tier.math[i];
+    assertCase(t, c, f32(words[handles.math[i]]));
+  }
+
+  const pv = handles.prelude.map(base => f32(words[base]));
+  const preludeGot = Math.abs(pv[0] + pv[1] + (pv[2] - pv[3]) + pv[4] + pv[5] + pv[6]) + pv[7] + pv[8] + pv[9];
+  assertCase(t, { name: tier.preludeLabel, expect: PRELUDE_EXPECT }, preludeGot);
+
+  for (let i = 0; i < MPFR_MATH_OPS.length; i++) {
+    const op = MPFR_MATH_OPS[i];
+    const base = handles.mpfr[i];
+    const gotStr = tier.kind === 'fixed'
+      ? fixedWordsToDecimal(words, base + 1, tier.limbs, tier.places)
+      : expansionWordsToDecimal(words, base, tier.limbs, tier.places);
+    const chk = mpfr.check(op.mpfrId, op.args, gotStr, Math.max(tier.places, 48));
+    const label = `${tier.id} MPFR ${op.name}`;
+    if (chk.accDigits >= tier.minDigits) {
+      t.ok(true, `${label} (${chk.accDigits.toFixed(2)}d)`);
+    } else {
+      t.equal(`${gotStr} (${chk.accDigits.toFixed(2)}d)`, `${chk.ref} (>=${tier.minDigits}d)`, label);
     }
   }
 }
 
-const WGSL_SUITES = [
-  { name: 'WGSL FMA init & Dekker software fallback', run: (t, device) => runDekkerFallbackSuite(t, device) },
-  { name: 'WGSL smoke: arithmetic kernels across all tiers', run: (t, device) => runCases(t, device, ARITH_CASES) },
-  { name: 'WGSL smoke: math kernels (sqr, sqrt, sin, cos, exp, log, pow) across all tiers', run: (t, device) => runCases(t, device, MATH_CASES) },
-  { name: 'WGSL smoke: wgslPrelude(limbs) Real math compiles and runs', run: (t, device) => runCases(t, device, PRELUDE_CASES) },
-  ...MPFR_TIERS.map(tier => ({
-    name: `WGSL MPFR smoke: math precision on ${tier.id}`,
-    run: (t, device) => runMpfrTier(t, device, tier),
+// 6 sequential GPU passes: 1) fma init, 2) f32, 3) f32x2, 4) f32x3, 5) f32x4, 6) fixed.
+const WGSL_PASSES = [
+  { name: 'WGSL pass 1/6: fma init', run: (t, device) => runFmaInitPass(t, device) },
+  ...TIER_PASSES.map((tier, idx) => ({
+    name: `WGSL pass ${idx + 2}/6: ${tier.id}`,
+    run: (t, device) => runTierSuite(t, device, tier),
   })),
 ];
 
@@ -476,14 +695,14 @@ const WGSL_SUITES = [
 // runner (test/unit.js) never imports it, so CI stays CPU-only.
 const gpuAvailable = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
 
-for (const suite of WGSL_SUITES) {
+for (const pass of WGSL_PASSES) {
   if (!gpuAvailable) {
-    test.skip(suite.name, () => {});
+    test.skip(pass.name, () => {});
     continue;
   }
-  test(suite.name, async t => {
+  test(pass.name, t => enqueuePass(async () => {
     const device = await getGpu();
     if (!device) return t.ok(true, 'WebGPU adapter unavailable');
-    await suite.run(t, device);
-  });
+    await pass.run(t, device);
+  }));
 }

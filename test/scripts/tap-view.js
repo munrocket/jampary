@@ -2,6 +2,10 @@
   var origLog = console.log.bind(console);
   var rawLines = [];
   var views = [];
+  var cpuView = null;
+  var gpuView = null;
+  var cpuDone = false;
+  var finished = false;
   var mode = 'all';
   var renderTimer = 0;
 
@@ -23,6 +27,8 @@
     this.pass = 0;
     this.fail = 0;
     this.skip = 0;
+    this.renderedMode = mode;
+    this.emptyEl = null;
   }
 
   View.prototype.line = function (line) {
@@ -34,10 +40,15 @@
     }
     if (trimmed === '...') {
       this.inDiag = false;
+      if (this.last) this.last.dirty = true;
+      scheduleRender();
       return;
     }
     if (this.inDiag) {
-      if (this.last) this.last.diag.push(line);
+      if (this.last) {
+        this.last.diag.push(line);
+        this.last.dirty = true;
+      }
       return;
     }
 
@@ -46,7 +57,17 @@
       if (isSummary(comment)) return;
       this.last = null;
       if (this.accept(comment)) {
-        this.current = { name: comment, items: [], pass: 0, fail: 0, skip: 0 };
+        this.current = {
+          name: comment,
+          items: [],
+          pass: 0,
+          fail: 0,
+          skip: 0,
+          el: null,
+          countEl: null,
+          ulEl: null,
+          renderedItems: 0
+        };
         this.suites.push(this.current);
       } else {
         this.current = null;
@@ -65,7 +86,9 @@
       ok: ok,
       skip: skipped,
       text: line.replace(/^(?:not )?ok \d+\s*-?\s*/, '').replace(/\s*#\s*SKIP\s*$/, ''),
-      diag: []
+      diag: [],
+      li: null,
+      dirty: false
     };
     this.current.items.push(this.last);
     if (skipped) {
@@ -81,61 +104,154 @@
     scheduleRender();
   };
 
+  View.prototype.resetDom = function () {
+    this.root.textContent = '';
+    this.emptyEl = null;
+    for (var i = 0; i < this.suites.length; i++) {
+      var s = this.suites[i];
+      s.el = null;
+      s.countEl = null;
+      s.ulEl = null;
+      s.renderedItems = 0;
+      for (var j = 0; j < s.items.length; j++) {
+        s.items[j].li = null;
+        s.items[j].dirty = false;
+      }
+    }
+  };
+
   View.prototype.render = function () {
     var root = this.root;
-    root.textContent = '';
+    if (this.renderedMode !== mode) {
+      this.renderedMode = mode;
+      this.resetDom();
+    }
 
     var shown = 0;
     for (var i = 0; i < this.suites.length; i++) {
       var s = this.suites[i];
-      if (mode === 'fail' && s.fail === 0) continue;
+      if (mode === 'fail' && s.fail === 0) {
+        if (s.el && s.el.parentNode === root) root.removeChild(s.el);
+        continue;
+      }
       shown++;
 
-      var details = document.createElement('details');
-      details.className = 'suite' + (s.fail > 0 ? ' has-fail' : '');
-      if (s.fail > 0) details.open = true;
+      if (!s.el) {
+        var details = document.createElement('details');
+        var summary = document.createElement('summary');
+        var titleSpan = document.createElement('span');
+        titleSpan.textContent = s.name;
+        var countSpan = document.createElement('span');
+        summary.appendChild(titleSpan);
+        summary.appendChild(countSpan);
+        details.appendChild(summary);
+        var ul = document.createElement('ul');
+        ul.className = 'assertions';
+        details.appendChild(ul);
+        s.el = details;
+        s.countEl = countSpan;
+        s.ulEl = ul;
+      }
+      if (s.el.parentNode !== root) root.appendChild(s.el);
 
-      var summary = document.createElement('summary');
-      var titleSpan = document.createElement('span');
-      titleSpan.textContent = s.name;
-      var countSpan = document.createElement('span');
-      countSpan.className = 'suite-count ' + (s.fail > 0 ? 'bad' : s.skip === s.items.length ? 'skip' : 'ok');
-      countSpan.textContent = s.fail > 0
+      s.el.className = 'suite' + (s.fail > 0 ? ' has-fail' : '');
+      if (s.fail > 0) s.el.open = true;
+
+      var allSkipped = s.items.length > 0 && s.skip === s.items.length;
+      s.countEl.className = 'suite-count ' + (s.fail > 0 ? 'bad' : allSkipped ? 'skip' : 'ok');
+      s.countEl.textContent = s.fail > 0
         ? (s.fail + ' failed / ' + (s.pass + s.fail))
-        : s.skip === s.items.length
+        : allSkipped
           ? 'skipped'
           : s.pass + '/' + (s.pass + s.skip) + ' passed';
-      summary.appendChild(titleSpan);
-      summary.appendChild(countSpan);
-      details.appendChild(summary);
 
-      var ul = document.createElement('ul');
-      ul.className = 'assertions';
-      for (var j = 0; j < s.items.length; j++) {
+      for (var j = s.renderedItems; j < s.items.length; j++) {
         var item = s.items[j];
         if (mode === 'fail' && item.ok) continue;
         var li = document.createElement('li');
         li.className = item.skip ? 'skip' : (item.ok ? 'ok' : 'fail');
         li.textContent = item.text;
+        item.li = li;
         if (item.diag.length) {
           var pre = document.createElement('pre');
           pre.className = 'diag';
           pre.textContent = item.diag.join('\n');
           li.appendChild(pre);
+          item.dirty = false;
         }
-        ul.appendChild(li);
+        s.ulEl.appendChild(li);
       }
-      details.appendChild(ul);
-      root.appendChild(details);
+      for (var d = 0; d < s.renderedItems; d++) {
+        var prev = s.items[d];
+        if (prev.dirty && prev.li) {
+          prev.dirty = false;
+          var existingPre = prev.li.querySelector('pre.diag');
+          if (!existingPre) {
+            existingPre = document.createElement('pre');
+            existingPre.className = 'diag';
+            prev.li.appendChild(existingPre);
+          }
+          existingPre.textContent = prev.diag.join('\n');
+        }
+      }
+      s.renderedItems = s.items.length;
     }
 
     if (shown === 0 && mode === 'fail') {
-      var empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = 'No failing assertions.';
-      root.appendChild(empty);
+      if (!this.emptyEl) {
+        this.emptyEl = document.createElement('p');
+        this.emptyEl.className = 'empty';
+        this.emptyEl.textContent = 'No failing assertions.';
+        root.appendChild(this.emptyEl);
+      }
+    } else if (this.emptyEl && this.emptyEl.parentNode === root) {
+      root.removeChild(this.emptyEl);
+      this.emptyEl = null;
     }
   };
+
+  function setBadge(id, text, state) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'badge' + (state ? ' ' + state : '');
+  }
+
+  function updateLiveBadges() {
+    if (finished) return;
+    var pass = 0;
+    var fail = 0;
+    for (var i = 0; i < views.length; i++) {
+      pass += views[i].pass;
+      fail += views[i].fail;
+    }
+    setBadge('badge-pass', 'Passed: ' + pass, pass > 0 ? 'pass' : '');
+    setBadge('badge-fail', 'Failed: ' + fail, fail > 0 ? 'fail' : '');
+
+    if (cpuDone && cpuView) {
+      var label = document.body.getAttribute('data-title') || 'Unit Tests';
+      var titleEl = document.getElementById('title');
+      if (titleEl) {
+        titleEl.textContent = cpuView.fail === 0
+          ? label + ': CPU Passed (running GPU...)'
+          : (label + ': ' + cpuView.fail + ' Failed');
+      }
+      setBadge('badge-status', cpuView.fail === 0 ? 'PASS' : 'FAIL', cpuView.fail === 0 ? 'pass' : 'fail');
+    }
+
+    if (gpuView) {
+      var suffix = gpuView.root.getAttribute('data-badge') || '';
+      if (suffix && (gpuView.pass + gpuView.fail > 0)) {
+        setBadge(
+          'view-count-' + suffix,
+          gpuView.fail === 0
+            ? gpuView.pass + ' passed'
+            : gpuView.fail + ' failed / ' + (gpuView.pass + gpuView.fail),
+          gpuView.fail === 0 ? 'pass' : 'fail'
+        );
+      }
+    }
+  }
 
   function scheduleRender() {
     if (renderTimer) return;
@@ -146,6 +262,7 @@
   }
 
   function render() {
+    updateLiveBadges();
     var rawEl = document.getElementById('raw-tap');
 
     if (mode === 'raw' && rawEl) {
@@ -165,14 +282,8 @@
     }
   }
 
-  function setBadge(id, text, state) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    el.className = 'badge' + (state ? ' ' + state : '');
-  }
-
   function finish() {
+    finished = true;
     var pass = 0;
     var fail = 0;
     for (var i = 0; i < views.length; i++) {
@@ -215,8 +326,20 @@
 
   function feed(line) {
     rawLines.push(line);
+    if (!cpuDone && gpuView && line.indexOf('# ') === 0) {
+      var comment = line.slice(2);
+      if (!isSummary(comment) && gpuView.accept(comment)) {
+        cpuDone = true;
+      }
+    }
     for (var i = 0; i < views.length; i++) views[i].line(line);
-    if (line.trim().indexOf('# failure:') === 0) finish();
+    var trimmed = line.trim();
+    if (trimmed.indexOf('# failure:') === 0) finish();
+    else if (!finished && trimmed.indexOf('Bail out!') === 0) {
+      if (gpuView) gpuView.fail++;
+      else if (cpuView) cpuView.fail++;
+      finish();
+    }
   }
 
   function setMode(next) {
@@ -239,12 +362,14 @@
   var gpuRoot = document.getElementById('gpu-suites');
 
   if (cpuRoot) {
-    views.push(new View(cpuRoot, gpuRoot
+    cpuView = new View(cpuRoot, gpuRoot
       ? function (name) { return name.indexOf('WGSL') !== 0; }
-      : function () { return true; }));
+      : function () { return true; });
+    views.push(cpuView);
   }
   if (gpuRoot) {
-    views.push(new View(gpuRoot, function (name) { return name.indexOf('WGSL') === 0; }));
+    gpuView = new View(gpuRoot, function (name) { return name.indexOf('WGSL') === 0; });
+    views.push(gpuView);
   }
 
   bind('btn-all', function () { setMode('all'); });

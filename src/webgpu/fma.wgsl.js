@@ -97,10 +97,15 @@ async function probeDeviceFma(device) {
       const info = await module.getCompilationInfo();
       if (info.messages.some(m => m.type === 'error')) return false;
     }
-    const pipeline = device.createComputePipeline({
-      layout: 'auto',
-      compute: { module, entryPoint: 'main' }
-    });
+    const pipeline = typeof device.createComputePipelineAsync === 'function'
+      ? await device.createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module, entryPoint: 'main' }
+        })
+      : device.createComputePipeline({
+          layout: 'auto',
+          compute: { module, entryPoint: 'main' }
+        });
     inBuf = device.createBuffer({
       size: FMA_PROBE_INPUTS.byteLength,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST

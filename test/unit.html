@@ -28,7 +28,7 @@
       <div id="cpu-suites" class="suites"></div>
     </section>
     <section class="col">
-      <h1>GPU unit tests <span class="badge" id="fma-mode">no webgpu</span></h1>
+      <h1>GPU unit tests <span class="badge" id="fma-mode">...</span></h1>
       <div class="toolbar">
         <div class="summary">
           <span class="badge" id="view-status-gpu">Running...</span>
@@ -49,11 +49,15 @@
 
     // One FMA probe per page: the CPU suites run either way, the GPU suites use
     // the same device and prelude choice that this badge reports.
-    initGpuTests().then(device => {
-      setFmaBadge(device ? fmaMode() : FMA_LABEL.none);
-    }).catch(() => {
+    if (typeof navigator === 'undefined' || !navigator.gpu) {
       setFmaBadge(FMA_LABEL.none);
-    });
+    } else {
+      initGpuTests().then(device => {
+        setFmaBadge(device ? fmaMode() : FMA_LABEL.none);
+      }).catch(() => {
+        setFmaBadge(FMA_LABEL.none);
+      });
+    }
     report();
   </script>
 </body>

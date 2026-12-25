@@ -3,7 +3,7 @@ import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
 import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
 import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
 import { fixedPrelude } from '../src/webgpu/fixed.js';
-import { initWebGPU } from '../src/webgpu/jampary.js';
+import { initWebGPU, hasHardwareFma } from '../src/webgpu/jampary.js';
 import { setFmaBadge, fmaMode, FMA_LABEL } from './scripts/fma-badge.js';
 
 const POI = {
@@ -114,7 +114,7 @@ function tierOf(name) {
     limbs,
     digits,
     stored: POI_PACK.x.d.length,
-    lib: fixedPrelude(limbs),
+    lib: opts => fixedPrelude(limbs, opts),
     cpuMode: 'fixed',
     cpuDigits: digits,
     scale: Number(POI.scale)
@@ -512,11 +512,12 @@ function kernelSource(name) {
 @group(0) @binding(0) var<storage, read_write> outIters: array<u32>;
 @group(0) @binding(1) var<uniform> params: vec4u;
 
-@compute @workgroup_size(8, 8)
+@compute @workgroup_size(64, 1)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let size = params.xy;
-  if (gid.x >= size.x || gid.y >= size.y) { return; }
-  let c = pixelC(gid.xy, size);
+  let py = gid.y + params.z;
+  if (gid.x >= size.x || py >= size.y) { return; }
+  let c = pixelC(vec2u(gid.x, py), size);
   var zx = fixedZero();
   var zy = fixedZero();
   var iter = 0u;
@@ -530,7 +531,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     zy = add(add(xy, xy), c.y);
     iter = iter + 1u;
   }
-  outIters[gid.y * size.x + gid.x] = iter;
+  outIters[py * size.x + gid.x] = iter;
 }
 `;
   }
@@ -540,11 +541,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 @group(0) @binding(0) var<storage, read_write> outIters: array<u32>;
 @group(0) @binding(1) var<uniform> params: vec4u;
 
-@compute @workgroup_size(8, 8)
+@compute @workgroup_size(64, 1)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let size = params.xy;
-  if (gid.x >= size.x || gid.y >= size.y) { return; }
-  let c = pixelC(gid.xy, size);
+  let py = gid.y + params.z;
+  if (gid.x >= size.x || py >= size.y) { return; }
+  let c = pixelC(vec2u(gid.x, py), size);
   var zx = ${z};
   var zy = ${z};
   var iter = 0u;
@@ -558,7 +560,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     zy = ${t.add}(${t.add}(xy, xy), c[1]);
     iter = iter + 1u;
   }
-  outIters[gid.y * size.x + gid.x] = iter;
+  outIters[py * size.x + gid.x] = iter;
 }
 `;
 }
@@ -680,58 +682,115 @@ function parseScale(snippet, fallback) {
   return fallback;
 }
 
-async function renderGpu(name, snippet, width, height) {
-  const device = gpu;
-  const tier = tierOf(name);
-  const lib = typeof tier.lib === 'function' ? tier.lib() : tier.lib;
-  const code = lib + '\n' + snippet + '\n' + kernelSource(name);
-  const module = device.createShaderModule({ code });
-  const info = await module.getCompilationInfo();
-  const errors = info.messages.filter(m => m.type === 'error');
-  if (errors.length) {
-    throw new Error(errors.map(e => e.lineNum + ':' + e.linePos + ' ' + e.message).join('\n'));
+const SNIPPET_MATH_RE = /\b(?:abs|sign|cmp|neg|max|min|inv|sqr|sqrt|sin|cos|exp|log|pow)(?:11|22|33|44)?\s*\(/;
+const pipelineCache = new Map();
+let renderSeq = 0;
+
+function stripHeightFor(tier, height, maxIter) {
+  if (tier.kind === 'fixed') {
+    if (tier.limbs >= 15 || maxIter >= 20000) return Math.min(height, 2);
+    if (tier.limbs >= 10 || maxIter >= 5000) return Math.min(height, 8);
+    if (tier.limbs >= 6) return Math.min(height, 16);
+    return Math.min(height, 32);
   }
-  const pipeline = device.createComputePipeline({
-    layout: 'auto',
-    compute: { module, entryPoint: 'main' }
+  if (!hasHardwareFma() && tier.limbs >= 4) return Math.min(height, 32);
+  if (!hasHardwareFma() && tier.limbs >= 3) return Math.min(height, 64);
+  return height;
+}
+
+async function getKernelPipeline(device, code, lost) {
+  let p = pipelineCache.get(code);
+  if (!p) {
+    p = (async () => {
+      const module = device.createShaderModule({ code });
+      if (typeof module.getCompilationInfo === 'function') {
+        const info = await Promise.race([module.getCompilationInfo(), lost]);
+        const errors = info.messages.filter(m => m.type === 'error');
+        if (errors.length) {
+          throw new Error(errors.map(e => e.lineNum + ':' + e.linePos + ' ' + e.message).join('\n'));
+        }
+      }
+      if (typeof device.createComputePipelineAsync === 'function') {
+        return Promise.race([
+          device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } }),
+          lost
+        ]);
+      }
+      return device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+    })();
+    p.catch(() => pipelineCache.delete(code));
+    pipelineCache.set(code, p);
+  }
+  return p;
+}
+
+async function renderGpu(name, snippet, width, height, maxIter, seq) {
+  const device = gpu;
+  const lost = device.lost.then(info => {
+    throw new Error('GPU device lost: ' + (info && info.message ? info.message : 'unknown'));
   });
+  lost.catch(() => {});
+
+  const tier = tierOf(name);
+  const needMath = SNIPPET_MATH_RE.test(snippet);
+  const lib = typeof tier.lib === 'function' ? tier.lib({ math: needMath }) : tier.lib;
+  const code = lib + '\n' + snippet + '\n' + kernelSource(name);
+  const pipeline = await getKernelPipeline(device, code, lost);
+  if (seq !== renderSeq) return null;
+
   const count = width * height;
-  const outBuf = device.createBuffer({
-    size: count * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
-  });
-  const readBuf = device.createBuffer({
-    size: count * 4,
-    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
-  });
-  const uniform = device.createBuffer({
-    size: 16,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-  });
-  device.queue.writeBuffer(uniform, 0, new Uint32Array([width, height, 0, 0]));
-  const bind = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: { buffer: outBuf } },
-      { binding: 1, resource: { buffer: uniform } }
-    ]
-  });
-  const enc = device.createCommandEncoder();
-  const pass = enc.beginComputePass();
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, bind);
-  pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-  pass.end();
-  enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, count * 4);
-  device.queue.submit([enc.finish()]);
-  await device.queue.onSubmittedWorkDone();
-  await readBuf.mapAsync(GPUMapMode.READ);
-  const iters = new Uint32Array(readBuf.getMappedRange().slice(0));
-  readBuf.unmap();
-  outBuf.destroy();
-  readBuf.destroy();
-  uniform.destroy();
-  return iters;
+  const stripH = stripHeightFor(tier, height, maxIter);
+  let outBuf = null;
+  let readBuf = null;
+  let uniform = null;
+  try {
+    outBuf = device.createBuffer({
+      size: count * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+    });
+    readBuf = device.createBuffer({
+      size: count * 4,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
+    uniform = device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+    });
+    const bind = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: outBuf } },
+        { binding: 1, resource: { buffer: uniform } }
+      ]
+    });
+    const wgX = Math.ceil(width / 64);
+    for (let y0 = 0; y0 < height; y0 += stripH) {
+      if (seq !== renderSeq) return null;
+      const rows = Math.min(stripH, height - y0);
+      device.queue.writeBuffer(uniform, 0, new Uint32Array([width, height, y0, rows]));
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bind);
+      pass.dispatchWorkgroups(wgX, rows);
+      pass.end();
+      if (y0 + rows >= height) {
+        enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, count * 4);
+      }
+      device.queue.submit([enc.finish()]);
+      if (y0 + rows < height) {
+        await Promise.race([device.queue.onSubmittedWorkDone(), lost]);
+      }
+    }
+    await Promise.race([readBuf.mapAsync(GPUMapMode.READ), lost]);
+    const iters = new Uint32Array(readBuf.getMappedRange().slice(0));
+    readBuf.unmap();
+    return iters;
+  } finally {
+    if (outBuf) outBuf.destroy();
+    if (readBuf) readBuf.destroy();
+    if (uniform) uniform.destroy();
+  }
 }
 
 function cpuMandelbrot(name, width, height, maxIter, scale) {
@@ -833,6 +892,7 @@ function metaText(name, scale, maxIter) {
 }
 
 async function showTier(name, snippetOverride) {
+  const seq = ++renderSeq;
   tierName = name;
   markButtons();
   view = buildSnippet(name);
@@ -848,7 +908,9 @@ async function showTier(name, snippetOverride) {
   setStatus('Rendering ' + name + ' on GPU (' + side + '×' + side + ')...');
   ui.smoke.textContent = '';
   const t0 = performance.now();
-  lastIters = await renderGpu(name, snippet, side, side);
+  const iters = await renderGpu(name, snippet, side, side, maxIter, seq);
+  if (!iters || seq !== renderSeq) return;
+  lastIters = iters;
   drawGpu(lastIters, maxIter);
   setStatus(name + ' GPU frame ' + (performance.now() - t0).toFixed(1) + ' ms · ' + side + '×' + side);
 }

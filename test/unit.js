@@ -531,6 +531,19 @@ function getMpfrOracle() {
   return _mpfrOraclePromise;
 }
 
+let _mpfrTurn = Promise.resolve();
+function getMpfrTurn() {
+  const next = _mpfrTurn.then(async () => {
+    const mpfr = await getMpfrOracle();
+    if (typeof window !== 'undefined') {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    return mpfr;
+  });
+  _mpfrTurn = next.catch(() => {});
+  return next;
+}
+
 function denseFrac(seed, len) {
   let state = seed | 0;
   let out = '';
@@ -576,7 +589,7 @@ function assertMpfrReal(t, mpfr, opId, args, actualReal, level, minDigits, desc)
 }
 
 test('MPFR smoke: constants (One, Pi, E, Ln2) across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   for (const level of MPFR_LEVELS) {
     const one = Real.One(level.spec);
     const pi = Real.Pi(level.spec);
@@ -591,7 +604,7 @@ test('MPFR smoke: constants (One, Pi, E, Ln2) across all accuracy levels', async
 });
 
 test('MPFR smoke: parse, format, and conversions across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   for (const level of MPFR_LEVELS) {
     const posStr = denseNum('12.', 0x101, level);
     const negStr = denseNum('-0.37', 0x102, level);
@@ -641,7 +654,7 @@ test('MPFR smoke: parse, format, and conversions across all accuracy levels', as
 });
 
 test('MPFR smoke: binary and scalar arithmetic across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   const binOps = [
     { name: 'add', fn: add, dest: Real.add, mpfrId: MPFR_OP.add },
     { name: 'sub', fn: sub, dest: Real.sub, mpfrId: MPFR_OP.sub },
@@ -697,7 +710,7 @@ test('MPFR smoke: binary and scalar arithmetic across all accuracy levels', asyn
 });
 
 test('MPFR smoke: unary arithmetic (sqrt, sqr, inv, abs, neg) across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   const unOps = [
     { name: 'sqrt', fn: sqrt, dest: Real.sqrt, mpfrId: MPFR_OP.sqrt, positiveOnly: true },
     { name: 'sqr', fn: sqr, dest: Real.sqr, mpfrId: MPFR_OP.sqr, positiveOnly: false },
@@ -733,7 +746,7 @@ test('MPFR smoke: unary arithmetic (sqrt, sqr, inv, abs, neg) across all accurac
 });
 
 test('MPFR smoke: comparisons, sign, isZero, and csqrAdd across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   for (const level of MPFR_LEVELS) {
     const baseDigits = denseFrac(0x401, level.digits + 8);
     const bumpIdx = Math.max(1, level.digits - 3);
@@ -797,7 +810,7 @@ test('MPFR smoke: comparisons, sign, isZero, and csqrAdd across all accuracy lev
 });
 
 test('MPFR smoke: transcendentals (sin, cos, exp, log, pow) across all accuracy levels', async t => {
-  const mpfr = await getMpfrOracle();
+  const mpfr = await getMpfrTurn();
   for (const level of MPFR_LEVELS) {
     const trigCases = [
       { tag: 'small', s: denseNum('0.37', 0x501, level) },
