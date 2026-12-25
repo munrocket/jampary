@@ -66,7 +66,8 @@
           el: null,
           countEl: null,
           ulEl: null,
-          renderedItems: 0
+          renderedItems: 0,
+          autoOpened: 0
         };
         this.suites.push(this.current);
       } else {
@@ -113,6 +114,7 @@
       s.countEl = null;
       s.ulEl = null;
       s.renderedItems = 0;
+      s.autoOpened = 0;
       for (var j = 0; j < s.items.length; j++) {
         s.items[j].li = null;
         s.items[j].dirty = false;
@@ -155,7 +157,13 @@
       if (s.el.parentNode !== root) root.appendChild(s.el);
 
       s.el.className = 'suite' + (s.fail > 0 ? ' has-fail' : '');
-      if (s.fail > 0) s.el.open = true;
+      // Open a group when a test in it starts failing, and again on every new
+      // failure. A collapse the user did by hand stays collapsed while the
+      // group's fail count does not move.
+      if (s.fail > s.autoOpened) {
+        s.el.open = true;
+        s.autoOpened = s.fail;
+      }
 
       var allSkipped = s.items.length > 0 && s.skip === s.items.length;
       s.countEl.className = 'suite-count ' + (s.fail > 0 ? 'bad' : allSkipped ? 'skip' : 'ok');
