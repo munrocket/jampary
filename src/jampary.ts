@@ -432,13 +432,3 @@ export function cmp(a: Real, b: Real): int {
   assertSameBackend(a, b, 'cmp');
   return asBackend(a).cmp(asBackend(b) as any);
 }
-
-/** Fused Mandelbrot step `(x, y) <- (x + i y)^2 + (cx + i cy)`. Mutates `zx` and `zy`. */
-export function csqrAdd(spec: RealSpec): (zx: Real, zy: Real, xx: Real, yy: Real, xy: Real, cx: Real, cy: Real) => void {
-  const tier = resolveTier(spec);
-  if (tier === 'f64') return (x, y, xx, yy, xy, cx, cy) => F64.csqrAdd(x as F64, y as F64, xx as F64, yy as F64, xy as F64, cx as F64, cy as F64);
-  if (tier === 'f64x2') return (x, y, xx, yy, xy, cx, cy) => F64x2.csqrAdd(x as F64x2, y as F64x2, xx as F64x2, yy as F64x2, xy as F64x2, cx as F64x2, cy as F64x2);
-  if (tier === 'f64x3') return (x, y, xx, yy, xy, cx, cy) => F64x3.csqrAdd(x as F64x3, y as F64x3, xx as F64x3, yy as F64x3, xy as F64x3, cx as F64x3, cy as F64x3);
-  if (tier === 'f64x4') return (x, y, xx, yy, xy, cx, cy) => F64x4.csqrAdd(x as F64x4, y as F64x4, xx as F64x4, yy as F64x4, xy as F64x4, cx as F64x4, cy as F64x4);
-  return (x, y, xx, yy, xy, cx, cy) => Fixed.csqrAdd(x as Fixed, y as Fixed, xx as Fixed, yy as Fixed, xy as Fixed, cx as Fixed, cy as Fixed);
-}

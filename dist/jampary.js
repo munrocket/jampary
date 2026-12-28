@@ -4740,18 +4740,6 @@ var Jampary = (function (exports) {
       assertSameBackend(a, b, 'cmp');
       return asBackend(a).cmp(asBackend(b));
   }
-  function csqrAdd(spec) {
-      const tier = resolveTier(spec);
-      if (tier === 'f64')
-          return (x, y, xx, yy, xy, cx, cy) => F64.csqrAdd(x, y, xx, yy, xy, cx, cy);
-      if (tier === 'f64x2')
-          return (x, y, xx, yy, xy, cx, cy) => F64x2.csqrAdd(x, y, xx, yy, xy, cx, cy);
-      if (tier === 'f64x3')
-          return (x, y, xx, yy, xy, cx, cy) => F64x3.csqrAdd(x, y, xx, yy, xy, cx, cy);
-      if (tier === 'f64x4')
-          return (x, y, xx, yy, xy, cx, cy) => F64x4.csqrAdd(x, y, xx, yy, xy, cx, cy);
-      return (x, y, xx, yy, xy, cx, cy) => Fixed.csqrAdd(x, y, xx, yy, xy, cx, cy);
-  }
 
   exports.DD_MAX_DIGITS = DD_MAX_DIGITS;
   exports.NUM_MAX_DIGITS = NUM_MAX_DIGITS;
@@ -4764,7 +4752,6 @@ var Jampary = (function (exports) {
   exports.backendTierFor = backendTierFor;
   exports.clone = clone;
   exports.cmp = cmp;
-  exports.csqrAdd = csqrAdd;
   exports.div = div;
   exports.inv = inv;
   exports.mul = mul;

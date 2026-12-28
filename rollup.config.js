@@ -24,7 +24,7 @@ function tsPlugin() {
   return typescript({ tsconfigOverride: tsconfig, useTsconfigDeclarationDir: true });
 }
 
-const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts']);
+const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts', 'mandel.d.ts']);
 
 function pruneDeclarations() {
   return {
@@ -67,6 +67,27 @@ export default [
       {
         file: 'dist/math.esm.js',
         name: 'JamparyMath',
+        format: 'esm',
+        exports: 'named',
+        paths: (id) => isCoreModule(id) ? './jampary.esm.js' : id,
+      },
+    ],
+    plugins: [ tsPlugin(), pruneDeclarations() ]
+  },
+  {
+    input: 'src/mandel.ts',
+    external: isCoreModule,
+    output: [
+      {
+        file: 'dist/mandel.js',
+        name: 'JamparyMandel',
+        format: 'iife',
+        exports: 'named',
+        globals: (id) => isCoreModule(id) ? 'Jampary' : id,
+      },
+      {
+        file: 'dist/mandel.esm.js',
+        name: 'JamparyMandel',
         format: 'esm',
         exports: 'named',
         paths: (id) => isCoreModule(id) ? './jampary.esm.js' : id,

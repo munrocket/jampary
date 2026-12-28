@@ -4737,17 +4737,5 @@ function cmp(a, b) {
     assertSameBackend(a, b, 'cmp');
     return asBackend(a).cmp(asBackend(b));
 }
-function csqrAdd(spec) {
-    const tier = resolveTier(spec);
-    if (tier === 'f64')
-        return (x, y, xx, yy, xy, cx, cy) => F64.csqrAdd(x, y, xx, yy, xy, cx, cy);
-    if (tier === 'f64x2')
-        return (x, y, xx, yy, xy, cx, cy) => F64x2.csqrAdd(x, y, xx, yy, xy, cx, cy);
-    if (tier === 'f64x3')
-        return (x, y, xx, yy, xy, cx, cy) => F64x3.csqrAdd(x, y, xx, yy, xy, cx, cy);
-    if (tier === 'f64x4')
-        return (x, y, xx, yy, xy, cx, cy) => F64x4.csqrAdd(x, y, xx, yy, xy, cx, cy);
-    return (x, y, xx, yy, xy, cx, cy) => Fixed.csqrAdd(x, y, xx, yy, xy, cx, cy);
-}
 
-export { DD_MAX_DIGITS, NUM_MAX_DIGITS, QD_MAX_DIGITS, Real, TD_MAX_DIGITS, abs, add, assertSameBackend, backendTierFor, clone, cmp, csqrAdd, div, inv, mul, neg, sqr, sqrt, sub, tierOf };
+export { DD_MAX_DIGITS, NUM_MAX_DIGITS, QD_MAX_DIGITS, Real, TD_MAX_DIGITS, abs, add, assertSameBackend, backendTierFor, clone, cmp, div, inv, mul, neg, sqr, sqrt, sub, tierOf };

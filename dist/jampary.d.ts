@@ -82,5 +82,4 @@ export declare function neg(a: Real): Real;
 export declare function inv(a: Real): Real;
 export declare function sqr(a: Real): Real;
 export declare function cmp(a: Real, b: Real): int;
-export declare function csqrAdd(spec: RealSpec): (zx: Real, zy: Real, xx: Real, yy: Real, xy: Real, cx: Real, cy: Real) => void;
 export {};

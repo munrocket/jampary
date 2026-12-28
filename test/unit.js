@@ -1,8 +1,9 @@
 import { test } from './zora.js';
 import {
-  Real, add, sub, mul, div, sqrt, abs, neg, inv, sqr, clone, cmp, csqrAdd, backendTierFor,
+  Real, add, sub, mul, div, sqrt, abs, neg, inv, sqr, clone, cmp, backendTierFor,
 } from '../dist/jampary.esm.js';
 import * as core from '../dist/jampary.esm.js';
+import { csqrAdd, mandelOrbit, mandelNewtonEval } from '../dist/mandel.esm.js';
 import { sin, cos, log, exp, pow } from '../dist/math.esm.js';
 import * as mathPkg from '../dist/math.esm.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
@@ -891,5 +892,126 @@ test('MPFR smoke: transcendentals (sin, cos, exp, log, pow) across all accuracy 
       assertMpfrReal(t, mpfr, MPFR_OP.pow, [pc.a, pc.b], pAlloc, level, level.minMath, `pow(${pc.tag})`);
     }
   }
+});
+
+test('mandelOrbit matches csqrAdd across all RealSpec tiers and supports resume/tiny/abort', t => {
+  // Use a non-escaping point near the boundary and an escaping point across all tiers.
+  const cxStr = '-0.743643887037158704752191506114774';
+  const cyStr = '0.131825904205311970493132056385139';
+  const specs = [15, 26, 41, 56, 65, 90, 120];
+  const maxIters = 140;
+
+  for (const spec of specs) {
+    const step = csqrAdd(spec);
+    const rcx = Real.from(cxStr, spec);
+    const rcy = Real.from(cyStr, spec);
+    const rzx = Real.from(0, spec);
+    const rzy = Real.from(0, spec);
+    const rxx = Real.from(0, spec);
+    const ryy = Real.from(0, spec);
+    const rxy = Real.from(0, spec);
+    const refZxa = new Float64Array(maxIters);
+    const refZya = new Float64Array(maxIters);
+    let refM = 0;
+    for (let i = 0; i < maxIters; i++) {
+      const zxh = rzx.toNumber();
+      const zyh = rzy.toNumber();
+      refZxa[i] = zxh;
+      refZya[i] = zyh;
+      refM = i + 1;
+      step(rzx, rzy, rxx, ryy, rxy, rcx, rcy);
+      if (zxh * zxh + zyh * zyh >= 65536) break;
+    }
+
+    const zx = Real.from(0, spec);
+    const zy = Real.from(0, spec);
+    const xx = Real.from(0, spec);
+    const yy = Real.from(0, spec);
+    const xy = Real.from(0, spec);
+    const Zxa = new Float64Array(maxIters);
+    const Zya = new Float64Array(maxIters);
+
+    // Split into two chunks to verify start > 0 resume and zx/zy/xx/yy/xy syncing.
+    const r1 = mandelOrbit({
+      cx: rcx, cy: rcy, zx, zy, Zxa, Zya, start: 0, maxIters: 60, escapeR2: 65536, xx, yy, xy,
+    });
+    t.equal(r1.M, Math.min(refM, 60), `[spec=${spec}] chunk1 M`);
+    t.equal(r1.aborted, false, `[spec=${spec}] chunk1 not aborted`);
+    const r2 = mandelOrbit({
+      cx: rcx, cy: rcy, zx, zy, Zxa, Zya, start: r1.M, maxIters, escapeR2: 65536, xx, yy, xy,
+    });
+    t.equal(r2.M, refM, `[spec=${spec}] total M matches`);
+    t.equal(r2.escaped, false, `[spec=${spec}] non-escaping point`);
+
+    let maxErr = 0;
+    for (let i = 0; i < refM; i++) {
+      const e = Math.hypot(Zxa[i] - refZxa[i], Zya[i] - refZya[i]);
+      if (e > maxErr) maxErr = e;
+    }
+    const tol = spec <= 15 ? 1e-13 : 1e-14;
+    t.ok(maxErr <= tol, `[spec=${spec}] orbit matches csqrAdd (maxErr=${maxErr})`);
+    t.ok(Math.abs(zx.toNumber() - rzx.toNumber()) <= tol, `[spec=${spec}] final zx synced`);
+    t.ok(Math.abs(zy.toNumber() - rzy.toNumber()) <= tol, `[spec=${spec}] final zy synced`);
+    t.ok(Math.abs(xx.toNumber() - rzx.toNumber() ** 2) <= tol, `[spec=${spec}] final xx synced`);
+    t.ok(Math.abs(yy.toNumber() - rzy.toNumber() ** 2) <= tol, `[spec=${spec}] final yy synced`);
+    t.ok(Math.abs(xy.toNumber() - rzx.toNumber() * rzy.toNumber()) <= tol, `[spec=${spec}] final xy synced`);
+  }
+
+  // Escape & tiny callback test (period-2 point c = -1 visits z ~ 0 at even iters).
+  for (const spec of [15, 56, 80, 120]) {
+    const cx = Real.from('-1.0000000000000000000000000000000001', spec);
+    const cy = Real.from('1e-25', spec);
+    const zx = Real.from(0, spec);
+    const zy = Real.from(0, spec);
+    const Zxa = new Float64Array(20);
+    const Zya = new Float64Array(20);
+    const tinyHits = [];
+    const res = mandelOrbit({
+      cx, cy, zx, zy, Zxa, Zya,
+      start: 0, maxIters: 20, escapeR2: 65536,
+      tinyR2: 1e-22,
+      onTiny: (iter, ozx, ozy) => {
+        tinyHits.push({ iter, x: ozx.toNumber(), y: ozy.toNumber() });
+      },
+    });
+    t.equal(res.M, 20, `[tiny spec=${spec}] ran 20 iters`);
+    t.ok(tinyHits.length >= 1 && tinyHits[0].iter === 2, `[tiny spec=${spec}] caught iter 2 near 0`);
+  }
+
+  // Abort test on iteration 0.
+  const aborted = mandelOrbit({
+    cx: Real.from('-0.5', 80), cy: Real.from('0', 80),
+    zx: Real.from(0, 80), zy: Real.from(0, 80),
+    Zxa: new Float64Array(100), Zya: new Float64Array(100),
+    maxIters: 100, shouldAbort: () => true,
+  });
+  t.equal(aborted.aborted, true, 'shouldAbort sets aborted flag');
+  t.equal(aborted.M, 0, 'shouldAbort stops before step 0');
+
+  // Escape test.
+  const esc = mandelOrbit({
+    cx: Real.from('2.0', 56), cy: Real.from('0.5', 56),
+    zx: Real.from(0, 56), zy: Real.from(0, 56),
+    Zxa: new Float64Array(32), Zya: new Float64Array(32),
+    maxIters: 32, escapeR2: 65536,
+  });
+  t.equal(esc.escaped, true, 'escaping point reports escaped=true');
+  t.ok(esc.M > 1 && esc.M < 10, `escaping point stops early (M=${esc.M})`);
+});
+
+test('mandelNewtonEval computes f_c^p(0) and derivative across tiers', t => {
+  // Period-2 nucleus at c = -1: f_c^2(0) = 0, d/dc f_c^2(0) = 1 + 2*(-1)*1 = -1.
+  for (const spec of [15, 26, 41, 56, 80, 120]) {
+    const out = new Float64Array(5);
+    const ok = mandelNewtonEval(Real.from(-1, spec), Real.from(0, spec), 2, out);
+    t.equal(ok, true, `[spec=${spec}] period-2 nucleus converges inside bailout`);
+    t.ok(near(out[0], 0, 1e-12) && near(out[1], 0, 1e-12), `[spec=${spec}] f_c^2(0) = 0`);
+    const scale = Math.pow(2, out[4]);
+    t.ok(near(out[2] * scale, -1, 1e-12) && near(out[3] * scale, 0, 1e-12), `[spec=${spec}] d/dc f_c^2(0) = -1`);
+  }
+
+  // Escaping point returns false.
+  const escOut = new Float64Array(5);
+  t.equal(mandelNewtonEval(Real.from(3, 80), Real.from(0, 80), 5, escOut), false, 'escaping c returns false');
 });
 

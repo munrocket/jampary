@@ -26,7 +26,7 @@ flowchart LR
 - [Ops benchmark](https://munrocket.github.io/jampary/#benchmark) — `+`, `-`, `*`, `/`, string ↔ Real, `sin`, `cos`, `exp`, `log`, and `pow` across digit counts (15, 26, 41, 56, 63, 100, 200...); missing APIs show `-`
 - [Pi calculator](https://munrocket.github.io/jampary/#pi) — Chudnovsky series with exact digit count
 - [Pi infinity](https://munrocket.github.io/jampary/#pi-infinity) — live π stream with selectable libraries
-- [Mandelbrot](https://munrocket.github.io/jampary/#mandelbrot) — cpu Mandelbrot render benchmark; Jampary uses fused `csqrAdd`
+- [Mandelbrot](https://munrocket.github.io/jampary/#mandelbrot) — cpu Mandelbrot render benchmark; Jampary uses `jampary/mandel` (`csqrAdd`)
 - [Unit tests](https://munrocket.github.io/jampary/#unit) — CPU suites plus WebGPU/WGSL suites (GPU half needs a browser with WebGPU)
 - [WGSL accuracy test](https://munrocket.github.io/jampary/#webgpu) — `f32` / `f32x2` / `f32x3` / `f32x4` / `fixed` GPU Jampary vs CPU Jampary
 

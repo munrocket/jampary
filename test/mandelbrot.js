@@ -256,7 +256,7 @@ function jamparyCtx(target) {
   const Real = Jampary.Real;
   const spec = DECIMAL_PLACES;
   return {
-    csqrAdd: Jampary.csqrAdd(spec),
+    csqrAdd: JamparyMandel.csqrAdd(spec),
     x: Real(spec), y: Real(spec),
     xx: Real(spec), yy: Real(spec), xy: Real(spec),
     cx: Real(spec), cy: Real(spec),

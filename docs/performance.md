@@ -49,19 +49,20 @@ Create the working values once. Reset them with `copy` or `from` instead of allo
 
 ```js
 import { Real } from 'jampary';
+import { csqrAdd } from 'jampary/mandel';
 
 const spec = 26;
 let x = Real(spec); y = Real(spec);
 let xx = Real(spec), yy = Real(spec), xy = Real(spec);
 const four = Real(4), zero = Real(0);
-const csqrAdd = Real.csqrAdd(spec);
+const step = csqrAdd(spec);
 
 for (let pixel = 0; pixel < n; pixel++) {
   x.copy(zero); y.copy(zero);
   xx.copy(zero); yy.copy(zero); xy.copy(zero);
   let iter = 0;
   while (iter++ < maxIter, xx.add(yy).lt(four)) {
-    csqrAdd(x, y, xx, yy, xy, cx, cy);
+    step(x, y, xx, yy, xy, cx, cy);
   }
   colorizer(maxIter, iter - 1, buffer, pixel);
 }
@@ -96,5 +97,5 @@ Inside the loop, mutate those objects. Clone only when a later step still needs 
 - Smallest backend that holds the digits
 - One spec for the whole loop
 - Preallocated objects, reused every iteration
-- `out.copy(a).add(b)`, `Real.add(a, b, out)`, instance methods, or `csqrAdd`
+- `out.copy(a).add(b)`, `Real.add(a, b, out)`, instance methods, or `jampary/mandel` (`csqrAdd` / `mandelOrbit`)
 - `toNumber` for cheap tests, `toString` after the work is done

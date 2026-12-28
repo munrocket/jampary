@@ -816,7 +816,7 @@ function cpuMandelbrot(name, width, height, maxIter, scale) {
     scaleJ = Real.from(sc.toString(tier.cpuDigits + 8), spec);
   }
   const iters = new Uint32Array(width * height);
-  const csqrAdd = J.csqrAdd(spec);
+  const csqrAdd = JamparyMandel.csqrAdd(spec);
   const cy = Real(spec);
   const cx = Real(spec);
   const zx = Real(spec);

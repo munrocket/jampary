@@ -18,6 +18,11 @@
       "types": "./dist/math.d.ts",
       "import": "./dist/math.esm.js",
       "default": "./dist/math.esm.js"
+    },
+    "./mandel": {
+      "types": "./dist/mandel.d.ts",
+      "import": "./dist/mandel.esm.js",
+      "default": "./dist/mandel.esm.js"
     }
   },
   "scripts": {
