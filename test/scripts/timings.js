@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'test', 'timings.json');
-const GRADES = [15, 26, 41, 56, 100, 300, 500, 1000];
+const GRADES = [15, 26, 41, 56, 60, 100, 300, 500, 1000];
 const KEYS = [
   { key: 'add', header: 'add (+)' },
   { key: 'sub', header: 'sub (-)' },

@@ -523,12 +523,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var iter = 0u;
   loop {
     if (iter >= MAX_ITER) { break; }
-    let xx = mul(zx, zx);
-    let yy = mul(zy, zy);
-    if (toF32(add(xx, yy)) > 4.0) { break; }
+    let xx = sqr(zx);
+    let yy = sqr(zy);
+    if (xx.exp > 3 || yy.exp > 3 || ((xx.exp >= 2 || yy.exp >= 2) && toF32(xx) + toF32(yy) > 4.0)) { break; }
     let xy = mul(zx, zy);
     zx = add(sub(xx, yy), c.x);
-    zy = add(add(xy, xy), c.y);
+    var xy2 = xy;
+    if (xy2.sign != 0) { xy2.exp += 1; }
+    zy = add(xy2, c.y);
     iter = iter + 1u;
   }
   outIters[py * size.x + gid.x] = iter;
@@ -688,10 +690,8 @@ let renderSeq = 0;
 
 function stripHeightFor(tier, height, maxIter) {
   if (tier.kind === 'fixed') {
-    if (tier.limbs >= 15 || maxIter >= 20000) return Math.min(height, 2);
-    if (tier.limbs >= 10 || maxIter >= 5000) return Math.min(height, 8);
-    if (tier.limbs >= 6) return Math.min(height, 16);
-    return Math.min(height, 32);
+    if (tier.limbs >= 15 || maxIter >= 20000) return Math.min(height, 32);
+    return height;
   }
   if (!hasHardwareFma() && tier.limbs >= 4) return Math.min(height, 32);
   if (!hasHardwareFma() && tier.limbs >= 3) return Math.min(height, 64);

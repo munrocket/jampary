@@ -780,8 +780,6 @@ fn min(a: Real, b: Real) -> Real {
 
 fn inv(a: Real) -> Real { return fixedInv(a); }
 
-fn sqr(a: Real) -> Real { return mul(a, a); }
-
 fn fixedFromI32(v: i32) -> Real {
   if (v == 0) { return fixedZero(); }
   var r = fixedZero();
@@ -851,7 +849,7 @@ fn sqrt(a: Real) -> Real {
   var r = fromF32(inverseSqrt(toF32(m)));
   let three = fromF32(3.0);
   for (var i = 0; i < ${sqrtIters}; i++) {
-    let mr2 = mul(m, mul(r, r));
+    let mr2 = mul(m, fixedSqr(r));
     r = mul(r, sub(three, mr2));
     if (r.sign != 0) { r.exp -= 1; }
   }
@@ -893,7 +891,7 @@ fn exp(a: Real) -> Real {
     if (term.sign == 0 || term.exp < y.exp - ${width + 4}) { break; }
   }
   for (var i = 0; i < ${expS}; i++) {
-    let y2 = mul(y, y);
+    let y2 = fixedSqr(y);
     var twoY = y;
     if (twoY.sign != 0) { twoY.exp += 1; }
     y = add(twoY, y2);
@@ -930,7 +928,7 @@ fn log(a: Real) -> Real {
     y = fixedZero();
   } else {
     if (d.exp < -10) {
-      var d2 = mul(d, d);
+      var d2 = fixedSqr(d);
       if (d2.sign != 0) { d2.exp -= 1; }
       y = sub(d, d2);
     } else {
@@ -945,7 +943,7 @@ fn log(a: Real) -> Real {
       var step = r;
       if (step.sign != 0) { step.exp += 1; }
       if (r.sign != 0 && r.exp > -${width}) {
-        let r3 = mul(mul(r, r), r);
+        let r3 = mul(fixedSqr(r), r);
         step = add(step, mul(twoThirds, r3));
       }
       y = add(y, step);
@@ -963,7 +961,7 @@ fn fixedCosReduced(r: Real) -> Real {
   if (r.sign == 0) { return one; }
   var u = r;
   u.exp -= ${cosS};
-  let u2 = mul(u, u);
+  let u2 = fixedSqr(u);
   var term = u2;
   if (term.sign != 0) { term.exp -= 1; }
   var v = term;
@@ -975,7 +973,7 @@ fn fixedCosReduced(r: Real) -> Real {
   for (var i = 0; i < ${cosS}; i++) {
     var v4 = v;
     if (v4.sign != 0) { v4.exp += 2; }
-    var v2 = mul(v, v);
+    var v2 = fixedSqr(v);
     if (v2.sign != 0) { v2.exp += 1; }
     v = sub(v4, v2);
   }
@@ -985,7 +983,7 @@ fn fixedCosReduced(r: Real) -> Real {
 fn fixedSinReduced(r: Real) -> Real {
   if (r.sign == 0) { return fixedZero(); }
   let u = fixedDivU32(r, ${sinPow3}u);
-  let u2 = mul(u, u);
+  let u2 = fixedSqr(u);
   var term = u;
   var s = u;
   for (var k = 1u; k <= ${sinMaxK}u; k++) {
@@ -995,7 +993,7 @@ fn fixedSinReduced(r: Real) -> Real {
   }
   let three = fromF32(3.0);
   for (var i = 0; i < ${sinM}; i++) {
-    var s3 = mul(mul(s, s), s);
+    var s3 = mul(fixedSqr(s), s);
     if (s3.sign != 0) { s3.exp += 2; }
     s = sub(mul(three, s), s3);
   }
@@ -1127,7 +1125,7 @@ fn pow(a: Real, b: Real) -> Real {
         if (k == 0u) { break; }
         if ((k & 1u) != 0u) { res = mul(res, base); }
         k = k >> 1u;
-        if (k > 0u) { base = mul(base, base); }
+        if (k > 0u) { base = fixedSqr(base); }
       }
       if (b.sign < 0) { return inv(res); }
       return res;
