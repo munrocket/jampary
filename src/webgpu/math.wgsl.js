@@ -524,7 +524,7 @@ fn sqrt${tag}(a: ${V}) -> ${V} {
   let fr = frexp(a[0]);
   var k = fr.exp - (fr.exp & 1);
   let scaled = ${scalePow2(n, 'a', '-k')};
-  var y = ${scalarVec(n, 'scaled[0] * inverseSqrt(scaled[0])')};
+  var y = ${scalarVec(n, 'mul11(scaled[0], inverseSqrt(scaled[0]))')};
   for (var i = 0; i < ${sqrtIters}; i++) {
     y = ${scalePow2(n, `add${tag}(y, div${tag}(scaled, y))`, '-1')};
   }
@@ -537,7 +537,7 @@ fn exp${tag}(a: ${V}) -> ${V} {
   if (a[0] < -103.97208404541016) { return ${zeros(n)}; }
   if (sign${tag}(a) == 0) { return ${one(n)}; }
   let ln2 = ${ln2Lit};
-  let k = round(a[0] * 1.4426950408889634);
+  let k = round(mul11(a[0], 1.4426950408889634));
   var r = a;
   if (k != 0.0) {
     r = sub${tag}(a, mul${tag}(ln2, ${scalarVec(n, 'k')}));
@@ -555,14 +555,14 @@ ${expHorner.join('\n')}
 }
 
 fn logSeed${tag}(m: f32) -> f32 {
-  let u = (m - 1.0) / (m + 1.0);
-  let u2 = u * u;
-  var s = 1.0 / 9.0;
-  s = fma111(s, u2, 1.0 / 7.0);
-  s = fma111(s, u2, 1.0 / 5.0);
-  s = fma111(s, u2, 1.0 / 3.0);
+  let u = div11(sub11(m, 1.0), add11(m, 1.0));
+  let u2 = mul11(u, u);
+  var s = div11(1.0, 9.0);
+  s = fma111(s, u2, div11(1.0, 7.0));
+  s = fma111(s, u2, div11(1.0, 5.0));
+  s = fma111(s, u2, div11(1.0, 3.0));
   s = fma111(s, u2, 1.0);
-  return 2.0 * u * s;
+  return mul11(mul11(2.0, u), s);
 }
 
 fn log${tag}(a: ${V}) -> ${V} {
@@ -579,7 +579,7 @@ fn log${tag}(a: ${V}) -> ${V} {
   let d = sub${tag}(m, ${one(n)});
   var y: ${V};
   if (bitcast<f32>(bitcast<u32>(d[0]) & 0x7fffffffu) < 1e-3) {
-    y = ${scalarVec(n, 'd[0] * (1.0 - 0.5 * d[0])')};
+    y = ${scalarVec(n, 'mul11(d[0], sub11(1.0, mul11(0.5, d[0])))')};
   } else {
     y = ${scalarVec(n, `logSeed${tag}(m[0])`)};
   }
@@ -631,7 +631,7 @@ fn trigCore${tag}(a: ${V}, wantCos: bool) -> ${V} {
   var r = a;
   var qi = 0i;
   if (bitcast<f32>(bitcast<u32>(a[0]) & 0x7fffffffu) < 8388608.0) {
-    let q = round(a[0] * 0.6366197723675814);
+    let q = round(mul11(a[0], 0.6366197723675814));
     qi = i32(q);
     if (q != 0.0) {
       r = sub${tag}(a, mul${tag}(halfPi, ${scalarVec(n, 'q')}));
