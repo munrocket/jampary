@@ -9,7 +9,12 @@ fn fma111(a: f32, b: f32, c: f32) -> f32 {
 }
 `;
 
-export const HW_FMA = F32_FMA_HW + /* wgsl */ `
+export const HW_FMA = /* wgsl */ `
+fn fma111(a: f32, b: f32, c: f32) -> f32 {
+  let u = bitcast<u32>(fma(a, b, c));
+  return bitcast<f32>(select(u, 0u, u == 0x80000000u));
+}
+
 fn twoProd(a: f32, b: f32) -> vec2f {
   let ab = mul11(a, b);
   return vec2f(ab, fma111(a, b, -ab));
@@ -56,16 +61,21 @@ export const F32_FMA_SW = TWO_SUM_WGSL + SW_FMA;
 //   0: (1 + 2^-23)^2 - fl((1 + 2^-23)^2)                 -> +2^-46       (0x28800000), unfused -> 0
 //   1: (1 + 2^-12 + 2^-23)^2 - fl((1 + 2^-12 + 2^-23)^2) -> -5.954642e-8 (0xb37fbffc), unfused -> 0
 //   2: (1 + 2^-13) * (1 - 2^-13) - 1.0                   -> -2^-26       (0xb2800000), unfused -> 0
+//   3: twoProd(3, fl(1/3)).y via in-shader mul11 + fma   -> +2^-25       (0x33000000), folded/unfused -> 0
+//   4: fma(-3, fl(1/3), 1) with negated first operand    -> -2^-25       (0xb3000000), unfused -> 0
 const FMA_PROBE_INPUTS = new Uint32Array([
   0x3f800001, 0x3f800001, 0xbf800002,
   0x3f800801, 0x3f800801, 0xbf801003,
   0x3f800400, 0x3f7ff800, 0xbf800000,
+  0x40400000, 0x3eaaaaab, 0x3f800000,
 ]);
 
 const FMA_PROBE_EXPECTED = new Uint32Array([
   0x28800000,
   0xb37fbffc,
   0xb2800000,
+  0x33000000,
+  0xb3000000,
 ]);
 
 const FMA_PROBE_WGSL = /* wgsl */ `
@@ -81,6 +91,13 @@ fn main() {
     let c = bitcast<f32>(inw[base + 2u]);
     outw[i] = bitcast<u32>(fma(a, b, c));
   }
+  let pa = bitcast<f32>(inw[9u]);
+  let pb = bitcast<f32>(inw[10u]);
+  let pc = bitcast<f32>(inw[11u]);
+  let u = bitcast<u32>(pa * pb);
+  let ab = bitcast<f32>(select(u, 0u, u == 0x80000000u));
+  outw[3u] = bitcast<u32>(fma(pa, pb, -ab));
+  outw[4u] = bitcast<u32>(fma(-pa, pb, pc));
 }
 `;
 
@@ -111,11 +128,11 @@ async function probeDeviceFma(device) {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     });
     outBuf = device.createBuffer({
-      size: 16,
+      size: 32,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
     });
     readBuf = device.createBuffer({
-      size: 16,
+      size: 32,
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
     });
     device.queue.writeBuffer(inBuf, 0, FMA_PROBE_INPUTS);
@@ -132,11 +149,11 @@ async function probeDeviceFma(device) {
     pass.setBindGroup(0, bind);
     pass.dispatchWorkgroups(1);
     pass.end();
-    enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, 16);
+    enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, 32);
     device.queue.submit([enc.finish()]);
     await device.queue.onSubmittedWorkDone();
     await readBuf.mapAsync(GPUMapMode.READ);
-    const got = new Uint32Array(readBuf.getMappedRange().slice(0, 12));
+    const got = new Uint32Array(readBuf.getMappedRange().slice(0, FMA_PROBE_EXPECTED.byteLength));
     readBuf.unmap();
     for (let i = 0; i < FMA_PROBE_EXPECTED.length; i++) {
       if (got[i] !== FMA_PROBE_EXPECTED[i]) return false;

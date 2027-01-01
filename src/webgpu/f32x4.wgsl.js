@@ -5,10 +5,10 @@ import { HW_FMA, SW_FMA, resolveFma } from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
 
 const HEAD_F32X4 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, s == 0.0); }
-fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, s == 0.0); }
-fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, s == 0.0); }
-fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, s == 0.0); }
+fn add11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a + b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn sub11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a - b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn mul11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a * b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn div11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a / b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
@@ -204,18 +204,24 @@ fn mul44(X: vec4f, Y: vec4f) -> vec4f {
 }
 
 fn div22(X: vec2f, Y: vec2f) -> vec2f {
-  let w = div11(1., Y[0]);
-  let z = mul11(X[0], w);
-  let r = add11(fma111(-Y[0], z, X[0]), fma111(-Y[1], z, X[1]));
-  return fastTwoSum(z, mul11(r, w));
+  let q1 = div11(X[0], Y[0]);
+  let p = twoProd(q1, Y[0]);
+  let r0 = sub11(sub11(X[0], p[0]), p[1]);
+  let r1 = sub11(X[1], mul11(q1, Y[1]));
+  let q2 = div11(add11(r0, r1), Y[0]);
+  return twoSum(q1, q2);
 }
 
 fn div44(X: vec4f, Y: vec4f) -> vec4f {
   let u2 = div22(X.xy, Y.xy);
   let U = vec4f(u2, 0., 0.);
-  let R = add44(X, -mul44(Y, U));
-  let corr = div22(R.xy, Y.xy);
-  return add44(U, vec4f(corr, 0., 0.));
+  let R = sub44(X, mul44(Y, U));
+  let r2 = select(R.yz, R.xy, R[0] != 0.0);
+  let corr = div22(r2, Y.xy);
+  let U1 = add44(U, vec4f(corr, 0., 0.));
+  let R2 = sub44(X, mul44(Y, U1));
+  let rLead = select(R2[1], R2[0], R2[0] != 0.0);
+  return add44(U1, vec4f(div11(rLead, Y[0]), 0., 0., 0.));
 }
 ` + expansionMath(4);
 

@@ -524,10 +524,14 @@ fn sqrt${tag}(a: ${V}) -> ${V} {
   let fr = frexp(a[0]);
   var k = fr.exp - (fr.exp & 1);
   let scaled = ${scalePow2(n, 'a', '-k')};
-  var y = ${scalarVec(n, 'mul11(scaled[0], inverseSqrt(scaled[0]))')};
+  var r0 = inverseSqrt(scaled[0]);
+  r0 = mul11(0.5, mul11(r0, sub11(3.0, mul11(scaled[0], mul11(r0, r0)))));
+  var r = ${scalarVec(n, 'r0')};
   for (var i = 0; i < ${sqrtIters}; i++) {
-    y = ${scalePow2(n, `add${tag}(y, div${tag}(scaled, y))`, '-1')};
+    let err = sub${tag}(${one(n)}, mul${tag}(scaled, mul${tag}(r, r)));
+    r = add${tag}(r, ${scalePow2(n, `mul${tag}(r, err)`, '-1')});
   }
+  let y = mul${tag}(scaled, r);
   return ${scalePow2(n, 'y', 'k / 2')};
 }
 
@@ -558,10 +562,10 @@ fn logSeed${tag}(m: f32) -> f32 {
   let u = div11(sub11(m, 1.0), add11(m, 1.0));
   let u2 = mul11(u, u);
   var s = div11(1.0, 9.0);
-  s = fma111(s, u2, div11(1.0, 7.0));
-  s = fma111(s, u2, div11(1.0, 5.0));
-  s = fma111(s, u2, div11(1.0, 3.0));
-  s = fma111(s, u2, 1.0);
+  s = add11(mul11(s, u2), div11(1.0, 7.0));
+  s = add11(mul11(s, u2), div11(1.0, 5.0));
+  s = add11(mul11(s, u2), div11(1.0, 3.0));
+  s = add11(mul11(s, u2), 1.0);
   return mul11(mul11(2.0, u), s);
 }
 

@@ -5,10 +5,10 @@ import { HW_FMA, SW_FMA, resolveFma } from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
 
 const HEAD_F32X3 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { let s = a + b; return select(s, -s, s == 0.0); }
-fn sub11(a: f32, b: f32) -> f32 { let s = a - b; return select(s, -s, s == 0.0); }
-fn mul11(a: f32, b: f32) -> f32 { let s = a * b; return select(s, -s, s == 0.0); }
-fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, s == 0.0); }
+fn add11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a + b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn sub11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a - b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn mul11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a * b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
+fn div11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a / b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
 
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
@@ -108,17 +108,21 @@ fn mul33(X: vec3f, Y: vec3f) -> vec3f {
 }
 
 fn div22(X: vec2f, Y: vec2f) -> vec2f {
-  let w = div11(1., Y[0]);
-  let z = mul11(X[0], w);
-  let r = add11(fma111(-Y[0], z, X[0]), fma111(-Y[1], z, X[1]));
-  return fastTwoSum(z, mul11(r, w));
+  let q1 = div11(X[0], Y[0]);
+  let p = twoProd(q1, Y[0]);
+  let r0 = sub11(sub11(X[0], p[0]), p[1]);
+  let r1 = sub11(X[1], mul11(q1, Y[1]));
+  let q2 = div11(add11(r0, r1), Y[0]);
+  return twoSum(q1, q2);
 }
 
 fn div33(X: vec3f, Y: vec3f) -> vec3f {
   let u2 = div22(X.xy, Y.xy);
   let U = vec3f(u2, 0.);
-  let R = add33(X, -mul33(Y, U));
-  return add33(U, vec3f(div11(R[0], Y[0]), 0., 0.));
+  let R = sub33(X, mul33(Y, U));
+  let r2 = select(R.yz, R.xy, R[0] != 0.0);
+  let corr = div22(r2, Y.xy);
+  return add33(U, vec3f(corr, 0.));
 }
 ` + expansionMath(3);
 
