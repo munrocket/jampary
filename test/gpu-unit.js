@@ -21,6 +21,49 @@ function i32(word) {
   return word | 0;
 }
 
+function normZeroBits(word) {
+  const u = word >>> 0;
+  return u === 0x80000000 ? 0 : u;
+}
+
+function hex32(word) {
+  return '0x' + (word >>> 0).toString(16).padStart(8, '0');
+}
+
+function refTwoSum(a, b) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  const s = Math.fround(fa + fb);
+  const b1 = Math.fround(s - fa);
+  const e = Math.fround(Math.fround(fb - b1) + Math.fround(fa - Math.fround(s - b1)));
+  return [normZeroBits(f32Bits(s)), normZeroBits(f32Bits(e))];
+}
+
+function refFastTwoSum(a, b) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  const s = Math.fround(fa + fb);
+  const e = Math.fround(fb - Math.fround(s - fa));
+  return [normZeroBits(f32Bits(s)), normZeroBits(f32Bits(e))];
+}
+
+function refTwoProd(a, b) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  const p = fa * fb;
+  const hi = Math.fround(p);
+  const lo = Math.fround(p - hi);
+  return [normZeroBits(f32Bits(hi)), normZeroBits(f32Bits(lo))];
+}
+
+function refDekkerSplit(a) {
+  const fa = Math.fround(a);
+  const t = Math.fround(4097.0 * fa);
+  const ah = Math.fround(t + Math.fround(fa - t));
+  const al = Math.fround(fa - ah);
+  return [normZeroBits(f32Bits(ah)), normZeroBits(f32Bits(al))];
+}
+
 function near(got, expected) {
   const scale = Math.max(1, Math.abs(expected));
   return Math.abs(got - expected) <= scale * 1e-5;
@@ -43,6 +86,9 @@ const ARITH_CODE = {
   sqr: 9,
   sign: 10,
   fma111: 11,
+  twoSum: 12,
+  fastTwoSum: 13,
+  twoProd: 14,
 };
 
 const ENTRY_POINTS = ['ep_arith', 'ep_sqrt', 'ep_sin', 'ep_cos', 'ep_exp', 'ep_log', 'ep_pow'];
@@ -76,54 +122,283 @@ const PRELUDE_EXPECT = Math.abs(
 ) + 2.0 - 0.5 + 1.25;
 
 const MPFR_MATH_OPS = [
+  // Basic arithmetic
+  { name: 'add(1024, 0.0009765625)', op: 'add', mpfrId: MPFR_OP.add, args: ['1024', '0.0009765625'] },
+  { name: 'add(-3.75, 1.125)', op: 'add', mpfrId: MPFR_OP.add, args: ['-3.75', '1.125'] },
+  { name: 'sub(1024, 0.0009765625)', op: 'sub', mpfrId: MPFR_OP.sub, args: ['1024', '0.0009765625'] },
+  { name: 'sub(1.125, 3.75)', op: 'sub', mpfrId: MPFR_OP.sub, args: ['1.125', '3.75'] },
+  { name: 'mul(1.375, 2.875)', op: 'mul', mpfrId: MPFR_OP.mul, args: ['1.375', '2.875'] },
+  { name: 'mul(-3.625, 7.125)', op: 'mul', mpfrId: MPFR_OP.mul, args: ['-3.625', '7.125'] },
   { name: 'div(1, 7)', op: 'div', mpfrId: MPFR_OP.div, args: ['1', '7'] },
+  { name: 'div(1, 3)', op: 'div', mpfrId: MPFR_OP.div, args: ['1', '3'] },
+  { name: 'div(22, 7)', op: 'div', mpfrId: MPFR_OP.div, args: ['22', '7'] },
+  { name: 'div(-355, 113)', op: 'div', mpfrId: MPFR_OP.div, args: ['-355', '113'] },
+  { name: 'div(1.375, 2.875)', op: 'div', mpfrId: MPFR_OP.div, args: ['1.375', '2.875'] },
   { name: 'inv(7)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['7'] },
+  { name: 'inv(3)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['3'] },
+  { name: 'inv(-11)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['-11'] },
+  { name: 'inv(1.375)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['1.375'] },
   { name: 'sqr(-1.375)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['-1.375'] },
+  { name: 'sqr(3.140625)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['3.140625'] },
+  // sqrt
   { name: 'sqrt(2.25)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2.25'] },
+  { name: 'sqrt(2)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2'] },
   { name: 'sqrt(3)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['3'] },
+  { name: 'sqrt(5)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['5'] },
+  { name: 'sqrt(0.5)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['0.5'] },
+  { name: 'sqrt(0.375)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['0.375'] },
+  { name: 'sqrt(0.0078125)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['0.0078125'] },
+  { name: 'sqrt(1.0009765625)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['1.0009765625'] },
+  { name: 'sqrt(1000)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['1000'] },
+  { name: 'sqrt(123456)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['123456'] },
+  // sin
+  { name: 'sin(0.0009765625)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['0.0009765625'] },
+  { name: 'sin(0.25)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['0.25'] },
+  { name: 'sin(0.75)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['0.75'] },
   { name: 'sin(1.25)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['1.25'] },
+  { name: 'sin(1.5625)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['1.5625'] },
+  { name: 'sin(2.5)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['2.5'] },
   { name: 'sin(-4.125)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['-4.125'] },
+  { name: 'sin(5.5)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['5.5'] },
+  { name: 'sin(10)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['10'] },
+  { name: 'sin(-11.25)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['-11.25'] },
+  { name: 'sin(17.5)', op: 'sin', mpfrId: MPFR_OP.sin, args: ['17.5'] },
+  // cos
+  { name: 'cos(0.0009765625)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['0.0009765625'] },
+  { name: 'cos(0.25)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['0.25'] },
+  { name: 'cos(0.75)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['0.75'] },
   { name: 'cos(1.25)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['1.25'] },
+  { name: 'cos(2.5)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['2.5'] },
+  { name: 'cos(3.125)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['3.125'] },
+  { name: 'cos(-4.125)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['-4.125'] },
+  { name: 'cos(5.5)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['5.5'] },
+  { name: 'cos(10)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['10'] },
+  { name: 'cos(-11.25)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['-11.25'] },
   { name: 'cos(22.75)', op: 'cos', mpfrId: MPFR_OP.cos, args: ['22.75'] },
+  // exp
+  { name: 'exp(0.0009765625)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['0.0009765625'] },
+  { name: 'exp(-0.0009765625)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-0.0009765625'] },
+  { name: 'exp(0.25)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['0.25'] },
   { name: 'exp(0.625)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['0.625'] },
+  { name: 'exp(1)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['1'] },
+  { name: 'exp(-1)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-1'] },
   { name: 'exp(-1.75)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-1.75'] },
+  { name: 'exp(3.5)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['3.5'] },
+  { name: 'exp(-5.25)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-5.25'] },
+  { name: 'exp(10)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['10'] },
+  { name: 'exp(-10)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-10'] },
+  { name: 'exp(25.5)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['25.5'] },
+  { name: 'exp(-25.5)', op: 'exp', mpfrId: MPFR_OP.exp, args: ['-25.5'] },
+  // log
+  { name: 'log(1.000244140625)', op: 'log', mpfrId: MPFR_OP.log, args: ['1.000244140625'] },
+  { name: 'log(0.999755859375)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.999755859375'] },
+  { name: 'log(0.75)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.75'] },
+  { name: 'log(0.6875)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.6875'] },
   { name: 'log(0.375)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.375'] },
+  { name: 'log(0.0625)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.0625'] },
+  { name: 'log(0.0009765625)', op: 'log', mpfrId: MPFR_OP.log, args: ['0.0009765625'] },
+  { name: 'log(2)', op: 'log', mpfrId: MPFR_OP.log, args: ['2'] },
+  { name: 'log(3)', op: 'log', mpfrId: MPFR_OP.log, args: ['3'] },
   { name: 'log(5.75)', op: 'log', mpfrId: MPFR_OP.log, args: ['5.75'] },
+  { name: 'log(10)', op: 'log', mpfrId: MPFR_OP.log, args: ['10'] },
+  { name: 'log(100)', op: 'log', mpfrId: MPFR_OP.log, args: ['100'] },
+  { name: 'log(10000)', op: 'log', mpfrId: MPFR_OP.log, args: ['10000'] },
+  // pow
   { name: 'pow(2.5, 1.375)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['2.5', '1.375'] },
   { name: 'pow(2.5, -0.75)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['2.5', '-0.75'] },
   { name: 'pow(-1.375, 7)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['-1.375', '7'] },
+  { name: 'pow(-1.375, 6)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['-1.375', '6'] },
+  { name: 'pow(-1.375, -5)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['-1.375', '-5'] },
+  { name: 'pow(2, 0.5)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['2', '0.5'] },
+  { name: 'pow(3, 0.25)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['3', '0.25'] },
+  { name: 'pow(0.375, 2.25)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['0.375', '2.25'] },
+  { name: 'pow(0.375, -1.5)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['0.375', '-1.5'] },
+  { name: 'pow(1.0009765625, 10.5)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['1.0009765625', '10.5'] },
+  { name: 'pow(10, 2.5)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['10', '2.5'] },
+  { name: 'pow(7, -3)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['7', '-3'] },
+  { name: 'pow(1.25, 15)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['1.25', '15'] },
+  { name: 'pow(5.5, 0.125)', op: 'pow', mpfrId: MPFR_OP.pow, args: ['5.5', '0.125'] },
 ];
+
+function fmaResidualCase(a, b, label) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  const p = fa * fb;
+  const hi = Math.fround(p);
+  const lo = Math.fround(p - hi);
+  return {
+    op: 'fma111',
+    rawArgs: [f32Bits(fa), f32Bits(fb), f32Bits(-hi)],
+    expect: normZeroBits(f32Bits(lo)),
+    name: label,
+  };
+}
 
 const FMA_EDGE_CASES = [
   { op: 'fma111', rawArgs: [0x3f800001, 0x3f800001, 0xbf800002], expect: 0x28800000, name: 'fma111 (1+2^-23)^2 residual == 2^-46' },
   { op: 'fma111', rawArgs: [0x3f800801, 0x3f800801, 0xbf801003], expect: 0xb37fbffc, name: 'fma111 round-up negative residual' },
   { op: 'fma111', rawArgs: [0x3f800400, 0x3f7ff800, 0xbf800000], expect: 0xb2800000, name: 'fma111 (1+2^-13)(1-2^-13) - 1 == -2^-26' },
+  { op: 'fma111', rawArgs: [f32Bits(1 + Math.pow(2, -23)), f32Bits(1 - Math.pow(2, -23)), f32Bits(-1)], expect: normZeroBits(f32Bits(-Math.pow(2, -46))), name: 'fma111 (1+2^-23)(1-2^-23) - 1 == -2^-46' },
+  { op: 'fma111', rawArgs: [f32Bits(1 + Math.pow(2, -12)), f32Bits(1 - Math.pow(2, -12)), f32Bits(-1)], expect: normZeroBits(f32Bits(-Math.pow(2, -24))), name: 'fma111 (1+2^-12)(1-2^-12) - 1 == -2^-24' },
+  { op: 'fma111', rawArgs: [f32Bits(1 + Math.pow(2, -11)), f32Bits(1 - Math.pow(2, -11)), f32Bits(-1)], expect: normZeroBits(f32Bits(-Math.pow(2, -22))), name: 'fma111 (1+2^-11)(1-2^-11) - 1 == -2^-22' },
+  { op: 'fma111', rawArgs: [f32Bits(-(1 + Math.pow(2, -23))), f32Bits(1 + Math.pow(2, -23)), f32Bits(Math.fround((1 + Math.pow(2, -23)) * (1 + Math.pow(2, -23))))], expect: normZeroBits(f32Bits(-Math.pow(2, -46))), name: 'fma111 -(1+2^-23)^2 + fl == -2^-46' },
+  fmaResidualCase(Math.PI, Math.E, 'fma111 pi*e - fl(pi*e) residual'),
+  fmaResidualCase(1 / 3, 1 / 7, 'fma111 (1/3)*(1/7) residual'),
+  fmaResidualCase(-Math.SQRT2, Math.LN2, 'fma111 -sqrt(2)*ln(2) residual'),
+  fmaResidualCase(Math.sqrt(3), Math.sqrt(5), 'fma111 sqrt(3)*sqrt(5) residual'),
+  fmaResidualCase(-1.3750001, -2.7182817, 'fma111 neg * neg residual'),
+  fmaResidualCase(1.3750001, -2.7182817, 'fma111 pos * neg residual'),
+  fmaResidualCase(123456.789, 0.00012345679, 'fma111 mixed scales residual'),
+  fmaResidualCase(1e15, 1e-15, 'fma111 1e15 * 1e-15 residual'),
+  fmaResidualCase(Math.pow(2, 50) * (1 + Math.pow(2, -23)), Math.pow(2, -50) * (1 + Math.pow(2, -23)), 'fma111 2^50 * 2^-50 scaled residual'),
+  fmaResidualCase(Math.pow(2, -20) * (1 + Math.pow(2, -23)), Math.pow(2, -20) * (1 + Math.pow(2, -23)), 'fma111 2^-20 * 2^-20 small residual'),
+  { op: 'fma111', rawArgs: [f32Bits(Math.pow(2, 30) * (1 + Math.pow(2, -13))), f32Bits(Math.pow(2, 30) * (1 - Math.pow(2, -13))), f32Bits(-Math.pow(2, 60))], expect: normZeroBits(f32Bits(-Math.pow(2, 34))), name: 'fma111 2^30*(1+2^-13)*2^30*(1-2^-13) - 2^60 == -2^34' },
+  { op: 'fma111', rawArgs: [f32Bits(3.5), f32Bits(-2.25), f32Bits(10.0)], expect: normZeroBits(f32Bits(2.125)), name: 'fma111 3.5*(-2.25) + 10 == 2.125' },
+  { op: 'fma111', rawArgs: [f32Bits(1.5), f32Bits(2.25), f32Bits(-3.375)], expect: 0, name: 'fma111 exact cancellation to 0' },
+  { op: 'fma111', rawArgs: [f32Bits(0), f32Bits(Math.PI), f32Bits(2.5)], expect: normZeroBits(f32Bits(2.5)), name: 'fma111 0*pi + 2.5 == 2.5' },
+  { op: 'fma111', rawArgs: [f32Bits(Math.PI), f32Bits(0), f32Bits(-2.5)], expect: normZeroBits(f32Bits(-2.5)), name: 'fma111 pi*0 + (-2.5) == -2.5' },
+  { op: 'fma111', rawArgs: [f32Bits(1.375), f32Bits(2.625), f32Bits(0)], expect: normZeroBits(f32Bits(Math.fround(1.375 * 2.625))), name: 'fma111 a*b + 0 == fl(a*b)' },
+  { op: 'fma111', rawArgs: [f32Bits(0), f32Bits(0), f32Bits(0)], expect: 0, name: 'fma111 0*0 + 0 == 0' },
+];
+
+const DEKKER_SPLIT_CASES = [
+  1.0,
+  1.0 + Math.pow(2, -23),
+  1.0 + Math.pow(2, -12) + Math.pow(2, -23),
+  Math.PI,
+  -Math.E,
+  1 / 3,
+  -1 / 7,
+  123456.789,
+  0.00012345679,
+  Math.pow(2, 50) * (1 + Math.pow(2, -23)),
+  Math.pow(2, -50) * (1 + Math.pow(2, -23)),
+  0.0,
+].map(v => {
+  const fv = Math.fround(v);
+  return { rawArgs: [f32Bits(fv)], expect: refDekkerSplit(fv), value: fv, name: `dekkerSplit(${fv})` };
+});
+
+function twoSumCase(a, b, label) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  return { op: 'twoSum', rawArgs: [f32Bits(fa), f32Bits(fb)], expect: refTwoSum(fa, fb), name: label };
+}
+
+function fastTwoSumCase(a, b, label) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  return { op: 'fastTwoSum', rawArgs: [f32Bits(fa), f32Bits(fb)], expect: refFastTwoSum(fa, fb), name: label };
+}
+
+function twoProdCase(a, b, label) {
+  const fa = Math.fround(a);
+  const fb = Math.fround(b);
+  return { op: 'twoProd', rawArgs: [f32Bits(fa), f32Bits(fb)], expect: refTwoProd(fa, fb), name: label };
+}
+
+const EFT_CASES = [
+  // twoSum
+  twoSumCase(1.0, Math.pow(2, -24), 'twoSum(1, 2^-24) preserves lost low bit'),
+  twoSumCase(Math.pow(2, -24), 1.0, 'twoSum(2^-24, 1) reversed order'),
+  twoSumCase(1.0, Math.pow(2, -23) + Math.pow(2, -24), 'twoSum(1, 3*2^-24) round-up negative error'),
+  twoSumCase(1.0, 1e-20, 'twoSum(1, 1e-20) large exponent gap'),
+  twoSumCase(1e-20, 1.0, 'twoSum(1e-20, 1) large gap reversed'),
+  twoSumCase(Math.PI, Math.E, 'twoSum(pi, e) dense mantissas'),
+  twoSumCase(Math.PI, -Math.E, 'twoSum(pi, -e) opposite signs'),
+  twoSumCase(-1e10, 1e-5, 'twoSum(-1e10, 1e-5) negative large + small'),
+  twoSumCase(1.0, -Math.fround(1.0 - Math.pow(2, -23)), 'twoSum Sterbenz cancellation'),
+  twoSumCase(1.0, -1.0, 'twoSum(1, -1) exact zero'),
+  twoSumCase(0.0, 3.25, 'twoSum(0, 3.25) zero lhs'),
+  // fastTwoSum (|a| >= |b|)
+  fastTwoSumCase(1.0, Math.pow(2, -24), 'fastTwoSum(1, 2^-24)'),
+  fastTwoSumCase(1.0, Math.pow(2, -23) + Math.pow(2, -24), 'fastTwoSum(1, 3*2^-24) negative error'),
+  fastTwoSumCase(1.0, 1e-20, 'fastTwoSum(1, 1e-20) large gap'),
+  fastTwoSumCase(Math.PI, Math.E, 'fastTwoSum(pi, e)'),
+  fastTwoSumCase(-Math.PI, Math.E, 'fastTwoSum(-pi, e)'),
+  fastTwoSumCase(1.0, -1.0, 'fastTwoSum(1, -1) exact zero'),
+  // twoProd
+  twoProdCase(1.0 + Math.pow(2, -23), 1.0 + Math.pow(2, -23), 'twoProd (1+2^-23)^2 residual == 2^-46'),
+  twoProdCase(1.0 + Math.pow(2, -12) + Math.pow(2, -23), 1.0 + Math.pow(2, -12) + Math.pow(2, -23), 'twoProd round-up negative residual'),
+  twoProdCase(1.0 + Math.pow(2, -13), 1.0 - Math.pow(2, -13), 'twoProd (1+2^-13)(1-2^-13) residual == -2^-26'),
+  twoProdCase(Math.PI, Math.E, 'twoProd(pi, e)'),
+  twoProdCase(1 / 3, 1 / 7, 'twoProd(1/3, 1/7)'),
+  twoProdCase(-Math.SQRT2, Math.LN2, 'twoProd(-sqrt(2), ln(2))'),
+  twoProdCase(-1.3750001, -2.7182817, 'twoProd neg * neg'),
+  twoProdCase(123456.789, 0.00012345679, 'twoProd mixed scales'),
+  twoProdCase(1.5, 2.25, 'twoProd(1.5, 2.25) exact product'),
+  twoProdCase(3.0, 0.0, 'twoProd(3, 0) zero'),
+  twoProdCase(Math.pow(2, 50) * (1 + Math.pow(2, -23)), Math.pow(2, -50) * (1 + Math.pow(2, -23)), 'twoProd large * small scale'),
 ];
 
 function commonArithCases(id) {
   return [
+    { name: id + ' add -5+2', op: 'add', args: [-5, 2], expect: -3 },
+    { name: id + ' add 7+(-7)', op: 'add', args: [7, -7], expect: 0 },
+    { name: id + ' sub 1-4', op: 'sub', args: [1, 4], expect: -3 },
+    { name: id + ' sub 5-5', op: 'sub', args: [5, 5], expect: 0 },
+    { name: id + ' mul -2.5*3', op: 'mul', args: [-2.5, 3], expect: -7.5 },
+    { name: id + ' mul -2*-3.5', op: 'mul', args: [-2, -3.5], expect: 7 },
+    { name: id + ' mul 5*0', op: 'mul', args: [5, 0], expect: 0 },
+    { name: id + ' div -9/4', op: 'div', args: [-9, 4], expect: -2.25 },
+    { name: id + ' div 0/5', op: 'div', args: [0, 5], expect: 0 },
     { name: id + ' sign(-4)', op: 'sign', args: [-4], expect: -1, kind: 'i32' },
     { name: id + ' sign(0)', op: 'sign', args: [0], expect: 0, kind: 'i32' },
     { name: id + ' sign(4)', op: 'sign', args: [4], expect: 1, kind: 'i32' },
     { name: id + ' abs(-3)', op: 'abs', args: [-3], expect: 3 },
+    { name: id + ' abs(3)', op: 'abs', args: [3], expect: 3 },
+    { name: id + ' abs(0)', op: 'abs', args: [0], expect: 0 },
     { name: id + ' neg(-7)', op: 'neg', args: [-7], expect: 7 },
+    { name: id + ' neg(7)', op: 'neg', args: [7], expect: -7 },
+    { name: id + ' neg(0)', op: 'neg', args: [0], expect: 0 },
     { name: id + ' max(-2, 5)', op: 'max', args: [-2, 5], expect: 5 },
+    { name: id + ' max(-8, -3)', op: 'max', args: [-8, -3], expect: -3 },
     { name: id + ' min(-2, 5)', op: 'min', args: [-2, 5], expect: -2 },
+    { name: id + ' min(-8, -3)', op: 'min', args: [-8, -3], expect: -8 },
     { name: id + ' inv(4)', op: 'inv', args: [4], expect: 0.25 },
+    { name: id + ' inv(-4)', op: 'inv', args: [-4], expect: -0.25 },
+    { name: id + ' inv(0.125)', op: 'inv', args: [0.125], expect: 8 },
   ];
 }
 
 function commonMathCases(id) {
   return [
     { name: id + ' sqr(-3.5)', op: 'sqr', args: [-3.5], expect: 12.25 },
+    { name: id + ' sqr(0)', op: 'sqr', args: [0], expect: 0 },
+    { name: id + ' sqrt(0)', op: 'sqrt', args: [0], expect: 0 },
+    { name: id + ' sqrt(1)', op: 'sqrt', args: [1], expect: 1 },
     { name: id + ' sqrt(2)', op: 'sqrt', args: [2], expect: Math.SQRT2 },
+    { name: id + ' sqrt(0.25)', op: 'sqrt', args: [0.25], expect: 0.5 },
+    { name: id + ' sqrt(100)', op: 'sqrt', args: [100], expect: 10 },
+    { name: id + ' sin(0)', op: 'sin', args: [0], expect: 0 },
     { name: id + ' sin(1)', op: 'sin', args: [1], expect: Math.sin(1) },
+    { name: id + ' sin(-1)', op: 'sin', args: [-1], expect: Math.sin(-1) },
+    { name: id + ' sin(3)', op: 'sin', args: [3], expect: Math.sin(3) },
+    { name: id + ' sin(100)', op: 'sin', args: [100], expect: Math.sin(100) },
+    { name: id + ' cos(0)', op: 'cos', args: [0], expect: 1 },
     { name: id + ' cos(1)', op: 'cos', args: [1], expect: Math.cos(1) },
+    { name: id + ' cos(-1)', op: 'cos', args: [-1], expect: Math.cos(-1) },
+    { name: id + ' cos(3)', op: 'cos', args: [3], expect: Math.cos(3) },
+    { name: id + ' cos(100)', op: 'cos', args: [100], expect: Math.cos(100) },
+    { name: id + ' exp(0)', op: 'exp', args: [0], expect: 1 },
     { name: id + ' exp(1)', op: 'exp', args: [1], expect: Math.E },
+    { name: id + ' exp(-1)', op: 'exp', args: [-1], expect: Math.exp(-1) },
+    { name: id + ' exp(5)', op: 'exp', args: [5], expect: Math.exp(5) },
+    { name: id + ' exp(-5)', op: 'exp', args: [-5], expect: Math.exp(-5) },
+    { name: id + ' log(1)', op: 'log', args: [1], expect: 0 },
     { name: id + ' log(2)', op: 'log', args: [2], expect: Math.LN2 },
+    { name: id + ' log(0.5)', op: 'log', args: [0.5], expect: -Math.LN2 },
+    { name: id + ' log(10)', op: 'log', args: [10], expect: Math.LN10 },
+    { name: id + ' pow(2, 0)', op: 'pow', args: [2, 0], expect: 1 },
+    { name: id + ' pow(1, 3.5)', op: 'pow', args: [1, 3.5], expect: 1 },
+    { name: id + ' pow(0, 3)', op: 'pow', args: [0, 3], expect: 0 },
     { name: id + ' pow(2, 0.5)', op: 'pow', args: [2, 0.5], expect: Math.SQRT2 },
+    { name: id + ' pow(9, 0.5)', op: 'pow', args: [9, 0.5], expect: 3 },
     { name: id + ' pow(-1.5, 3)', op: 'pow', args: [-1.5, 3], expect: -3.375 },
+    { name: id + ' pow(-2, 4)', op: 'pow', args: [-2, 4], expect: 16 },
     { name: id + ' pow(2, -3)', op: 'pow', args: [2, -3], expect: 0.125 },
+    { name: id + ' pow(3, 4)', op: 'pow', args: [3, 4], expect: 81 },
+    { name: id + ' pow(2.5, 1.5)', op: 'pow', args: [2.5, 1.5], expect: Math.pow(2.5, 1.5) },
   ];
 }
 
@@ -145,7 +420,8 @@ const TIER_PASSES = [
       ...commonArithCases('f32'),
     ],
     math: commonMathCases('f32'),
-    fmaEdges: [],
+    fmaEdges: FMA_EDGE_CASES,
+    eftCases: [],
   },
   {
     id: 'f32x2',
@@ -164,6 +440,7 @@ const TIER_PASSES = [
     ],
     math: commonMathCases('f32x2'),
     fmaEdges: FMA_EDGE_CASES,
+    eftCases: EFT_CASES,
   },
   {
     id: 'f32x3',
@@ -181,7 +458,8 @@ const TIER_PASSES = [
       ...commonArithCases('f32x3'),
     ],
     math: commonMathCases('f32x3'),
-    fmaEdges: [],
+    fmaEdges: FMA_EDGE_CASES,
+    eftCases: EFT_CASES,
   },
   {
     id: 'f32x4',
@@ -199,7 +477,8 @@ const TIER_PASSES = [
       ...commonArithCases('f32x4'),
     ],
     math: commonMathCases('f32x4'),
-    fmaEdges: [],
+    fmaEdges: FMA_EDGE_CASES,
+    eftCases: EFT_CASES,
   },
   {
     id: 'fixed',
@@ -219,6 +498,7 @@ const TIER_PASSES = [
     ],
     math: commonMathCases('fixed'),
     fmaEdges: [],
+    eftCases: [],
   },
 ];
 
@@ -405,6 +685,13 @@ function buildTierWgsl(tier) {
   const fmaGuard = tier.kind === 'real'
     ? `\n  if (code == 11u) { outw[base] = bitcast<u32>(fma111(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]), bitcast<f32>(inw[off + 3u]))); return; }`
     : '';
+  const eftGuard = tier.kind === 'real' && tier.limbs >= 2
+    ? [
+        `\n  if (code == 12u) { let r = twoSum(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`,
+        `\n  if (code == 13u) { let r = fastTwoSum(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`,
+        `\n  if (code == 14u) { let r = twoProd(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`,
+      ].join('')
+    : '';
 
   return `${libCode}
 @group(0) @binding(0) var<storage, read> inw: array<u32>;
@@ -419,7 +706,7 @@ fn ep_arith(@builtin(global_invocation_id) gid: vec3u) {
   let off = gid.x * 4u;
   let hdr = inw[off];
   let base = hdr & 0xfffffu;
-  let code = hdr >> 20u;${fmaGuard}
+  let code = hdr >> 20u;${fmaGuard}${eftGuard}
   let a = fromF32(bitcast<f32>(inw[off + 1u]));
   let b = fromF32(bitcast<f32>(inw[off + 2u]));
   if (code == 10u) { outw[base] = bitcast<u32>(sign(a)); return; }
@@ -510,6 +797,7 @@ async function executeTierPass(device, tier) {
 
   const handles = {
     fmaEdges: tier.fmaEdges.map(addCall),
+    eftCases: tier.eftCases.map(addCall),
     arith: tier.arith.map(addCall),
     math: tier.math.map(addCall),
     prelude: PRELUDE_OPS.map(addCall),
@@ -619,6 +907,139 @@ function assertCase(t, c, got) {
   else t.equal(`got ${got}`, `expected ${c.expect}`, c.name);
 }
 
+async function runFmaBackendCheck(t, device, useHwFma) {
+  const tag = useHwFma ? 'hw_fma' : 'sw_fma';
+  const twoProdCases = EFT_CASES.filter(c => c.op === 'twoProd');
+  const splitCases = useHwFma ? [] : DEKKER_SPLIT_CASES;
+  const total = FMA_EDGE_CASES.length + twoProdCases.length + splitCases.length;
+
+  const packedIn = new Uint32Array(total * 4);
+  let idx = 0;
+  for (const c of FMA_EDGE_CASES) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (0 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = c.rawArgs[1] >>> 0;
+    packedIn[o + 3] = c.rawArgs[2] >>> 0;
+    idx++;
+  }
+  for (const c of twoProdCases) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (1 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = c.rawArgs[1] >>> 0;
+    packedIn[o + 3] = 0;
+    idx++;
+  }
+  for (const c of splitCases) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (2 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = 0;
+    packedIn[o + 3] = 0;
+    idx++;
+  }
+
+  const splitBranch = useHwFma
+    ? ''
+    : `\n  if (code == 2u) { let r = dekkerSplit(bitcast<f32>(inw[off + 1u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`;
+  const code = `${wgslPrelude(2, { fma: useHwFma })}
+@group(0) @binding(0) var<storage, read> inw: array<u32>;
+@group(0) @binding(1) var<storage, read_write> outw: array<u32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let off = gid.x * 4u;
+  let hdr = inw[off];
+  let base = hdr & 0xfffffu;
+  let code = hdr >> 20u;
+  if (code == 0u) {
+    outw[base] = bitcast<u32>(fma111(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]), bitcast<f32>(inw[off + 3u])));
+    return;
+  }
+  if (code == 1u) {
+    let r = twoProd(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]));
+    outw[base] = bitcast<u32>(r[0]);
+    outw[base + 1u] = bitcast<u32>(r[1]);
+    return;
+  }${splitBranch}
+}`;
+
+  const lost = device.lost.then(info => {
+    throw new Error(`GPU device lost: ${info.message || info.reason}`);
+  });
+  const module = device.createShaderModule({ code });
+  if (typeof module.getCompilationInfo === 'function') {
+    const info = await Promise.race([module.getCompilationInfo(), lost]);
+    const errors = info.messages.filter(m => m.type === 'error');
+    if (errors.length) {
+      throw new Error(`[${tag}] ` + errors.map(e => e.lineNum + ':' + e.message).join('\n'));
+    }
+  }
+  const pipeline = await Promise.race([createPipeline(device, module, 'main'), lost]);
+  const outBytes = total * 2 * 4;
+  let inBuf = null;
+  let outBuf = null;
+  let readBuf = null;
+  let words;
+  try {
+    inBuf = device.createBuffer({ size: packedIn.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    outBuf = device.createBuffer({ size: outBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    readBuf = device.createBuffer({ size: outBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    device.queue.writeBuffer(inBuf, 0, packedIn);
+    const bind = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: inBuf } },
+        { binding: 1, resource: { buffer: outBuf } },
+      ],
+    });
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(total);
+    pass.end();
+    enc.copyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes);
+    device.queue.submit([enc.finish()]);
+    await Promise.race([readBuf.mapAsync(GPUMapMode.READ), lost]);
+    words = new Uint32Array(readBuf.getMappedRange().slice(0));
+    readBuf.unmap();
+  } finally {
+    if (inBuf) inBuf.destroy();
+    if (outBuf) outBuf.destroy();
+    if (readBuf) readBuf.destroy();
+  }
+
+  let outIdx = 0;
+  for (const edge of FMA_EDGE_CASES) {
+    const got = normZeroBits(words[outIdx * 2]);
+    const label = `${tag} ${edge.name}`;
+    if (got === edge.expect) t.ok(true, label);
+    else t.equal(hex32(got), hex32(edge.expect), label);
+    outIdx++;
+  }
+  for (const c of twoProdCases) {
+    const gotHi = normZeroBits(words[outIdx * 2]);
+    const gotLo = normZeroBits(words[outIdx * 2 + 1]);
+    const [expHi, expLo] = c.expect;
+    const label = `${tag} ${c.name}`;
+    if (gotHi === expHi && gotLo === expLo) t.ok(true, label);
+    else t.equal(`(${hex32(gotHi)}, ${hex32(gotLo)})`, `(${hex32(expHi)}, ${hex32(expLo)})`, label);
+    outIdx++;
+  }
+  for (const c of splitCases) {
+    const gotHi = normZeroBits(words[outIdx * 2]);
+    const gotLo = normZeroBits(words[outIdx * 2 + 1]);
+    const [expHi, expLo] = c.expect;
+    const recon = f32(gotHi) + f32(gotLo);
+    const label = `${tag} ${c.name}`;
+    if (gotHi === expHi && gotLo === expLo && recon === c.value) t.ok(true, label);
+    else t.equal(`(${hex32(gotHi)}, ${hex32(gotLo)}, sum=${recon})`, `(${hex32(expHi)}, ${hex32(expLo)}, sum=${c.value})`, label);
+    outIdx++;
+  }
+}
+
 async function runFmaInitPass(t, device) {
   t.equal(initCalls, 1, 'initWebGPU probe runs once per page');
   t.equal(typeof hasHardwareFma(), 'boolean', 'hasHardwareFma() returns boolean');
@@ -631,6 +1052,13 @@ async function runFmaInitPass(t, device) {
     t.equal(/\bfma\s*\(/.test(hw), true, `wgslPrelude(${limbs}, { fma: true }) uses hardware fma()`);
   }
   t.equal(wgslPrelude(5), fixedPrelude(5), 'wgslPrelude(5) delegates to fixedPrelude(5)');
+
+  // Always exercise software FMA (dekkerSplit + software twoProd + software fma111) on GPU.
+  await runFmaBackendCheck(t, device, false);
+  // Also exercise explicit hardware FMA backend when the GPU supports single-rounded fma().
+  if (hasHardwareFma()) {
+    await runFmaBackendCheck(t, device, true);
+  }
 }
 
 async function runTierSuite(t, device, tier) {
@@ -640,7 +1068,8 @@ async function runTierSuite(t, device, tier) {
     [mpfr, res] = await Promise.all([getOracle(), executeTierPass(device, tier)]);
   } catch (err) {
     const msg = String(err && err.message ? err.message : err);
-    for (const c of tier.fmaEdges) t.equal(msg, 'shader compiles and runs', c.name);
+    for (const c of tier.fmaEdges) t.equal(msg, 'shader compiles and runs', `${tier.id} ${c.name}`);
+    for (const c of tier.eftCases) t.equal(msg, 'shader compiles and runs', `${tier.id} ${c.name}`);
     for (const c of tier.arith) t.equal(msg, 'shader compiles and runs', c.name);
     for (const c of tier.math) t.equal(msg, 'shader compiles and runs', c.name);
     t.equal(msg, 'shader compiles and runs', tier.preludeLabel);
@@ -652,7 +1081,23 @@ async function runTierSuite(t, device, tier) {
 
   for (let i = 0; i < tier.fmaEdges.length; i++) {
     const edge = tier.fmaEdges[i];
-    t.equal(words[handles.fmaEdges[i]], edge.expect, edge.name);
+    const got = normZeroBits(words[handles.fmaEdges[i]]);
+    const label = `${tier.id} ${edge.name}`;
+    if (got === edge.expect) t.ok(true, label);
+    else t.equal(hex32(got), hex32(edge.expect), label);
+  }
+  for (let i = 0; i < tier.eftCases.length; i++) {
+    const c = tier.eftCases[i];
+    const base = handles.eftCases[i];
+    const gotHi = normZeroBits(words[base]);
+    const gotLo = normZeroBits(words[base + 1]);
+    const [expHi, expLo] = c.expect;
+    const label = `${tier.id} ${c.name}`;
+    if (gotHi === expHi && gotLo === expLo) {
+      t.ok(true, label);
+    } else {
+      t.equal(`(${hex32(gotHi)}, ${hex32(gotLo)})`, `(${hex32(expHi)}, ${hex32(expLo)})`, label);
+    }
   }
   for (let i = 0; i < tier.arith.length; i++) {
     const c = tier.arith[i];
