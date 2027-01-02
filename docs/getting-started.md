@@ -52,6 +52,8 @@ Load `dist/math.js` as `JamparyMath` when you need `sin` / `cos` / `exp` / `log`
 
 ## Develop
 
+Requires Node.js >= 22 for running the test suite.
+
 ```bash
 npm install
 npm run build

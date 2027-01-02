@@ -50,7 +50,7 @@ One `f32` significand is 24 bits, so an expansion of `k` limbs supports `floor(k
 
 For the numbered kernels, import `wgslF32`, `wgslF32x2`, `wgslF32x3` or `wgslF32x4` from `jampary/webgpu`. For fixed storage at any width, import `fixedPrelude`. Pass `{ math: false }` as its second argument to omit the optional math functions.
 
-For testing, `wgslPrelude` and the numbered generators accept an explicit FMA mode and guard. These overrides bypass automatic selection for the specified options.
+For testing, `wgslPrelude` and the numbered generators accept an explicit FMA mode and guard (`GUARD_SELECT` or `GUARD_BITCAST_XOR`). These overrides bypass automatic selection for the specified options.
 
 ```ts
 import { GUARD_SELECT, wgslF32x2, type WgslOptions } from 'jampary/webgpu';
@@ -76,9 +76,9 @@ let head = toF32(z);      // f32 head, the high limb
 The numbered names are the same operations without the `Real` wrapper. Use them in a tight loop. The suffix is the limb count twice: `add22` is add on two limbs, `mul44` is mul on four.
 
 ```wgsl
-let xx = add22(zx, zx);
-let yy = add22(zy, zy);
-let xy = add22(zx, zy);
+let xx = mul22(zx, zx);
+let yy = mul22(zy, zy);
+let xy = mul22(zx, zy);
 zx = add22(sub22(xx, yy), cx);
 zy = add22(add22(xy, xy), cy);
 ```

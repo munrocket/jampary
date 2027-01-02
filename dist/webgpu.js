@@ -1,13 +1,13 @@
 var JamparyWebGPU = (function (exports) {
   'use strict';
 
-  const GUARD_SELECT$1 = 'select';
-  const GUARD_BITCAST_XOR$1 = 'bitcast_xor';
+  const GUARD_SELECT = 'select';
+  const GUARD_BITCAST_XOR = 'bitcast_xor';
   function normalizeGuard(guard) {
-      return guard === GUARD_BITCAST_XOR$1 ? GUARD_BITCAST_XOR$1 : GUARD_SELECT$1;
+      return guard === GUARD_BITCAST_XOR ? GUARD_BITCAST_XOR : GUARD_SELECT;
   }
   function guardCore(guard) {
-      if (normalizeGuard(guard) === GUARD_BITCAST_XOR$1) {
+      if (normalizeGuard(guard) === GUARD_BITCAST_XOR) {
           return `
 // Integer-domain zero-sign fence: blocks GPU fast-math reassociation and contraction.
 fn add11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a + b); return bitcast<f32>(select(u, u ^ 0x80000000u, (u & 0x7fffffffu) == 0u)); }
@@ -43,7 +43,7 @@ fn fma111(a: f32, b: f32, c: f32) -> f32 {
 }
 `;
   function hwFmaBlock(guard) {
-      const fmaGuard = normalizeGuard(guard) === GUARD_BITCAST_XOR$1
+      const fmaGuard = normalizeGuard(guard) === GUARD_BITCAST_XOR
           ? `let u = bitcast<u32>(fma(a, b, c));
   return bitcast<f32>(select(u, u ^ 0x80000000u, (u & 0x7fffffffu) == 0u));`
           : `let s = fma(a, b, c);
@@ -86,10 +86,10 @@ fn fma111(a: f32, b: f32, c: f32) -> f32 {
 `;
   const F32_FMA_SW = TWO_SUM_WGSL + SW_FMA;
   const PROBE_CANDIDATES = [
-      { fma: true, guard: GUARD_SELECT$1 },
-      { fma: true, guard: GUARD_BITCAST_XOR$1 },
-      { fma: false, guard: GUARD_SELECT$1 },
-      { fma: false, guard: GUARD_BITCAST_XOR$1 },
+      { fma: true, guard: GUARD_SELECT },
+      { fma: true, guard: GUARD_BITCAST_XOR },
+      { fma: false, guard: GUARD_SELECT },
+      { fma: false, guard: GUARD_BITCAST_XOR },
   ];
   const PROBE_INPUTS = new Uint32Array([
       0x3f800000, 0x33000000, 0xb2800000, 0xbf800000,
@@ -184,7 +184,7 @@ const SPLITTER: f32 = 4097.0;
 
 ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
 `;
-  const DEFAULT_CAPS = { fma: false, guard: GUARD_SELECT$1, eft: true };
+  const DEFAULT_CAPS = { fma: false, guard: GUARD_SELECT, eft: true };
   const deviceCache = new WeakMap();
   let gpuCaps = { ...DEFAULT_CAPS };
   async function probeDeviceCaps(device) {
@@ -196,7 +196,7 @@ ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
           if (typeof module.getCompilationInfo === 'function') {
               const info = await module.getCompilationInfo();
               if (info.messages.some(m => m.type === 'error')) {
-                  return { fma: false, guard: GUARD_SELECT$1, eft: false };
+                  return { fma: false, guard: GUARD_SELECT, eft: false };
               }
           }
           const outBytes = PROBE_STRIDE * 4;
@@ -249,10 +249,10 @@ ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
                   return { fma: cand.fma, guard: cand.guard, eft: true };
               }
           }
-          return { fma: false, guard: GUARD_SELECT$1, eft: false };
+          return { fma: false, guard: GUARD_SELECT, eft: false };
       }
       catch (_) {
-          return { fma: false, guard: GUARD_SELECT$1, eft: false };
+          return { fma: false, guard: GUARD_SELECT, eft: false };
       }
       finally {
           if (inBuf)
@@ -263,7 +263,7 @@ ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
               readBuf.destroy();
       }
   }
-  async function initWebGPU$1(device) {
+  async function initWebGPU(device) {
       if (!device) {
           gpuCaps = { ...DEFAULT_CAPS };
           return false;
@@ -276,10 +276,10 @@ ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
       gpuCaps = await pending;
       return gpuCaps.fma;
   }
-  function hasHardwareFma$1() {
+  function hasHardwareFma() {
       return gpuCaps.fma;
   }
-  function hasFloatExpansion$1() {
+  function hasFloatExpansion() {
       return gpuCaps.eft;
   }
   function resolveFma(options) {
@@ -1413,10 +1413,10 @@ fn div11(a: f32, b: f32) -> f32 { return a / b; }
   const MATH_F32 = expansionMath(1);
   const PRELUDE_HW = CORE_F32_HW + F32_FMA_HW + MATH_F32;
   const PRELUDES_SW = {
-      [GUARD_SELECT$1]: guardCore(GUARD_SELECT$1) + F32_FMA_SW + MATH_F32,
-      [GUARD_BITCAST_XOR$1]: guardCore(GUARD_BITCAST_XOR$1) + F32_FMA_SW + MATH_F32,
+      [GUARD_SELECT]: guardCore(GUARD_SELECT) + F32_FMA_SW + MATH_F32,
+      [GUARD_BITCAST_XOR]: guardCore(GUARD_BITCAST_XOR) + F32_FMA_SW + MATH_F32,
   };
-  function wgslF32$1(options) {
+  function wgslF32(options) {
       return resolveFma(options) ? PRELUDE_HW : PRELUDES_SW[resolveGuard(options)];
   }
 
@@ -1446,19 +1446,19 @@ fn div22(X: vec2f, Y: vec2f) -> vec2f {
   return twoSum(q1, q2);
 }
 ` + expansionMath(2);
-  function buildPreludes$2(guard) {
+  function buildF32x2Preludes(guard) {
       const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
       return {
           hw: head + hwFmaBlock(guard) + BODY_F32X2,
           sw: head + SW_FMA + BODY_F32X2,
       };
   }
-  const PRELUDES$2 = {
-      [GUARD_SELECT$1]: buildPreludes$2(GUARD_SELECT$1),
-      [GUARD_BITCAST_XOR$1]: buildPreludes$2(GUARD_BITCAST_XOR$1),
+  const F32X2_PRELUDES = {
+      [GUARD_SELECT]: buildF32x2Preludes(GUARD_SELECT),
+      [GUARD_BITCAST_XOR]: buildF32x2Preludes(GUARD_BITCAST_XOR),
   };
-  function wgslF32x2$1(options) {
-      const entry = PRELUDES$2[resolveGuard(options)];
+  function wgslF32x2(options) {
+      const entry = F32X2_PRELUDES[resolveGuard(options)];
       return resolveFma(options) ? entry.hw : entry.sw;
   }
 
@@ -1565,19 +1565,19 @@ fn div33(X: vec3f, Y: vec3f) -> vec3f {
   return add33(U, vec3f(corr, 0.));
 }
 ` + expansionMath(3);
-  function buildPreludes$1(guard) {
+  function buildF32x3Preludes(guard) {
       const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
       return {
           hw: head + hwFmaBlock(guard) + BODY_F32X3,
           sw: head + SW_FMA + BODY_F32X3,
       };
   }
-  const PRELUDES$1 = {
-      [GUARD_SELECT$1]: buildPreludes$1(GUARD_SELECT$1),
-      [GUARD_BITCAST_XOR$1]: buildPreludes$1(GUARD_BITCAST_XOR$1),
+  const F32X3_PRELUDES = {
+      [GUARD_SELECT]: buildF32x3Preludes(GUARD_SELECT),
+      [GUARD_BITCAST_XOR]: buildF32x3Preludes(GUARD_BITCAST_XOR),
   };
-  function wgslF32x3$1(options) {
-      const entry = PRELUDES$1[resolveGuard(options)];
+  function wgslF32x3(options) {
+      const entry = F32X3_PRELUDES[resolveGuard(options)];
       return resolveFma(options) ? entry.hw : entry.sw;
   }
 
@@ -1783,19 +1783,19 @@ fn div44(X: vec4f, Y: vec4f) -> vec4f {
   return add44(U1, vec4f(div11(rLead, Y[0]), 0., 0., 0.));
 }
 ` + expansionMath(4);
-  function buildPreludes(guard) {
+  function buildF32x4Preludes(guard) {
       const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
       return {
           hw: head + hwFmaBlock(guard) + BODY_F32X4,
           sw: head + SW_FMA + BODY_F32X4,
       };
   }
-  const PRELUDES = {
-      [GUARD_SELECT$1]: buildPreludes(GUARD_SELECT$1),
-      [GUARD_BITCAST_XOR$1]: buildPreludes(GUARD_BITCAST_XOR$1),
+  const F32X4_PRELUDES = {
+      [GUARD_SELECT]: buildF32x4Preludes(GUARD_SELECT),
+      [GUARD_BITCAST_XOR]: buildF32x4Preludes(GUARD_BITCAST_XOR),
   };
-  function wgslF32x4$1(options) {
-      const entry = PRELUDES[resolveGuard(options)];
+  function wgslF32x4(options) {
+      const entry = F32X4_PRELUDES[resolveGuard(options)];
       return resolveFma(options) ? entry.hw : entry.sw;
   }
 
@@ -2716,7 +2716,7 @@ ${invLines.join('\n')}
 
 ${divFn}`;
   }
-  function fixedPrelude$1(limbs, options) {
+  function fixedPrelude(limbs, options) {
       const n = Number(limbs);
       if (!Number.isInteger(n) || n < 1) {
           throw new Error('fixedPrelude: limb count must be a positive integer');
@@ -2893,10 +2893,10 @@ ${emitInvAndDiv(n)}
   }
 
   const expansion = {
-      1: { src: wgslF32$1, vec: 'f32', tag: '11', from: 'x', to: 'a.v' },
-      2: { src: wgslF32x2$1, vec: 'vec2f', tag: '22', from: 'vec2f(x, 0.0)', to: 'a.v[0]' },
-      3: { src: wgslF32x3$1, vec: 'vec3f', tag: '33', from: 'vec3f(x, 0.0, 0.0)', to: 'a.v[0]' },
-      4: { src: wgslF32x4$1, vec: 'vec4f', tag: '44', from: 'vec4f(x, 0.0, 0.0, 0.0)', to: 'a.v[0]' }
+      1: { src: wgslF32, vec: 'f32', tag: '11', from: 'x', to: 'a.v' },
+      2: { src: wgslF32x2, vec: 'vec2f', tag: '22', from: 'vec2f(x, 0.0)', to: 'a.v[0]' },
+      3: { src: wgslF32x3, vec: 'vec3f', tag: '33', from: 'vec3f(x, 0.0, 0.0)', to: 'a.v[0]' },
+      4: { src: wgslF32x4, vec: 'vec4f', tag: '44', from: 'vec4f(x, 0.0, 0.0, 0.0)', to: 'a.v[0]' }
   };
   function expansionPrelude(limbs, options) {
       const e = expansion[limbs];
@@ -2924,49 +2924,19 @@ fn fromF32(x: f32) -> Real { return Real(${e.from}); }
 fn toF32(a: Real) -> f32 { return ${e.to}; }
 `;
   }
-  function wgslPrelude$1(limbs, options) {
+  function wgslPrelude(limbs, options) {
       const n = Number(limbs);
       if (!Number.isInteger(n) || n < 1) {
           throw new Error('wgslPrelude: limb count must be a positive integer');
       }
       const hasExplicitOverride = typeof options === 'boolean' || (options && typeof options === 'object' &&
           (typeof options.fma === 'boolean' || typeof options.guard === 'string'));
-      if (n >= 2 && n <= 4 && !hasFloatExpansion$1() && !hasExplicitOverride) {
-          return fixedPrelude$1(n);
+      if (n >= 2 && n <= 4 && !hasFloatExpansion() && !hasExplicitOverride) {
+          return fixedPrelude(n);
       }
       if (n === 1 || n === 2 || n === 3 || n === 4)
           return expansionPrelude(n, options);
-      return fixedPrelude$1(n);
-  }
-
-  const GUARD_SELECT = GUARD_SELECT$1;
-  const GUARD_BITCAST_XOR = GUARD_BITCAST_XOR$1;
-  function initWebGPU(device) {
-      return initWebGPU$1(device);
-  }
-  function hasHardwareFma() {
-      return hasHardwareFma$1();
-  }
-  function hasFloatExpansion() {
-      return hasFloatExpansion$1();
-  }
-  function wgslPrelude(limbs, options) {
-      return wgslPrelude$1(limbs, options);
-  }
-  function wgslF32(options) {
-      return wgslF32$1(options);
-  }
-  function wgslF32x2(options) {
-      return wgslF32x2$1(options);
-  }
-  function wgslF32x3(options) {
-      return wgslF32x3$1(options);
-  }
-  function wgslF32x4(options) {
-      return wgslF32x4$1(options);
-  }
-  function fixedPrelude(limbs, options) {
-      return fixedPrelude$1(limbs, options);
+      return fixedPrelude(n);
   }
 
   exports.GUARD_BITCAST_XOR = GUARD_BITCAST_XOR;

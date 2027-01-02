@@ -88,6 +88,52 @@ function createCompiler(config) {
 const coreCompiler = createCompiler(coreTsconfig);
 const webgpuCompiler = createCompiler(webgpuTsconfig);
 
+function extractExportedDecls(dtsContent, names) {
+  const wanted = new Set(names);
+  const stmts = [];
+  let depth = 0;
+  let buf = [];
+  for (const line of dtsContent.split('\n')) {
+    buf.push(line);
+    for (const ch of line) {
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+    }
+    if (depth <= 0 && buf.length > 0) {
+      stmts.push(buf.join('\n'));
+      buf = [];
+      depth = 0;
+    }
+  }
+  const found = new Map();
+  for (const stmt of stmts) {
+    const m = stmt.match(/^export\s+(?:declare\s+(?:const|let|var|function)|type|interface)\s+([A-Za-z_$][\w$]*)\b/);
+    if (m && wanted.has(m[1])) found.set(m[1], stmt);
+  }
+  return names.map((n) => {
+    if (!found.has(n)) throw new Error(`Missing declaration for ${n}`);
+    return found.get(n);
+  });
+}
+
+function bundleDts(outDir, dtsName) {
+  const content = fs.readFileSync(path.join(outDir, dtsName), 'utf8');
+  if (!content.includes("from './webgpu/")) return content;
+  const out = [];
+  for (const line of content.split('\n')) {
+    const m = line.match(/^export\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'(\.\/webgpu\/[^']+)';\s*$/);
+    if (!m) {
+      if (line.trim()) out.push(line);
+      continue;
+    }
+    const names = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const targetDts = path.join(outDir, m[2].replace(/\.js$/, '.d.ts'));
+    const targetContent = fs.readFileSync(targetDts, 'utf8');
+    out.push(...extractExportedDecls(targetContent, names));
+  }
+  return out.join('\n') + '\n';
+}
+
 function tsPlugin(compiler = coreCompiler, dtsName) {
   return {
     name: 'tsc7',
@@ -124,9 +170,9 @@ function tsPlugin(compiler = coreCompiler, dtsName) {
     writeBundle() {
       if (!dtsName || !PUBLIC_DTS.has(dtsName)) return;
       fs.mkdirSync(DIST_DIR, { recursive: true });
-      fs.copyFileSync(
-        path.join(compiler.outDir, dtsName),
-        path.join(DIST_DIR, dtsName)
+      fs.writeFileSync(
+        path.join(DIST_DIR, dtsName),
+        bundleDts(compiler.outDir, dtsName)
       );
     },
   };

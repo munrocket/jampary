@@ -52,9 +52,9 @@ import { Real } from 'jampary';
 import { csqrAdd } from 'jampary/mandel';
 
 const spec = 26;
-let x = Real(spec); y = Real(spec);
+let x = Real(spec), y = Real(spec);
 let xx = Real(spec), yy = Real(spec), xy = Real(spec);
-const four = Real(4), zero = Real(0);
+const four = Real.from(4, spec), zero = Real(spec);
 const step = csqrAdd(spec);
 
 for (let pixel = 0; pixel < n; pixel++) {

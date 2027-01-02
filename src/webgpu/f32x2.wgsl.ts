@@ -35,7 +35,7 @@ fn div22(X: vec2f, Y: vec2f) -> vec2f {
 }
 ` + expansionMath(2);
 
-function buildPreludes(guard: WgslGuard) {
+function buildF32x2Preludes(guard: WgslGuard) {
   const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
   return {
     hw: head + hwFmaBlock(guard) + BODY_F32X2,
@@ -43,12 +43,12 @@ function buildPreludes(guard: WgslGuard) {
   };
 }
 
-const PRELUDES = {
-  [GUARD_SELECT]: buildPreludes(GUARD_SELECT),
-  [GUARD_BITCAST_XOR]: buildPreludes(GUARD_BITCAST_XOR),
+const F32X2_PRELUDES = {
+  [GUARD_SELECT]: buildF32x2Preludes(GUARD_SELECT),
+  [GUARD_BITCAST_XOR]: buildF32x2Preludes(GUARD_BITCAST_XOR),
 };
 
 export function wgslF32x2(options?: WgslOptions): string {
-  const entry = PRELUDES[resolveGuard(options)];
+  const entry = F32X2_PRELUDES[resolveGuard(options)];
   return resolveFma(options) ? entry.hw : entry.sw;
 }
