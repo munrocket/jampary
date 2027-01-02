@@ -5,6 +5,7 @@ import {
   F32_FMA_HW, F32_FMA_SW, GUARD_BITCAST_XOR, GUARD_SELECT,
   guardCore, resolveFma, resolveGuard,
 } from './fma.wgsl.js';
+import type { WgslOptions } from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
 
 const CORE_F32_HW = /* wgsl */ `
@@ -21,6 +22,6 @@ const PRELUDES_SW = {
   [GUARD_BITCAST_XOR]: guardCore(GUARD_BITCAST_XOR) + F32_FMA_SW + MATH_F32,
 };
 
-export function wgslF32(options) {
+export function wgslF32(options?: WgslOptions): string {
   return resolveFma(options) ? PRELUDE_HW : PRELUDES_SW[resolveGuard(options)];
 }

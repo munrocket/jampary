@@ -29,7 +29,7 @@ import { fixedMath } from './math.wgsl.js';
 const UNROLL_MAX = 20;
 const F32_U11_MAX = 320; // M <= 931 <= 1024 -> u32 column sum never overflows
 
-function u11Params(k) {
+function u11Params(k: number) {
   const b = 11;
   const B = 1 << b; // 2048
   const mask = B - 1; // 2047
@@ -43,8 +43,8 @@ function u11Params(k) {
   return { b, B, mask, M, Kstart, Kout, skipBits, Kmax, needCarryDigit };
 }
 
-function newtonSchedule(n, targetBits) {
-  const steps = [];
+function newtonSchedule(n: number, targetBits: number) {
+  const steps: { k: number; kHalf: number }[] = [];
   let correct = n >= 2 ? 40 : 20;
   while (correct < targetBits) {
     const nextCorrect = correct * 2 - 1;
@@ -56,7 +56,7 @@ function newtonSchedule(n, targetBits) {
   return { steps, finalCorrect: correct };
 }
 
-function emitShlBits(n) {
+function emitShlBits(n: number): string {
   if (n === 1) {
     return /* wgsl */ `fn fixedShlBits(dp: ptr<function, array<u32, 1>>, k: u32) {
   if (k == 0u) { return; }
@@ -88,7 +88,7 @@ function emitShlBits(n) {
 }`;
 }
 
-function emitShlLimbs(n) {
+function emitShlLimbs(n: number): string {
   if (n === 1) {
     return /* wgsl */ `fn fixedShlLimbs(dp: ptr<function, array<u32, 1>>, limbs: u32) {
   if (limbs > 0u) { (*dp)[0u] = 0u; }
@@ -120,7 +120,7 @@ function emitShlLimbs(n) {
 }`;
 }
 
-function emitNorm(n) {
+function emitNorm(n: number): string {
   if (n <= UNROLL_MAX) {
     const lines = ['fn fixedNorm(a: ptr<function, Real>) {', '  var limbShift = 0u;'];
     for (let i = n - 1; i >= 0; i--) {
@@ -167,7 +167,7 @@ function emitNorm(n) {
 }`;
 }
 
-function emitCmpAbs(n) {
+function emitCmpAbs(n: number): string {
   if (n <= UNROLL_MAX) {
     const lines = [
       'fn fixedCmpAbs(a: Real, b: Real) -> i32 {',
@@ -197,7 +197,9 @@ function emitCmpAbs(n) {
 }`;
 }
 
-function emitAccumStep(ul, vl, outExpr, isSub, firstLimb, indent) {
+function emitAccumStep(
+  ul: string, vl: string, outExpr: string, isSub: boolean, firstLimb: boolean, indent: string,
+): string[] {
   const op = isSub ? '-' : '+';
   const cmp = isSub ? '>' : '<';
   if (firstLimb) {
@@ -217,7 +219,7 @@ function emitAccumStep(ul, vl, outExpr, isSub, firstLimb, indent) {
   ];
 }
 
-function emitAddSubEdiff0(n, isSub, indent) {
+function emitAddSubEdiff0(n: number, isSub: boolean, indent: string): string {
   const op = isSub ? '-' : '+';
   const cmp = isSub ? '>' : '<';
   const lines = [];
@@ -243,7 +245,7 @@ function emitAddSubEdiff0(n, isSub, indent) {
 }
 
 // Zero-spill constant-indexed shifted add/sub for n <= UNROLL_MAX, looped for n > UNROLL_MAX.
-function emitAddSubEdiffPos(n, isSub, indent) {
+function emitAddSubEdiffPos(n: number, isSub: boolean, indent: string): string {
   const op = isSub ? '-' : '+';
   const cmp = isSub ? '>' : '<';
   const lines = [];
@@ -325,7 +327,7 @@ function emitAddSubEdiffPos(n, isSub, indent) {
   return lines.join('\n');
 }
 
-function emitShr1WithCarry(n) {
+function emitShr1WithCarry(n: number): string {
   if (n === 1) {
     return '    r.d[0u] = (r.d[0u] >> 1u) | 0x80000000u;';
   }
@@ -345,7 +347,7 @@ function emitShr1WithCarry(n) {
     }`;
 }
 
-function emitShl1WithGuardBit(n, off, guardExpr) {
+function emitShl1WithGuardBit(n: number, off: number, guardExpr: string): string {
   const k = n - off;
   if (k === 1) {
     return `      r.d[${off}u] = (r.d[${off}u] << 1u) | ${guardExpr};`;
@@ -366,7 +368,7 @@ function emitShl1WithGuardBit(n, off, guardExpr) {
       }`;
 }
 
-function emitToF32Sticky(n) {
+function emitToF32Sticky(n: number): string {
   if (n === 1) return '';
   if (n <= UNROLL_MAX) {
     const loChecksZ0 = Array.from({ length: n - 1 }, (_, i) => `a.d[${i}u]`).join(' | ');
@@ -396,7 +398,7 @@ ${loChecksZp}  } else {
 }
 
 // Emit exact unsigned u32 sum of dot4/dot3/dot2/mul chunks (each <= 4*2047^2 < 2^24).
-function emitDot4SumU32(pairs) {
+function emitDot4SumU32(pairs: readonly [string, string][]): string {
   if (pairs.length === 0) return '0u';
   const chunks = [];
   for (let idx = 0; idx < pairs.length; idx += 4) {
@@ -414,7 +416,7 @@ function emitDot4SumU32(pairs) {
   return chunks.join(' + ');
 }
 
-function emitU11Mul(n, k, isSqr) {
+function emitU11Mul(n: number, k: number, isSqr: boolean): string {
   const off = n - k;
   const fnHead = isSqr
     ? 'fn fixedSqr(a: Real) -> Real {'
@@ -484,7 +486,7 @@ ${body}
   if (k <= UNROLL_MAX) {
     const lines = [fnHead, `  ${zeroGuard}`];
 
-    const emitUnpack = (srcName, prefix) => {
+    const emitUnpack = (srcName: string, prefix: string) => {
       for (let m = 0; m < M; m++) {
         const bit = m * b;
         const w = bit >>> 5;
@@ -506,7 +508,7 @@ ${body}
     emitUnpack('a', 'a');
     if (!isSqr) emitUnpack('b', 'b');
 
-    const emitExtract = (bitPos, bitLen) => {
+    const emitExtract = (bitPos: number, bitLen: number) => {
       let rel = bitPos - Kout * b;
       let dIdx = Math.floor(rel / b);
       let bitInD = rel - dIdx * b;
@@ -531,18 +533,19 @@ ${body}
     };
 
     // Map each dIdx -> list of output words w whose highest bit lands in d_{dIdx}.
-    const wordsAtDigit = new Map();
+    const wordsAtDigit = new Map<number, number[]>();
     for (let w = 0; w < k; w++) {
       const lastBit = 32 * k + 32 * w + 31;
       const lastD = Math.floor((lastBit - Kout * b) / b);
-      if (!wordsAtDigit.has(lastD)) wordsAtDigit.set(lastD, []);
-      wordsAtDigit.get(lastD).push(w);
+      const words = wordsAtDigit.get(lastD);
+      if (words) words.push(w);
+      else wordsAtDigit.set(lastD, [w]);
     }
 
     lines.push('  var r = fixedZero();');
     lines.push('  var carry = 0u;');
     lines.push('  var guardBit = 0u;');
-    const flushDigit = (dIdx) => {
+    const flushDigit = (dIdx: number) => {
       if (dIdx === 0) {
         lines.push(`  guardBit = ${emitExtract(32 * k - 1, 1)};`);
       }
@@ -560,7 +563,7 @@ ${body}
       let colExpr;
       if (isSqr) {
         const iHalf = K >>> 1;
-        const offPairs = [];
+        const offPairs: [string, string][] = [];
         let diagExpr = null;
         for (let i = iMin; i <= iHalf; i++) {
           const j = K - i;
@@ -572,7 +575,7 @@ ${body}
         if (diagExpr !== null) parts.push(diagExpr);
         colExpr = parts.length > 0 ? parts.join(' + ') : '0u';
       } else {
-        const pairs = [];
+        const pairs: [string, string][] = [];
         for (let i = iMin; i <= iMax; i++) {
           pairs.push([`a_${i}`, `b_${K - i}`]);
         }
@@ -616,7 +619,7 @@ ${body}
   // - mul / fixedMulTopK: 4-column zero-padded register-blocked dot4 convolution (~3x fewer loads)
   // - fixedSqr: symmetric unsigned 11-bit dot4 loop (half the pairs, half the array footprint)
   const remFirst = b - skipBits - 1;
-  const emitPushDigit = (kVar, colExpr, indent) => {
+  const emitPushDigit = (kVar: string, colExpr: string, indent: string) => {
     const firstStream = remFirst > 0
       ? `${indent}    guardBit = (d >> ${skipBits}u) & 1u;\n${indent}    bitBuf = d >> ${skipBits + 1}u;\n${indent}    bitCnt = ${remFirst}u;`
       : `${indent}    guardBit = (d >> ${skipBits}u) & 1u;`;
@@ -784,7 +787,7 @@ ${emitShl1WithGuardBit(n, off, 'guardBit')}
 }`;
 }
 
-function emitU32CombaFallback(n, k, isSqr) {
+function emitU32CombaFallback(n: number, k: number, isSqr: boolean): string {
   const off = n - k;
   const fnHead = isSqr
     ? 'fn fixedSqr(a: Real) -> Real {'
@@ -860,12 +863,12 @@ ${emitShl1WithGuardBit(n, off, '(guard >> 31u)')}
 }`;
 }
 
-function mulCall(n, a, b, k) {
+function mulCall(n: number, a: string, b: string, k: number): string {
   return k >= n ? `mul(${a}, ${b})` : `fixedMulTop${k}(${a}, ${b})`;
 }
 
 // FMA-free 41+ bit reciprocal seed (works even with 2.5 ULP 1/x and unfused fma).
-function emitInvSeed(n) {
+function emitInvSeed(n: number): string {
   if (n === 1) {
     return /* wgsl */ `fn fixedInvSeed(ay: Real) -> Real {
   var r = fromF32(1.0 / f32(ay.d[0u]));
@@ -899,14 +902,14 @@ function emitInvSeed(n) {
 }`;
 }
 
-function emitInvAndDiv(n) {
+function emitInvAndDiv(n: number): string {
   const width = n * 32;
   const invSched = newtonSchedule(n, width);
   const halfTarget = Math.ceil(width / 2) + 8;
   const divSched = n <= 2 ? null : newtonSchedule(n, halfTarget);
   const kHalfDiv = divSched ? Math.min(n, Math.ceil((divSched.finalCorrect + 16) / 32)) : n;
 
-  const partialKs = new Set();
+  const partialKs = new Set<number>();
   for (const { k, kHalf } of invSched.steps) {
     if (k < n) partialKs.add(k);
     if (kHalf < n) partialKs.add(kHalf);
@@ -929,7 +932,7 @@ function emitInvAndDiv(n) {
   );
 
   let divFn;
-  if (n <= 2) {
+  if (!divSched) {
     divFn = /* wgsl */ `fn div(a: Real, b: Real) -> Real {
   if (a.sign == 0 || b.sign == 0) { return fixedZero(); }
   return mul(a, fixedInv(b));
@@ -971,7 +974,12 @@ ${invLines.join('\n')}
 ${divFn}`;
 }
 
-export function fixedPrelude(limbs, options) {
+export interface FixedPreludeOptions {
+  /** Set to false to omit the additional math functions. */
+  readonly math?: boolean;
+}
+
+export function fixedPrelude(limbs: number, options?: FixedPreludeOptions): string {
   const n = Number(limbs);
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('fixedPrelude: limb count must be a positive integer');

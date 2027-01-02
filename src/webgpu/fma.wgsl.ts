@@ -2,16 +2,33 @@
 // WGSL does not guarantee that `fma(a, b, c)` is single-rounded or that compilers
 // preserve intermediate rounding without FMA contraction / no-signed-zeros folding.
 // `initWebGPU(device)` probes candidate guards and HW/SW FMA on the GPU once and
-// selects the fastest verified configuration, or falls back to `fixedPrelude`.
+// selects the first passing configuration, or falls back to `fixedPrelude`.
 
 export const GUARD_SELECT = 'select';
 export const GUARD_BITCAST_XOR = 'bitcast_xor';
 
-function normalizeGuard(guard) {
+export type WgslGuard = typeof GUARD_SELECT | typeof GUARD_BITCAST_XOR;
+
+/** Override the probed guard or FMA mode. A boolean sets only the FMA mode. */
+export type WgslOptions = boolean | {
+  readonly fma?: boolean;
+  readonly guard?: WgslGuard;
+};
+
+interface ProbeCandidate {
+  readonly fma: boolean;
+  readonly guard: WgslGuard;
+}
+
+interface DeviceCaps extends ProbeCandidate {
+  readonly eft: boolean;
+}
+
+function normalizeGuard(guard: WgslGuard): WgslGuard {
   return guard === GUARD_BITCAST_XOR ? GUARD_BITCAST_XOR : GUARD_SELECT;
 }
 
-export function guardCore(guard) {
+export function guardCore(guard: WgslGuard): string {
   if (normalizeGuard(guard) === GUARD_BITCAST_XOR) {
     return /* wgsl */ `
 // Integer-domain zero-sign fence: blocks GPU fast-math reassociation and contraction.
@@ -30,14 +47,14 @@ fn div11(a: f32, b: f32) -> f32 { let s = a / b; return select(s, -s, s == 0.0);
 `;
 }
 
-export const FAST_TWO_SUM_WGSL = /* wgsl */ `
+export const FAST_TWO_SUM_WGSL: string = /* wgsl */ `
 fn fastTwoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
   return vec2f(s, sub11(b, sub11(s, a)));
 }
 `;
 
-export const TWO_SUM_WGSL = /* wgsl */ `
+export const TWO_SUM_WGSL: string = /* wgsl */ `
 fn twoSum(a: f32, b: f32) -> vec2f {
   let s = add11(a, b);
   let b1 = sub11(s, a);
@@ -45,13 +62,13 @@ fn twoSum(a: f32, b: f32) -> vec2f {
 }
 `;
 
-export const F32_FMA_HW = /* wgsl */ `
+export const F32_FMA_HW: string = /* wgsl */ `
 fn fma111(a: f32, b: f32, c: f32) -> f32 {
   return fma(a, b, c);
 }
 `;
 
-export function hwFmaBlock(guard) {
+export function hwFmaBlock(guard: WgslGuard): string {
   const fmaGuard = normalizeGuard(guard) === GUARD_BITCAST_XOR
     ? `let u = bitcast<u32>(fma(a, b, c));
   return bitcast<f32>(select(u, u ^ 0x80000000u, (u & 0x7fffffffu) == 0u));`
@@ -69,9 +86,9 @@ fn twoProd(a: f32, b: f32) -> vec2f {
 `;
 }
 
-export const HW_FMA = hwFmaBlock(GUARD_SELECT);
+export const HW_FMA: string = hwFmaBlock(GUARD_SELECT);
 
-export const SW_FMA = /* wgsl */ `
+export const SW_FMA: string = /* wgsl */ `
 const SPLITTER: f32 = 4097.0;
 
 fn dekkerSplit(a: f32) -> vec2f {
@@ -97,10 +114,10 @@ fn fma111(a: f32, b: f32, c: f32) -> f32 {
 }
 `;
 
-export const F32_FMA_SW = TWO_SUM_WGSL + SW_FMA;
+export const F32_FMA_SW: string = TWO_SUM_WGSL + SW_FMA;
 
-// Priority order for runtime qualification: fastest verified backend wins.
-const PROBE_CANDIDATES = [
+// Test hardware FMA before the software fallback, in guard preference order.
+const PROBE_CANDIDATES: readonly ProbeCandidate[] = [
   { fma: true, guard: GUARD_SELECT },
   { fma: true, guard: GUARD_BITCAST_XOR },
   { fma: false, guard: GUARD_SELECT },
@@ -144,13 +161,13 @@ const PROBE_EXPECTED = new Uint32Array([
 
 const PROBE_STRIDE = PROBE_EXPECTED.length;
 
-function prefixWgslSymbols(code, prefix) {
+function prefixWgslSymbols(code: string, prefix: string): string {
   return code
     .replace(/\bconst SPLITTER: f32 = 4097\.0;\s*/, '')
     .replace(/\b(add11|sub11|mul11|div11|fastTwoSum|twoSum|dekkerSplit|twoProd|fma111|mul22)\b/g, `${prefix}$1`);
 }
 
-function buildCandidateWgsl(idx, cand) {
+function buildCandidateWgsl(idx: number, cand: ProbeCandidate): string {
   const p = `c${idx}_`;
   const fmaPart = cand.fma ? hwFmaBlock(cand.guard) : SW_FMA;
   const mul22Part = /* wgsl */ `
@@ -218,7 +235,7 @@ fn probe_${idx}() {
 
 // Each candidate lives in its own entry point so backends compile them in isolation
 // (no cross-candidate CSE/GVN) and initWebGPU stops on the first passing candidate.
-export const PROBE_WGSL = /* wgsl */ `
+export const PROBE_WGSL: string = /* wgsl */ `
 const SPLITTER: f32 = 4097.0;
 
 @group(0) @binding(0) var<storage, read> inw: array<u32>;
@@ -227,14 +244,14 @@ const SPLITTER: f32 = 4097.0;
 ${PROBE_CANDIDATES.map((cand, idx) => buildCandidateWgsl(idx, cand)).join('\n')}
 `;
 
-const DEFAULT_CAPS = { fma: false, guard: GUARD_SELECT, eft: true };
-const deviceCache = new WeakMap();
+const DEFAULT_CAPS: DeviceCaps = { fma: false, guard: GUARD_SELECT, eft: true };
+const deviceCache = new WeakMap<GPUDevice, Promise<DeviceCaps>>();
 let gpuCaps = { ...DEFAULT_CAPS };
 
-async function probeDeviceCaps(device) {
-  let inBuf = null;
-  let outBuf = null;
-  let readBuf = null;
+async function probeDeviceCaps(device: GPUDevice): Promise<DeviceCaps> {
+  let inBuf: GPUBuffer | null = null;
+  let outBuf: GPUBuffer | null = null;
+  let readBuf: GPUBuffer | null = null;
   try {
     const module = device.createShaderModule({ code: PROBE_WGSL });
     if (typeof module.getCompilationInfo === 'function') {
@@ -259,7 +276,7 @@ async function probeDeviceCaps(device) {
     device.queue.writeBuffer(inBuf, 0, PROBE_INPUTS);
 
     for (let c = 0; c < PROBE_CANDIDATES.length; c++) {
-      const desc = { layout: 'auto', compute: { module, entryPoint: `probe_${c}` } };
+      const desc: GPUComputePipelineDescriptor = { layout: 'auto', compute: { module, entryPoint: `probe_${c}` } };
       const pipeline = typeof device.createComputePipelineAsync === 'function'
         ? await device.createComputePipelineAsync(desc)
         : device.createComputePipeline(desc);
@@ -304,7 +321,11 @@ async function probeDeviceCaps(device) {
   }
 }
 
-export async function initWebGPU(device) {
+/**
+ * Probe a device once and select its arithmetic for subsequent prelude calls.
+ * Returns true when the probe selects hardware FMA. Omit the device to reset.
+ */
+export async function initWebGPU(device?: GPUDevice | null): Promise<boolean> {
   if (!device) {
     gpuCaps = { ...DEFAULT_CAPS };
     return false;
@@ -318,15 +339,15 @@ export async function initWebGPU(device) {
   return gpuCaps.fma;
 }
 
-export function hasHardwareFma() {
+export function hasHardwareFma(): boolean {
   return gpuCaps.fma;
 }
 
-export function hasFloatExpansion() {
+export function hasFloatExpansion(): boolean {
   return gpuCaps.eft;
 }
 
-export function resolveFma(options) {
+export function resolveFma(options?: WgslOptions): boolean {
   if (typeof options === 'boolean') return options;
   if (options && typeof options === 'object' && typeof options.fma === 'boolean') {
     return options.fma;
@@ -334,7 +355,7 @@ export function resolveFma(options) {
   return gpuCaps.fma;
 }
 
-export function resolveGuard(options) {
+export function resolveGuard(options?: WgslOptions): WgslGuard {
   if (options && typeof options === 'object' && typeof options.guard === 'string') {
     return normalizeGuard(options.guard);
   }

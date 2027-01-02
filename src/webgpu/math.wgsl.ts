@@ -5,12 +5,12 @@
 const _f32Buf = new Float32Array(1);
 const _u32Buf = new Uint32Array(_f32Buf.buffer);
 
-function bitLength(mag) {
+function bitLength(mag: bigint): number {
   if (mag <= 0n) return 0;
   return mag.toString(2).length;
 }
 
-function divRoundEven(num, den) {
+function divRoundEven(num: bigint, den: bigint): bigint {
   const q = num / den;
   const r = num % den;
   const twice = r << 1n;
@@ -18,7 +18,7 @@ function divRoundEven(num, den) {
   return q;
 }
 
-function shiftRightRoundEven(v, shift) {
+function shiftRightRoundEven(v: bigint, shift: number): bigint {
   if (shift <= 0) return v << BigInt(-shift);
   const neg = v < 0n;
   const mag = neg ? -v : v;
@@ -30,7 +30,7 @@ function shiftRightRoundEven(v, shift) {
   return neg ? -rounded : rounded;
 }
 
-function f32Lit(x) {
+function f32Lit(x: number): string {
   const v = Math.fround(x);
   if (!Number.isFinite(v) || v === 0) return '0.0';
   let s = String(v);
@@ -38,11 +38,11 @@ function f32Lit(x) {
   return s;
 }
 
-function u32Lit(v) {
+function u32Lit(v: number): string {
   return '0x' + (v >>> 0).toString(16).padStart(8, '0') + 'u';
 }
 
-function f32ToScaledBigInt(x, fracBits) {
+function f32ToScaledBigInt(x: number, fracBits: number): bigint {
   _f32Buf[0] = x;
   const bits = _u32Buf[0];
   const neg = (bits >>> 31) !== 0;
@@ -63,7 +63,7 @@ function f32ToScaledBigInt(x, fracBits) {
   return neg ? -mag : mag;
 }
 
-function scaledBigIntToF32(bn, fracBits) {
+function scaledBigIntToF32(bn: bigint, fracBits: number): number {
   if (bn === 0n) return 0;
   const neg = bn < 0n;
   const mag = neg ? -bn : bn;
@@ -75,7 +75,7 @@ function scaledBigIntToF32(bn, fracBits) {
   return Math.fround(neg ? -val : val);
 }
 
-function atanInvBn(n, bits) {
+function atanInvBn(n: number, bits: number): bigint {
   const nn = BigInt(n);
   const n2 = nn * nn;
   let term = (1n << BigInt(bits)) / nn;
@@ -91,13 +91,13 @@ function atanInvBn(n, bits) {
   return sum;
 }
 
-function piBn(bits) {
+function piBn(bits: number): bigint {
   const w = bits + 24;
   const raw = (atanInvBn(5, w) << 4n) - (atanInvBn(239, w) << 2n);
   return shiftRightRoundEven(raw, 24);
 }
 
-function ln2Bn(bits) {
+function ln2Bn(bits: number): bigint {
   const w = bits + 24;
   let term = (1n << BigInt(w)) / 3n;
   let sum = term;
@@ -111,11 +111,11 @@ function ln2Bn(bits) {
   return shiftRightRoundEven(sum << 1n, 24);
 }
 
-function ratioBn(num, den, bits) {
+function ratioBn(num: number, den: number | bigint, bits: number): bigint {
   return divRoundEven(BigInt(num) << BigInt(bits), BigInt(den));
 }
 
-function bnToExpansion(bn, fracBits, limbs) {
+function bnToExpansion(bn: bigint, fracBits: number, limbs: number): number[] {
   let rem = bn;
   const parts = [];
   for (let i = 0; i < limbs; i++) {
@@ -126,11 +126,11 @@ function bnToExpansion(bn, fracBits, limbs) {
   return parts;
 }
 
-function vecLit(limbs, parts) {
+function vecLit(limbs: number, parts: readonly number[]): string {
   return `vec${limbs}f(${parts.map(f32Lit).join(', ')})`;
 }
 
-function bnToFixedWgsl(bn, fracBits, limbs) {
+function bnToFixedWgsl(bn: bigint, fracBits: number, limbs: number): string {
   if (bn === 0n) return 'fixedZero()';
   const sign = bn < 0n ? -1 : 1;
   const mag = bn < 0n ? -bn : bn;
@@ -153,7 +153,7 @@ function bnToFixedWgsl(bn, fracBits, limbs) {
   return `Real(${sign}, ${exp}, array<u32, ${limbs}>(${d.join(', ')}))`;
 }
 
-function maskF32Mantissa(x, keepBits) {
+function maskF32Mantissa(x: number, keepBits: number): number {
   _f32Buf[0] = x;
   const shift = 24 - keepBits;
   const mask = shift > 0 ? (~((1 << shift) - 1)) >>> 0 : 0xffffffff;
@@ -161,7 +161,7 @@ function maskF32Mantissa(x, keepBits) {
   return _f32Buf[0];
 }
 
-function splitCodyWaite(bn, fracBits, keepBits, count) {
+function splitCodyWaite(bn: bigint, fracBits: number, keepBits: number, count: number): number[] {
   let rem = bn;
   const parts = [];
   for (let i = 0; i < count; i++) {
@@ -173,7 +173,7 @@ function splitCodyWaite(bn, fracBits, keepBits, count) {
   return parts;
 }
 
-function f32Math() {
+function f32Math(): string {
   const fracBits = 128;
   const ln2Parts = splitCodyWaite(ln2Bn(fracBits), fracBits, 16, 2);
   const halfPiParts = splitCodyWaite(piBn(fracBits) >> 1n, fracBits, 12, 4);
@@ -343,33 +343,33 @@ fn pow11(a: f32, b: f32) -> f32 {
 `;
 }
 
-function zeros(n) {
+function zeros(n: number): string {
   return `vec${n}f(${Array(n).fill('0.0').join(', ')})`;
 }
 
-function scalarVec(n, expr) {
+function scalarVec(n: number, expr: string): string {
   const parts = [expr];
   for (let i = 1; i < n; i++) parts.push('0.0');
   return `vec${n}f(${parts.join(', ')})`;
 }
 
-function one(n) {
+function one(n: number): string {
   return scalarVec(n, '1.0');
 }
 
-function nanVec(n, tag) {
+function nanVec(n: number, tag: string): string {
   return `vec${n}f(${Array(n).fill(`nanF32_${tag}()`).join(', ')})`;
 }
 
-function infVec(n, tag, neg = false) {
+function infVec(n: number, tag: string, neg = false): string {
   return scalarVec(n, `infF32_${tag}(${neg ? 'true' : 'false'})`);
 }
 
-function scalePow2(n, v, kExpr) {
+function scalePow2(n: number, v: string, kExpr: string): string {
   return `ldexp(${v}, vec${n}i(${kExpr}))`;
 }
 
-export function expansionMath(limbs) {
+export function expansionMath(limbs: number): string {
   const n = Number(limbs);
   if (n === 1) return f32Math();
   if (!Number.isInteger(n) || n < 2 || n > 4) {
@@ -696,7 +696,7 @@ fn pow${tag}(a: ${V}, b: ${V}) -> ${V} {
 `;
 }
 
-export function fixedMath(limbs) {
+export function fixedMath(limbs: number): string {
   const n = Number(limbs);
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('fixedMath: limb count must be a positive integer');

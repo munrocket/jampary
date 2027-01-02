@@ -17,14 +17,29 @@ const tsconfig = {
     "lib": ["es2018", "esnext.bigint"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "**/*.spec.ts"]
+  "exclude": ["src/webgpu.ts", "src/webgpu", "node_modules", "**/*.spec.ts"]
 }
 
-function tsPlugin() {
-  return typescript({ tsconfigOverride: tsconfig, useTsconfigDeclarationDir: true });
+// Only the optional WebGPU target needs browser and device types.
+const webgpuConfig = {
+  compilerOptions: {
+    ...tsconfig.compilerOptions,
+    lib: [...tsconfig.compilerOptions.lib, 'dom'],
+    types: [],
+    newLine: 'lf',
+    strict: true,
+  },
+  // Load the WebGPU globals for this build without adding a triple-slash
+  // dependency to the emitted declarations. Newer DOM libs include them.
+  files: ['node_modules/@webgpu/types/dist/index.d.ts'],
+  include: ['src/webgpu.ts', 'src/webgpu/**/*.ts'],
+};
+
+function tsPlugin(config = tsconfig) {
+  return typescript({ tsconfigOverride: config, useTsconfigDeclarationDir: true });
 }
 
-const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts', 'mandel.d.ts']);
+const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts', 'mandel.d.ts', 'webgpu.d.ts']);
 
 function pruneDeclarations() {
   return {
@@ -94,5 +109,13 @@ export default [
       },
     ],
     plugins: [ tsPlugin(), pruneDeclarations() ]
+  },
+  {
+    input: 'src/webgpu.ts',
+    output: [
+      { file: 'dist/webgpu.js', name: 'JamparyWebGPU', format: 'iife', exports: 'named' },
+      { file: 'dist/webgpu.esm.js', format: 'esm' },
+    ],
+    plugins: [ tsPlugin(webgpuConfig), pruneDeclarations() ]
   }
 ];

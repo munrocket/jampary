@@ -4,6 +4,7 @@ import { wgslF32x3 } from './f32x3.wgsl.js';
 import { wgslF32x4 } from './f32x4.wgsl.js';
 import { fixedPrelude } from './fixed.js';
 import { initWebGPU, hasHardwareFma, hasFloatExpansion } from './fma.wgsl.js';
+import type { WgslOptions } from './fma.wgsl.js';
 
 export { initWebGPU, hasHardwareFma, hasFloatExpansion };
 
@@ -14,7 +15,7 @@ const expansion = {
   4: { src: wgslF32x4, vec: 'vec4f', tag: '44', from: 'vec4f(x, 0.0, 0.0, 0.0)', to: 'a.v[0]' }
 };
 
-function expansionPrelude(limbs, options) {
+function expansionPrelude(limbs: keyof typeof expansion, options?: WgslOptions): string {
   const e = expansion[limbs];
   const t = e.tag;
   return `${e.src(options)}
@@ -41,7 +42,8 @@ fn toF32(a: Real) -> f32 { return ${e.to}; }
 `;
 }
 
-export function wgslPrelude(limbs, options) {
+/** Generate WGSL defining Real and its arithmetic for the requested limb count. */
+export function wgslPrelude(limbs: number, options?: WgslOptions): string {
   const n = Number(limbs);
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('wgslPrelude: limb count must be a positive integer');
@@ -53,6 +55,6 @@ export function wgslPrelude(limbs, options) {
   if (n >= 2 && n <= 4 && !hasFloatExpansion() && !hasExplicitOverride) {
     return fixedPrelude(n);
   }
-  if (n <= 4) return expansionPrelude(n, options);
+  if (n === 1 || n === 2 || n === 3 || n === 4) return expansionPrelude(n, options);
   return fixedPrelude(n);
 }

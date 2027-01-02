@@ -1,15 +1,13 @@
 # WGSL
 
-The GPU code lives in `webgpu/` as JavaScript strings. Import one, put it at the top of your shader, and call the functions. WGSL has no overloading, so each limb width has its own names.
+The optional `jampary/webgpu` module generates WGSL source. Prepend it to your shader before creating the shader module. It runs independently of the CPU package.
 
 ## Load a prelude
 
-`initWebGPU(device)` probes the GPU once to check whether WGSL `fma` is truly single-rounded in hardware; if not, preludes switch `twoProd` to Dekker splitting (`SPLITTER = 4097.0`) and `fma111` to software FMA (`twoProd` + `twoSum`).
-
-`wgslPrelude(limbs)` returns the whole library for that width: the kernels, `struct Real`, and `add` / `sub` / `mul` / `div` / `abs` / `neg` / `max` / `min` / `inv` / `sqr` / `sqrt` / `sin` / `cos` / `exp` / `log` / `pow` / `sign` / `fromF32` / `toF32`.
+Initialize Jampary with your WebGPU device before generating a shader. The probe runs once per device. It tries hardware FMA first, then Dekker splitting if needed. `wgslPrelude(limbs)` returns WGSL containing a `Real` structure, arithmetic functions and conversions to and from `f32`.
 
 ```js
-import { initWebGPU, wgslPrelude } from './webgpu/jampary.js';
+import { initWebGPU, wgslPrelude } from 'jampary/webgpu';
 
 await initWebGPU(device);
 const code = wgslPrelude(2) + `
@@ -19,6 +17,26 @@ fn step(z: Real, c: Real) -> Real {
 `;
 device.createShaderModule({ code });
 ```
+
+In a browser, you can import the same functions from `dist/webgpu.esm.js` or load the standalone build as a classic script.
+
+```html
+<script src="./dist/webgpu.js"></script>
+<script>
+  async function createModule(device, shader) {
+    await JamparyWebGPU.initWebGPU(device);
+    return device.createShaderModule({ code: JamparyWebGPU.wgslPrelude(2) + shader });
+  }
+</script>
+```
+
+TypeScript resolves `dist/webgpu.d.ts` through the package export. Use a DOM or worker library that includes `GPUDevice`. For older environments, include `@webgpu/types` in your project's ambient types.
+
+## Choose a width
+
+`initWebGPU` returns whether Jampary selected hardware FMA. A false result can mean software FMA or a fallback to fixed storage. Use `hasHardwareFma()` and `hasFloatExpansion()` to inspect the most recently initialized device. If neither guard passes with either FMA path, `wgslPrelude` uses fixed storage for widths 2–4. Check `hasFloatExpansion()` before packing buffers for these widths.
+
+The table assumes expansion support.
 
 | Limbs | Call | `Real` storage | Decimal digits |
 | --- | --- | --- | --- |
@@ -30,7 +48,16 @@ device.createShaderModule({ code });
 
 One `f32` significand is 24 bits, so an expansion of `k` limbs supports `floor(k × 24 × log10(2))` decimal digits. Fixed limb count for a digit budget is `ceil(digits × log2(10) / 32)`, at least 1.
 
-You can also import a single file and call the numbered kernels yourself: `wgslF32()`, `wgslF32x2()`, `wgslF32x3()`, `wgslF32x4()` from `webgpu/*.wgsl.js`, or `fixedPrelude(n)` from `webgpu/fixed.js`. Pass `{ fma: false }` (or `{ fma: true }`) to force the Dekker software or hardware FMA prelude explicitly.
+For the numbered kernels, import `wgslF32`, `wgslF32x2`, `wgslF32x3` or `wgslF32x4` from `jampary/webgpu`. For fixed storage at any width, import `fixedPrelude`. Pass `{ math: false }` as its second argument to omit the optional math functions.
+
+For testing, `wgslPrelude` and the numbered generators accept an explicit FMA mode and guard. These overrides bypass automatic selection for the specified options.
+
+```ts
+import { GUARD_SELECT, wgslF32x2, type WgslOptions } from 'jampary/webgpu';
+
+const options: WgslOptions = { fma: false, guard: GUARD_SELECT };
+const source = wgslF32x2(options);
+```
 
 ## Call the functions
 

@@ -1,10 +1,11 @@
 // Double-single (Float32x2) arithmetic for WebGPU.
-// In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
+// Expansion arithmetic needs guarded intermediate results when WGSL operations fuse.
 
 import {
   FAST_TWO_SUM_WGSL, GUARD_BITCAST_XOR, GUARD_SELECT, SW_FMA, TWO_SUM_WGSL,
   guardCore, hwFmaBlock, resolveFma, resolveGuard,
 } from './fma.wgsl.js';
+import type { WgslGuard, WgslOptions } from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
 
 const BODY_F32X2 = /* wgsl */ `
@@ -34,7 +35,7 @@ fn div22(X: vec2f, Y: vec2f) -> vec2f {
 }
 ` + expansionMath(2);
 
-function buildPreludes(guard) {
+function buildPreludes(guard: WgslGuard) {
   const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
   return {
     hw: head + hwFmaBlock(guard) + BODY_F32X2,
@@ -47,7 +48,7 @@ const PRELUDES = {
   [GUARD_BITCAST_XOR]: buildPreludes(GUARD_BITCAST_XOR),
 };
 
-export function wgslF32x2(options) {
+export function wgslF32x2(options?: WgslOptions): string {
   const entry = PRELUDES[resolveGuard(options)];
   return resolveFma(options) ? entry.hw : entry.sw;
 }

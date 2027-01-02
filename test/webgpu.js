@@ -1,9 +1,7 @@
-import { wgslF32 } from '../src/webgpu/f32.wgsl.js';
-import { wgslF32x2 } from '../src/webgpu/f32x2.wgsl.js';
-import { wgslF32x3 } from '../src/webgpu/f32x3.wgsl.js';
-import { wgslF32x4 } from '../src/webgpu/f32x4.wgsl.js';
-import { fixedPrelude } from '../src/webgpu/fixed.js';
-import { initWebGPU, hasHardwareFma } from '../src/webgpu/jampary.js';
+import {
+  wgslF32, wgslF32x2, wgslF32x3, wgslF32x4,
+  fixedPrelude, initWebGPU, hasHardwareFma
+} from '../dist/webgpu.esm.js';
 import { setFmaBadge, fmaMode, FMA_LABEL } from './scripts/fma-badge.js';
 
 const POI = {

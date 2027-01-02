@@ -1,0 +1,21 @@
+export declare const GUARD_SELECT = "select";
+export declare const GUARD_BITCAST_XOR = "bitcast_xor";
+export declare type WgslGuard = typeof GUARD_SELECT | typeof GUARD_BITCAST_XOR;
+export declare type WgslOptions = boolean | {
+    readonly fma?: boolean;
+    readonly guard?: WgslGuard;
+};
+export declare function guardCore(guard: WgslGuard): string;
+export declare const FAST_TWO_SUM_WGSL: string;
+export declare const TWO_SUM_WGSL: string;
+export declare const F32_FMA_HW: string;
+export declare function hwFmaBlock(guard: WgslGuard): string;
+export declare const HW_FMA: string;
+export declare const SW_FMA: string;
+export declare const F32_FMA_SW: string;
+export declare const PROBE_WGSL: string;
+export declare function initWebGPU(device?: GPUDevice | null): Promise<boolean>;
+export declare function hasHardwareFma(): boolean;
+export declare function hasFloatExpansion(): boolean;
+export declare function resolveFma(options?: WgslOptions): boolean;
+export declare function resolveGuard(options?: WgslOptions): WgslGuard;
