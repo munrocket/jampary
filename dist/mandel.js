@@ -4653,6 +4653,7 @@ var JamparyMandel = (function (exports, jampary) {
       let y8 = zyL[8], y9 = zyL[9], y10 = zyL[10], y11 = zyL[11];
       let y12 = zyL[12], y13 = zyL[13], y14 = zyL[14], y15 = zyL[15];
       const floorR2 = onTiny && tinyR2 > 0 ? tinyR2 : 0;
+      const fastFloorR2 = Math.max(floorR2, 1e-6);
       const lastIdx = maxIters - 1;
       let i = start;
       let M = start;
@@ -4668,7 +4669,7 @@ var JamparyMandel = (function (exports, jampary) {
               const zxh = x0 + (x1 + (x2 + x3 * INV) * INV) * INV;
               const zyh = y0 + (y1 + (y2 + y3 * INV) * INV) * INV;
               const z2 = zxh * zxh + zyh * zyh;
-              if (!(z2 >= floorR2 && z2 < escapeR2))
+              if (!(z2 >= fastFloorR2 && z2 < escapeR2))
                   break;
               Zxa[i] = zxh;
               Zya[i] = zyh;
@@ -4818,15 +4819,13 @@ var JamparyMandel = (function (exports, jampary) {
               const ya = [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15];
               let zxh = x0 + (x1 + (x2 + x3 * INV) * INV) * INV;
               let zyh = y0 + (y1 + (y2 + y3 * INV) * INV) * INV;
-              if (zxh > -1e-6 && zxh < 1e-6) {
+              if (zxh > -1e-2 && zxh < 1e-2) {
                   const bx = limbs23ToBigInt(xa, K);
-                  if (bx !== 0n)
-                      zxh = bigIntToF64Exact(bx, fracBits);
+                  zxh = bx === 0n ? 0 : bigIntToF64Exact(bx, fracBits);
               }
-              if (zyh > -1e-6 && zyh < 1e-6) {
+              if (zyh > -1e-2 && zyh < 1e-2) {
                   const by = limbs23ToBigInt(ya, K);
-                  if (by !== 0n)
-                      zyh = bigIntToF64Exact(by, fracBits);
+                  zyh = by === 0n ? 0 : bigIntToF64Exact(by, fracBits);
               }
               const z2 = zxh * zxh + zyh * zyh;
               if (onTiny && floorR2 > 0 && z2 < floorR2) {
