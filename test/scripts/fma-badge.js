@@ -3,7 +3,7 @@
 //   sw_fma    - Dekker split + twoSum software fma111 (no hardware fma on this GPU)
 //   no webgpu - CPU tests only, WGSL suites are skipped.
 
-import { hasHardwareFma } from '../../src/webgpu/jampary.js';
+import { hasHardwareFma } from '../../dist/webgpu.esm.js';
 
 export const FMA_LABEL = {
   hw: 'hw_fma',

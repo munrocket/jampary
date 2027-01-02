@@ -23,17 +23,23 @@
       "types": "./dist/mandel.d.ts",
       "import": "./dist/mandel.esm.js",
       "default": "./dist/mandel.esm.js"
+    },
+    "./webgpu": {
+      "types": "./dist/webgpu.d.ts",
+      "import": "./dist/webgpu.esm.js",
+      "default": "./dist/webgpu.esm.js"
     }
   },
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -cw",
     "serve": "servez -p 1234 -S",
-    "test": "npm run build && node ./test/unit.js",
+    "test": "npm run build && node ./test/unit.js && node ./test/webgpu-package.js",
     "test:browser": "node ./test/scripts/browser-run.js",
     "test:timings": "node ./test/scripts/timings.js"
   },
   "devDependencies": {
+    "@webgpu/types": "0.1.74",
     "playwright": "^1.66.1",
     "rollup": "^5.0.0",
     "rollup-plugin-typescript2": "^0.37.0",

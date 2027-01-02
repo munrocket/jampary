@@ -107,8 +107,10 @@ Full documentation: [docs/](docs/README.md). Fast loops: [docs/performance.md](d
 The GPU code uses the same architecture as the CPU library: `f32`, `f32x2`, `f32x3`, `f32x4`, and `fixed`, behind one `Real` type. WGSL cannot switch backends at runtime, so each accuracy needs its prelude inlined at the top of the shader. `wgslPrelude(limbs)` returns that chunk, and changing accuracy recompiles the shader with the matching prelude.
 
 ```js
-await initWebGPU(device); // only once, check sw/hw fma
-const code = wgslPrelude(2) + shader; // f32x2
+import { initWebGPU, wgslPrelude } from 'jampary/webgpu';
+
+await initWebGPU(device);
+const code = wgslPrelude(2) + shader;
 device.createShaderModule({ code });
 ```
 
@@ -118,7 +120,7 @@ fn step(z: Real, c: Real) -> Real {
 }
 ```
 
-The [WGSL accuracy test](test/webgpu.html) does that recompile for each grade. How to load a prelude is in [docs/webgpu.md](docs/webgpu.md).
+For a plain script tag, load `dist/webgpu.js` and use `JamparyWebGPU`. Both builds work independently of the CPU library. See the [WebGPU guide](docs/webgpu.md) and the [WGSL accuracy test](test/webgpu.html).
 
 ## Develop
 

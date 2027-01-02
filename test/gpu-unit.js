@@ -1,6 +1,7 @@
-import { fixedPrelude } from '../src/webgpu/fixed.js';
-import { GUARD_BITCAST_XOR, GUARD_SELECT } from '../src/webgpu/fma.wgsl.js';
-import { initWebGPU, hasHardwareFma, hasFloatExpansion, wgslPrelude } from '../src/webgpu/jampary.js';
+import {
+  GUARD_BITCAST_XOR, GUARD_SELECT, initWebGPU, hasHardwareFma,
+  hasFloatExpansion, wgslPrelude, fixedPrelude
+} from '../dist/webgpu.esm.js';
 import { test } from './zora.js';
 import { fmaMode } from './scripts/fma-badge.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
