@@ -6,6 +6,7 @@ import * as core from '../dist/jampary.esm.js';
 import { csqrAdd, mandelOrbit, mandelNewtonEval } from '../dist/mandel.esm.js';
 import { sin, cos, log, exp, pow } from '../dist/math.esm.js';
 import * as mathPkg from '../dist/math.esm.js';
+import * as webgpu from '../dist/webgpu.esm.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
 
 if (typeof process !== 'undefined' && process.versions && process.versions.node && typeof window === 'undefined') {
@@ -1013,5 +1014,45 @@ test('mandelNewtonEval computes f_c^p(0) and derivative across tiers', t => {
   // Escaping point returns false.
   const escOut = new Float64Array(5);
   t.equal(mandelNewtonEval(Real.from(3, 80), Real.from(0, 80), 5, escOut), false, 'escaping c returns false');
+});
+
+test('webgpu package and standalone build', async t => {
+  const kernels = ['wgslF32', 'wgslF32x2', 'wgslF32x3', 'wgslF32x4'];
+  for (const [index, kernel] of kernels.entries()) {
+    for (const guard of [webgpu.GUARD_SELECT, webgpu.GUARD_BITCAST_XOR]) {
+      for (const fma of [true, false]) {
+        const options = { guard, fma };
+        const prelude = webgpu.wgslPrelude(index + 1, options);
+        t.ok(prelude.startsWith(webgpu[kernel](options)), `${kernel} prelude prefix (${guard}, fma=${fma})`);
+      }
+    }
+  }
+  t.equal(webgpu.wgslPrelude(5), webgpu.fixedPrelude(5), 'wgslPrelude(5) delegates to fixedPrelude(5)');
+  t.ok(webgpu.fixedPrelude(2, { math: false }).length < webgpu.fixedPrelude(2).length, 'fixedPrelude { math: false } omits math');
+  t.ok(throws(() => webgpu.wgslPrelude(0)), 'wgslPrelude(0) throws');
+  t.ok(throws(() => webgpu.fixedPrelude(1.5)), 'fixedPrelude(1.5) throws');
+
+  if (typeof process !== 'undefined' && process.versions && process.versions.node && typeof window === 'undefined') {
+    const [{ readFileSync }, { runInNewContext }, pkgWebgpu] = await Promise.all([
+      import('node:fs'),
+      import('node:vm'),
+      import('jampary/webgpu'),
+    ]);
+    t.deepEqual(Object.keys(pkgWebgpu).sort(), Object.keys(webgpu).sort(), 'jampary/webgpu matches dist/webgpu.esm.js');
+    const script = readFileSync(new URL('../dist/webgpu.js', import.meta.url), 'utf8');
+    const browser = runInNewContext(script + '\nJamparyWebGPU');
+    t.deepEqual(Object.keys(browser).sort(), Object.keys(webgpu).sort(), 'dist/webgpu.js exports match ESM');
+    for (const [index, kernel] of kernels.entries()) {
+      const options = { guard: webgpu.GUARD_BITCAST_XOR, fma: false };
+      t.equal(webgpu.wgslPrelude(index + 1, options), browser.wgslPrelude(index + 1, options), `IIFE ${kernel} prelude matches`);
+      t.equal(webgpu[kernel](options), browser[kernel](options), `IIFE ${kernel} matches`);
+    }
+    t.equal(webgpu.fixedPrelude(2, { math: false }), browser.fixedPrelude(2, { math: false }), 'IIFE fixedPrelude matches');
+    for (const api of [webgpu, browser]) {
+      t.equal(await api.initWebGPU(null), false, 'initWebGPU(null) returns false');
+      t.equal(api.hasHardwareFma(), false, 'hasHardwareFma() defaults to false');
+      t.equal(api.hasFloatExpansion(), true, 'hasFloatExpansion() defaults to true');
+    }
+  }
 });
 

@@ -1,17 +1,17 @@
 var Jampary = (function (exports) {
   'use strict';
 
-  function mixedBackends(op) {
+  function mixedBackends$2(op) {
       throw new TypeError(`${op}: mixed backends`);
   }
   const LOG2_10 = Math.LOG2E * Math.LN10;
-  const LOG10_2 = Math.LOG10E * Math.LN2;
+  const LOG10_2$1 = Math.LOG10E * Math.LN2;
   const GUARD_BITS = 16;
   const DEFAULT_BITS = 64;
   const INV_2_64 = 2 ** -64;
   const TWO_52 = 2 ** 52;
   const TWO_54 = 2 ** 54;
-  const _frexpTmp = { m: 0, e: 0 };
+  const _frexpTmp$1 = { m: 0, e: 0 };
   const INV_POW2 = new Float64Array(1023);
   for (let i = 0; i <= 1022; i++)
       INV_POW2[i] = 2 ** -i;
@@ -20,8 +20,8 @@ var Jampary = (function (exports) {
   const _blShift = [];
   const _blPow = [];
   let _blLen = 0;
-  const _f64Buf = new Float64Array(1);
-  const _u32Buf = new Uint32Array(_f64Buf.buffer);
+  const _f64Buf$1 = new Float64Array(1);
+  const _u32Buf = new Uint32Array(_f64Buf$1.buffer);
   const _shiftArr = new Array(4096);
   const _shiftMap = new Map();
   const _drop64Arr = new Array(4096);
@@ -387,7 +387,7 @@ var Jampary = (function (exports) {
   function f64ToFixedBigInt(x, bits) {
       if (x === 0 || !Number.isFinite(x))
           return 0n;
-      _f64Buf[0] = x;
+      _f64Buf$1[0] = x;
       const lo = _u32Buf[0];
       const hi = _u32Buf[1];
       const neg = (hi >>> 31) !== 0;
@@ -412,12 +412,12 @@ var Jampary = (function (exports) {
   function minBitsForFloat64(x) {
       if (x === 0 || !Number.isFinite(x))
           return DEFAULT_BITS;
-      _f64Buf[0] = x;
+      _f64Buf$1[0] = x;
       const expBits = (_u32Buf[1] >>> 20) & 0x7ff;
       const exp = expBits === 0 ? -1074 : expBits - 1075;
       if (exp >= -DEFAULT_BITS)
           return DEFAULT_BITS;
-      return ((-exp) + 63) & ~63;
+      return ((-exp) + 63) & -64;
   }
   function binToNumber(bn, bits, drop64) {
       if (bn === 0n)
@@ -664,7 +664,7 @@ var Jampary = (function (exports) {
           }
       }
       const bl = bitLength(mag);
-      let exp10 = Math.floor((bl - 1 - bits) * LOG10_2);
+      let exp10 = Math.floor((bl - 1 - bits) * LOG10_2$1);
       let scaled = computeScaledDigits(mag, bits, d, exp10);
       if (scaled >= hiBound) {
           exp10 += 1;
@@ -702,7 +702,7 @@ var Jampary = (function (exports) {
       }
       copy(X) {
           if (!(X instanceof Fixed) || X.bits !== this.bits)
-              mixedBackends('copy');
+              mixedBackends$2('copy');
           this.bn = X.bn;
           this.sig = X.sig;
           return this;
@@ -761,15 +761,15 @@ var Jampary = (function (exports) {
           return this;
       }
       static get LOG2_10() { return LOG2_10; }
-      static get LOG10_2() { return LOG10_2; }
+      static get LOG10_2() { return LOG10_2$1; }
       static get GUARD_BITS() { return GUARD_BITS; }
       static get DEFAULT_BITS() { return DEFAULT_BITS; }
       static bitsForDigits(digits, align64 = true) {
           const raw = Math.ceil(Math.max(2, digits | 0) * LOG2_10) + GUARD_BITS;
-          return align64 ? (raw + 63) & ~63 : raw;
+          return align64 ? (raw + 63) & -64 : raw;
       }
       static digitsForBits(bits) {
-          return Math.max(1, Math.floor(Math.max(1, bits - GUARD_BITS) * LOG10_2));
+          return Math.max(1, Math.floor(Math.max(1, bits - GUARD_BITS) * LOG10_2$1));
       }
       static shiftFor(bits) {
           return shiftBig(bits);
@@ -889,7 +889,7 @@ var Jampary = (function (exports) {
           const mag10 = decExp + inputSig - 1;
           const minSig = Math.max(inputSig, 18);
           const need = Math.ceil((minSig - mag10) * LOG2_10) + GUARD_BITS;
-          const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63);
+          const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & -64);
           const decInt = BigInt(rawDigits);
           let mag;
           if (decExp >= 0) {
@@ -1047,8 +1047,8 @@ var Jampary = (function (exports) {
       log10Abs() {
           if (this.bn === 0n)
               return -Infinity;
-          this.frexp(_frexpTmp);
-          return (Math.log2(Math.abs(_frexpTmp.m)) + _frexpTmp.e) * LOG10_2;
+          this.frexp(_frexpTmp$1);
+          return (Math.log2(Math.abs(_frexpTmp$1.m)) + _frexpTmp$1.e) * LOG10_2$1;
       }
       negLog10Abs() {
           if (this.bn === 0n)
@@ -1254,7 +1254,7 @@ var Jampary = (function (exports) {
               out.bn = xBn >> 1n;
           }
           else {
-              _f64Buf[0] = f;
+              _f64Buf$1[0] = f;
               const lo = _u32Buf[0];
               const hi = _u32Buf[1];
               const neg = (hi >>> 31) !== 0;
@@ -1369,28 +1369,28 @@ var Jampary = (function (exports) {
       isZero() { return this.bn === 0n; }
       add(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('add');
+              mixedBackends$2('add');
           this.bn += y.bn;
           this.sig = 0;
           return this;
       }
       sub(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('sub');
+              mixedBackends$2('sub');
           this.bn -= y.bn;
           this.sig = 0;
           return this;
       }
       mul(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('mul');
+              mixedBackends$2('mul');
           this.bn = (this.bn * y.bn) >> this.sh;
           this.sig = 0;
           return this;
       }
       div(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('div');
+              mixedBackends$2('div');
           const yBn = y.bn;
           if (yBn === 0n)
               throw new RangeError('Fixed.div: division by zero');
@@ -1411,7 +1411,7 @@ var Jampary = (function (exports) {
       sign() { return this.bn < 0n ? -1 : (this.bn > 0n ? 1 : 0); }
       max(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('max');
+              mixedBackends$2('max');
           if (y.bn > this.bn) {
               this.bn = y.bn;
               this.sig = y.sig;
@@ -1420,7 +1420,7 @@ var Jampary = (function (exports) {
       }
       min(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('min');
+              mixedBackends$2('min');
           if (y.bn < this.bn) {
               this.bn = y.bn;
               this.sig = y.sig;
@@ -1433,7 +1433,7 @@ var Jampary = (function (exports) {
       sqrt() { Fixed.sqrt(this, this); return this; }
       cmp(y) {
           if (!(y instanceof Fixed) || y.bits !== this.bits)
-              mixedBackends('cmp');
+              mixedBackends$2('cmp');
           return this.bn < y.bn ? -1 : this.bn > y.bn ? 1 : 0;
       }
       eq(y) { return Fixed.eq(this, y); }
@@ -1478,14 +1478,14 @@ var Jampary = (function (exports) {
   }
   const SPLITTER = 134217729.0;
   const LN2_DECIMAL = '0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542';
-  const LOG10_2$1 = Math.LOG10E * Math.LN2;
-  const _f64Buf$1 = new ArrayBuffer(8);
-  const _f64View = new Float64Array(_f64Buf$1);
-  const _u32View = new Uint32Array(_f64Buf$1);
+  const LOG10_2 = Math.LOG10E * Math.LN2;
+  const _f64Buf = new ArrayBuffer(8);
+  const _f64View = new Float64Array(_f64Buf);
+  const _u32View = new Uint32Array(_f64Buf);
   const _isLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const _hiWordIdx = _isLittleEndian ? 1 : 0;
   const _loWordIdx = 1 - _hiWordIdx;
-  const _frexpTmp$1 = { m: 0.0, e: 0 };
+  const _frexpTmp = { m: 0.0, e: 0 };
   const _hexLeadBits = {
       '0': 0, '1': 1, '2': 2, '3': 2, '4': 3, '5': 3, '6': 3, '7': 3,
       '8': 4, '9': 4, a: 4, b: 4, c: 4, d: 4, e: 4, f: 4,
@@ -1506,7 +1506,7 @@ var Jampary = (function (exports) {
       const sig = drop > 0 ? mag >> BigInt(drop) : mag;
       const exp = drop - fracBits;
       let scaled;
-      if (exp >= -1000 && exp <= 1000) {
+      if (exp >= -1e3 && exp <= 1000) {
           scaled = Number(sig) * Math.pow(2, exp);
       }
       else {
@@ -1561,8 +1561,8 @@ var Jampary = (function (exports) {
       const a = Math.abs(v);
       if (!(a > 0.0))
           return -Infinity;
-      frexpScalar(a, _frexpTmp$1);
-      return (Math.log2(_frexpTmp$1.m) + _frexpTmp$1.e) * LOG10_2$1;
+      frexpScalar(a, _frexpTmp);
+      return (Math.log2(_frexpTmp.m) + _frexpTmp.e) * LOG10_2;
   }
   function negLog10AbsScalar(v) {
       const lg = -log10AbsScalar(v);
@@ -1764,7 +1764,7 @@ var Jampary = (function (exports) {
   function formatLimbsExact(x0, x1, x2, x3, d, forceScientific, keepTrailingZeros) {
       let { bn, bits } = limbsToExactBigInt(x0, x1, x2, x3);
       if (bits > 0) {
-          const aligned = (bits + 63) & ~63;
+          const aligned = (bits + 63) & -64;
           if (aligned !== bits) {
               bn <<= BigInt(aligned - bits);
               bits = aligned;
@@ -2087,11 +2087,11 @@ var Jampary = (function (exports) {
           return null;
       const out = new F64x2();
       if (kind === 1)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0);
       if (kind === 3)
           invalidNumber('F64x2.fromString', s);
       if (_scanMag10 < -308)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0);
       if (_scanMag10 > 308) {
           const inf = _scanNeg ? -Infinity : Infinity;
           return out.set(inf, inf);
@@ -2287,7 +2287,7 @@ var Jampary = (function (exports) {
           if (dotId === -1)
               dotId = digits.length;
           if (exp + dotId - 1 < -308)
-              return dst.set(isPositive ? 0.0 : -0.0, 0.0);
+              return dst.set(isPositive ? 0.0 : -0, 0.0);
           if (exp + dotId - 1 > 308) {
               const inf = isPositive ? Infinity : -Infinity;
               return dst.set(inf, inf);
@@ -2737,7 +2737,7 @@ var Jampary = (function (exports) {
   }
   let _p10D;
   let _fmtD;
-  function initPow10() {
+  function initPow10$2() {
       _p10D = new F64x2();
       _fmtD = new F64x2();
       const dTmp = new F64x2(1.0, 0.0);
@@ -2755,7 +2755,7 @@ var Jampary = (function (exports) {
           P10_LO[308 - e] = dInv.lo;
       }
   }
-  initPow10();
+  initPow10$2();
 
   const T10S_0 = new Float64Array(16);
   const T10S_1 = new Float64Array(16);
@@ -2821,11 +2821,11 @@ var Jampary = (function (exports) {
           return null;
       const out = new F64x3();
       if (kind === 1)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0);
       if (kind === 3)
           invalidNumber('F64x3.fromString', s);
       if (_scanMag10 < -308)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0);
       if (_scanMag10 > 308)
           return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0);
       const scale = _scanMag10 - _scanSig + 1;
@@ -3116,7 +3116,7 @@ var Jampary = (function (exports) {
           const dst = new F64x3();
           const parsed = parseDecimalToBigIntFixed(str, 58);
           if (parsed.kind === 1)
-              return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0);
+              return dst.set(parsed.sign < 0 ? -0 : 0.0, 0.0, 0.0);
           if (parsed.kind === 2)
               return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0);
           if (parsed.kind === 3) {
@@ -3264,10 +3264,10 @@ var Jampary = (function (exports) {
               tdRenorm4(q0, q1, q2, q3, out);
               return;
           }
-          _ddInvA.hi = b0;
-          _ddInvA.lo = b1;
-          F64x2.inv(_ddInvA, _ddInvB);
-          const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
+          _ddInvA$1.hi = b0;
+          _ddInvA$1.lo = b1;
+          F64x2.inv(_ddInvA$1, _ddInvB$1);
+          const r0 = _ddInvB$1.hi, r1 = _ddInvB$1.lo;
           tdMul2(b0, b1, b2, r0, r1, _tt1);
           const e0 = (1.0 - _tt1.x0) - _tt1.x1 - _tt1.x2;
           tdRenorm4(r0, r1, r0 * e0, 0.0, _tt2);
@@ -3550,11 +3550,11 @@ var Jampary = (function (exports) {
   }
   const _T_ZERO = Object.freeze(new F64x3(0.0, 0.0, 0.0));
   const _T_ONE = Object.freeze(new F64x3(1.0, 0.0, 0.0));
-  const _T_PI = Object.freeze(new F64x3(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33));
-  const _T_E = Object.freeze(new F64x3(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33));
+  const _T_PI = Object.freeze(new F64x3(3.141592653589793, 1.2246467991473532e-16, -29947698097183397e-49));
+  const _T_E = Object.freeze(new F64x3(2.718281828459045, 1.4456468917292502e-16, -21277171080381768e-49));
   let _T_LOG2;
-  const _ddInvA = new F64x2();
-  const _ddInvB = new F64x2();
+  const _ddInvA$1 = new F64x2();
+  const _ddInvB$1 = new F64x2();
   const _tt1 = new F64x3();
   const _tt2 = new F64x3();
   const _tt3 = new F64x3();
@@ -3667,11 +3667,11 @@ var Jampary = (function (exports) {
           return null;
       const out = new F64x4();
       if (kind === 1)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0, 0.0);
       if (kind === 3)
           invalidNumber('F64x4.fromString', s);
       if (_scanMag10 < -308)
-          return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+          return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0, 0.0);
       if (_scanMag10 > 308)
           return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0, 0.0);
       const scale = _scanMag10 - _scanSig + 1;
@@ -4060,7 +4060,7 @@ var Jampary = (function (exports) {
           const dst = new F64x4();
           const parsed = parseDecimalToBigIntFixed(str, 74);
           if (parsed.kind === 1)
-              return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+              return dst.set(parsed.sign < 0 ? -0 : 0.0, 0.0, 0.0, 0.0);
           if (parsed.kind === 2)
               return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0);
           if (parsed.kind === 3) {
@@ -4222,10 +4222,10 @@ var Jampary = (function (exports) {
               qdRenorm5(q0, q1, q2, q3, q4, out);
               return;
           }
-          _ddInvA$1.hi = b0;
-          _ddInvA$1.lo = b1;
-          F64x2.inv(_ddInvA$1, _ddInvB$1);
-          const r0 = _ddInvB$1.hi, r1 = _ddInvB$1.lo;
+          _ddInvA.hi = b0;
+          _ddInvA.lo = b1;
+          F64x2.inv(_ddInvA, _ddInvB);
+          const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
           qdMul2(b0, b1, b2, b3, r0, r1, _qt1);
           const d0 = 1.0 - _qt1.x0;
           const ny1 = -_qt1.x1;
@@ -4236,9 +4236,9 @@ var Jampary = (function (exports) {
           const s2 = s1 + ny2;
           const b2s = s2 - s1;
           const e2 = (ny2 - b2s) + (s1 - (s2 - b2s)) + e1 - _qt1.x3;
-          _ddInvA$1.hi = s2;
-          _ddInvA$1.lo = e2;
-          F64x2.mul(_ddInvB$1, _ddInvA$1, _ddInvC);
+          _ddInvA.hi = s2;
+          _ddInvA.lo = e2;
+          F64x2.mul(_ddInvB, _ddInvA, _ddInvC);
           qdRenorm5(r0, r1, _ddInvC.hi, _ddInvC.lo, 0.0, _qt2);
           mul44(a0, a1, a2, a3, _qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, out);
       }
@@ -4373,11 +4373,11 @@ var Jampary = (function (exports) {
   }
   const _Q_ZERO = Object.freeze(new F64x4(0.0, 0.0, 0.0, 0.0));
   const _Q_ONE = Object.freeze(new F64x4(1.0, 0.0, 0.0, 0.0));
-  const _Q_PI = Object.freeze(new F64x4(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33, 1.1124542208633655e-49));
-  const _Q_E = Object.freeze(new F64x4(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33, 1.5156301598412191e-49));
+  const _Q_PI = Object.freeze(new F64x4(3.141592653589793, 1.2246467991473532e-16, -29947698097183397e-49, 1.1124542208633655e-49));
+  const _Q_E = Object.freeze(new F64x4(2.718281828459045, 1.4456468917292502e-16, -21277171080381768e-49, 1.5156301598412191e-49));
   let _Q_LOG2;
-  const _ddInvA$1 = new F64x2();
-  const _ddInvB$1 = new F64x2();
+  const _ddInvA = new F64x2();
+  const _ddInvB = new F64x2();
   const _ddInvC = new F64x2();
   const _qt1 = new F64x4();
   const _qt2 = new F64x4();
@@ -4391,7 +4391,7 @@ var Jampary = (function (exports) {
       dst2[i] = X.x2;
       dst3[i] = X.x3;
   }
-  function initPow10$2() {
+  function initPow10() {
       _fmtQ = new F64x4();
       _powQ = new F64x4();
       const qTmp = new F64x4(1.0, 0.0, 0.0, 0.0);
@@ -4421,9 +4421,9 @@ var Jampary = (function (exports) {
           storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 - k, qInv);
       }
   }
-  initPow10$2();
+  initPow10();
 
-  function mixedBackends$2(op) {
+  function mixedBackends(op) {
       throw new TypeError(`${op}: mixed backends`);
   }
   function asBackend(x) {
@@ -4490,11 +4490,11 @@ var Jampary = (function (exports) {
   }
   function assertSameBackend(a, b, op) {
       if (tierOf(a) !== tierOf(b))
-          mixedBackends$2(op);
+          mixedBackends(op);
       const left = asBackend(a);
       const right = asBackend(b);
       if (left instanceof Fixed && right instanceof Fixed && left.bits !== right.bits)
-          mixedBackends$2(op);
+          mixedBackends(op);
   }
   function RealCtor(spec) {
       return alloc(spec);
@@ -4519,32 +4519,32 @@ var Jampary = (function (exports) {
   function destAdd(a, b, out) {
       if (a instanceof Fixed) {
           if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
-              mixedBackends$2('add');
+              mixedBackends('add');
           out.bn = a.bn + b.bn;
           out.sig = 0;
           return out;
       }
       if (a instanceof F64) {
           if (!(b instanceof F64) || !(out instanceof F64))
-              mixedBackends$2('add');
+              mixedBackends('add');
           out.x = a.x + b.x;
           return out;
       }
       if (a instanceof F64x2) {
           if (!(b instanceof F64x2) || !(out instanceof F64x2))
-              mixedBackends$2('add');
+              mixedBackends('add');
           F64x2.add(a, b, out);
           return out;
       }
       if (a instanceof F64x3) {
           if (!(b instanceof F64x3) || !(out instanceof F64x3))
-              mixedBackends$2('add');
+              mixedBackends('add');
           F64x3.add(a, b, out);
           return out;
       }
       if (a instanceof F64x4) {
           if (!(b instanceof F64x4) || !(out instanceof F64x4))
-              mixedBackends$2('add');
+              mixedBackends('add');
           F64x4.add(a, b, out);
           return out;
       }
@@ -4553,32 +4553,32 @@ var Jampary = (function (exports) {
   function destSub(a, b, out) {
       if (a instanceof Fixed) {
           if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
-              mixedBackends$2('sub');
+              mixedBackends('sub');
           out.bn = a.bn - b.bn;
           out.sig = 0;
           return out;
       }
       if (a instanceof F64) {
           if (!(b instanceof F64) || !(out instanceof F64))
-              mixedBackends$2('sub');
+              mixedBackends('sub');
           out.x = a.x - b.x;
           return out;
       }
       if (a instanceof F64x2) {
           if (!(b instanceof F64x2) || !(out instanceof F64x2))
-              mixedBackends$2('sub');
+              mixedBackends('sub');
           F64x2.sub(a, b, out);
           return out;
       }
       if (a instanceof F64x3) {
           if (!(b instanceof F64x3) || !(out instanceof F64x3))
-              mixedBackends$2('sub');
+              mixedBackends('sub');
           F64x3.sub(a, b, out);
           return out;
       }
       if (a instanceof F64x4) {
           if (!(b instanceof F64x4) || !(out instanceof F64x4))
-              mixedBackends$2('sub');
+              mixedBackends('sub');
           F64x4.sub(a, b, out);
           return out;
       }
@@ -4587,32 +4587,32 @@ var Jampary = (function (exports) {
   function destMul(a, b, out) {
       if (a instanceof Fixed) {
           if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
-              mixedBackends$2('mul');
+              mixedBackends('mul');
           out.bn = (a.bn * b.bn) >> a.sh;
           out.sig = 0;
           return out;
       }
       if (a instanceof F64) {
           if (!(b instanceof F64) || !(out instanceof F64))
-              mixedBackends$2('mul');
+              mixedBackends('mul');
           out.x = a.x * b.x;
           return out;
       }
       if (a instanceof F64x2) {
           if (!(b instanceof F64x2) || !(out instanceof F64x2))
-              mixedBackends$2('mul');
+              mixedBackends('mul');
           F64x2.mul(a, b, out);
           return out;
       }
       if (a instanceof F64x3) {
           if (!(b instanceof F64x3) || !(out instanceof F64x3))
-              mixedBackends$2('mul');
+              mixedBackends('mul');
           F64x3.mul(a, b, out);
           return out;
       }
       if (a instanceof F64x4) {
           if (!(b instanceof F64x4) || !(out instanceof F64x4))
-              mixedBackends$2('mul');
+              mixedBackends('mul');
           F64x4.mul(a, b, out);
           return out;
       }
@@ -4621,7 +4621,7 @@ var Jampary = (function (exports) {
   function destDiv(a, b, out) {
       if (a instanceof Fixed) {
           if (!(b instanceof Fixed) || !(out instanceof Fixed) || a.bits !== b.bits || a.bits !== out.bits)
-              mixedBackends$2('div');
+              mixedBackends('div');
           const yBn = b.bn;
           if (yBn === 0n)
               throw new RangeError('Fixed.div: division by zero');
@@ -4631,25 +4631,25 @@ var Jampary = (function (exports) {
       }
       if (a instanceof F64) {
           if (!(b instanceof F64) || !(out instanceof F64))
-              mixedBackends$2('div');
+              mixedBackends('div');
           out.x = a.x / b.x;
           return out;
       }
       if (a instanceof F64x2) {
           if (!(b instanceof F64x2) || !(out instanceof F64x2))
-              mixedBackends$2('div');
+              mixedBackends('div');
           F64x2.div(a, b, out);
           return out;
       }
       if (a instanceof F64x3) {
           if (!(b instanceof F64x3) || !(out instanceof F64x3))
-              mixedBackends$2('div');
+              mixedBackends('div');
           F64x3.div(a, b, out);
           return out;
       }
       if (a instanceof F64x4) {
           if (!(b instanceof F64x4) || !(out instanceof F64x4))
-              mixedBackends$2('div');
+              mixedBackends('div');
           F64x4.div(a, b, out);
           return out;
       }
@@ -4658,31 +4658,31 @@ var Jampary = (function (exports) {
   function destUn(op, a, out) {
       if (a instanceof Fixed) {
           if (!(out instanceof Fixed) || a.bits !== out.bits)
-              mixedBackends$2(op);
+              mixedBackends(op);
           Fixed[op](a, out);
           return out;
       }
       if (a instanceof F64) {
           if (!(out instanceof F64))
-              mixedBackends$2(op);
+              mixedBackends(op);
           F64[op](a, out);
           return out;
       }
       if (a instanceof F64x2) {
           if (!(out instanceof F64x2))
-              mixedBackends$2(op);
+              mixedBackends(op);
           F64x2[op](a, out);
           return out;
       }
       if (a instanceof F64x3) {
           if (!(out instanceof F64x3))
-              mixedBackends$2(op);
+              mixedBackends(op);
           F64x3[op](a, out);
           return out;
       }
       if (a instanceof F64x4) {
           if (!(out instanceof F64x4))
-              mixedBackends$2(op);
+              mixedBackends(op);
           F64x4[op](a, out);
           return out;
       }
@@ -4763,4 +4763,4 @@ var Jampary = (function (exports) {
 
   return exports;
 
-}({}));
+})({});
