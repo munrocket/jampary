@@ -3,9 +3,9 @@ import { wgslF32x2 } from './f32x2.wgsl.js';
 import { wgslF32x3 } from './f32x3.wgsl.js';
 import { wgslF32x4 } from './f32x4.wgsl.js';
 import { fixedPrelude } from './fixed.js';
-import { initWebGPU, hasHardwareFma } from './fma.wgsl.js';
+import { initWebGPU, hasHardwareFma, hasFloatExpansion } from './fma.wgsl.js';
 
-export { initWebGPU, hasHardwareFma };
+export { initWebGPU, hasHardwareFma, hasFloatExpansion };
 
 const expansion = {
   1: { src: wgslF32, vec: 'f32', tag: '11', from: 'x', to: 'a.v' },
@@ -45,6 +45,13 @@ export function wgslPrelude(limbs, options) {
   const n = Number(limbs);
   if (!Number.isInteger(n) || n < 1) {
     throw new Error('wgslPrelude: limb count must be a positive integer');
+  }
+  const hasExplicitOverride = typeof options === 'boolean' || (
+    options && typeof options === 'object' &&
+    (typeof options.fma === 'boolean' || typeof options.guard === 'string')
+  );
+  if (n >= 2 && n <= 4 && !hasFloatExpansion() && !hasExplicitOverride) {
+    return fixedPrelude(n);
   }
   if (n <= 4) return expansionPrelude(n, options);
   return fixedPrelude(n);

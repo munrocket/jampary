@@ -1,26 +1,11 @@
 // Quad-single (Float32x4) arithmetic for WebGPU.
 // In webgpu is all operations fused so precise add11/sub11/mul11/div11 needed.
 
-import { HW_FMA, SW_FMA, resolveFma } from './fma.wgsl.js';
+import {
+  FAST_TWO_SUM_WGSL, GUARD_BITCAST_XOR, GUARD_SELECT, SW_FMA, TWO_SUM_WGSL,
+  guardCore, hwFmaBlock, resolveFma, resolveGuard,
+} from './fma.wgsl.js';
 import { expansionMath } from './math.wgsl.js';
-
-const HEAD_F32X4 = /* wgsl */ `
-fn add11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a + b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
-fn sub11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a - b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
-fn mul11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a * b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
-fn div11(a: f32, b: f32) -> f32 { let u = bitcast<u32>(a / b); return bitcast<f32>(select(u, 0u, u == 0x80000000u)); }
-
-fn fastTwoSum(a: f32, b: f32) -> vec2f {
-  let s = add11(a, b);
-  return vec2f(s, sub11(b, sub11(s, a)));
-}
-
-fn twoSum(a: f32, b: f32) -> vec2f {
-  let s = add11(a, b);
-  let b1 = sub11(s, a);
-  return vec2f(s, add11(sub11(b, b1), sub11(a, sub11(s, b1))));
-}
-`;
 
 const BODY_F32X4 = /* wgsl */ `
 fn add44(X: vec4f, Y: vec4f) -> vec4f {
@@ -225,9 +210,20 @@ fn div44(X: vec4f, Y: vec4f) -> vec4f {
 }
 ` + expansionMath(4);
 
-const PRELUDE_HW = HEAD_F32X4 + HW_FMA + BODY_F32X4;
-const PRELUDE_SW = HEAD_F32X4 + SW_FMA + BODY_F32X4;
+function buildPreludes(guard) {
+  const head = guardCore(guard) + FAST_TWO_SUM_WGSL + TWO_SUM_WGSL;
+  return {
+    hw: head + hwFmaBlock(guard) + BODY_F32X4,
+    sw: head + SW_FMA + BODY_F32X4,
+  };
+}
+
+const PRELUDES = {
+  [GUARD_SELECT]: buildPreludes(GUARD_SELECT),
+  [GUARD_BITCAST_XOR]: buildPreludes(GUARD_BITCAST_XOR),
+};
 
 export function wgslF32x4(options) {
-  return resolveFma(options) ? PRELUDE_HW : PRELUDE_SW;
+  const entry = PRELUDES[resolveGuard(options)];
+  return resolveFma(options) ? entry.hw : entry.sw;
 }

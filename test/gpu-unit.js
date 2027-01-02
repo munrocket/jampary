@@ -1,5 +1,6 @@
 import { fixedPrelude } from '../src/webgpu/fixed.js';
-import { initWebGPU, hasHardwareFma, wgslPrelude } from '../src/webgpu/jampary.js';
+import { GUARD_BITCAST_XOR, GUARD_SELECT } from '../src/webgpu/fma.wgsl.js';
+import { initWebGPU, hasHardwareFma, hasFloatExpansion, wgslPrelude } from '../src/webgpu/jampary.js';
 import { test } from './zora.js';
 import { fmaMode } from './scripts/fma-badge.js';
 import { MPFR_OP, loadMpfrOracle } from './scripts/wasm-loader.js';
@@ -140,6 +141,9 @@ const MPFR_MATH_OPS = [
   { name: 'inv(1.375)', op: 'inv', mpfrId: MPFR_OP.inv, args: ['1.375'] },
   { name: 'sqr(-1.375)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['-1.375'] },
   { name: 'sqr(3.140625)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['3.140625'] },
+  { name: 'sqr(1+2^-23)', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['1.00000011920928955078125'] },
+  { name: 'sqr(fl(4/3))', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['1.33333337306976318359375'] },
+  { name: 'sqr(fl(pi))', op: 'sqr', mpfrId: MPFR_OP.sqr, args: ['3.1415927410125732421875'] },
   // sqrt
   { name: 'sqrt(2.25)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2.25'] },
   { name: 'sqrt(2)', op: 'sqrt', mpfrId: MPFR_OP.sqrt, args: ['2'] },
@@ -660,17 +664,22 @@ async function createPipeline(device, module, entryPoint) {
   return device.createComputePipeline(desc);
 }
 
+function effectiveKind(tier) {
+  return tier.kind === 'real' && tier.limbs >= 2 && !hasFloatExpansion() ? 'fixed' : tier.kind;
+}
+
 function tierStride(tier) {
-  return tier.kind === 'fixed' ? tier.limbs + 3 : tier.limbs;
+  return effectiveKind(tier) === 'fixed' ? tier.limbs + 3 : tier.limbs;
 }
 
 // Separate entry points keep Tint's SingleEntryPoint pruning intact so DXC
 // never inlines and unrolls sin + cos + exp + log + pow into one huge kernel.
 function buildTierWgsl(tier) {
   const libCode = tier.lib();
-  const zeroVal = tier.kind === 'fixed' ? 'fixedZero()' : 'fromF32(0.0)';
+  const kind = effectiveKind(tier);
+  const zeroVal = kind === 'fixed' ? 'fixedZero()' : 'fromF32(0.0)';
   let storeBody;
-  if (tier.kind === 'fixed') {
+  if (kind === 'fixed') {
     storeBody = [
       `  outw[base] = bitcast<u32>(toF32(v));`,
       `  outw[base + 1u] = bitcast<u32>(v.sign);`,
@@ -682,10 +691,10 @@ function buildTierWgsl(tier) {
   } else {
     storeBody = `  for (var l = 0u; l < ${tier.limbs}u; l++) { outw[base + l] = bitcast<u32>(v.v[l]); }`;
   }
-  const fmaGuard = tier.kind === 'real'
+  const fmaGuard = kind === 'real'
     ? `\n  if (code == 11u) { outw[base] = bitcast<u32>(fma111(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]), bitcast<f32>(inw[off + 3u]))); return; }`
     : '';
-  const eftGuard = tier.kind === 'real' && tier.limbs >= 2
+  const eftGuard = kind === 'real' && tier.limbs >= 2
     ? [
         `\n  if (code == 12u) { let r = twoSum(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`,
         `\n  if (code == 13u) { let r = fastTwoSum(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`,
@@ -795,9 +804,10 @@ async function executeTierPass(device, tier) {
     return outBase;
   }
 
+  const kind = effectiveKind(tier);
   const handles = {
-    fmaEdges: tier.fmaEdges.map(addCall),
-    eftCases: tier.eftCases.map(addCall),
+    fmaEdges: kind === 'real' ? tier.fmaEdges.map(addCall) : [],
+    eftCases: kind === 'real' ? tier.eftCases.map(addCall) : [],
     arith: tier.arith.map(addCall),
     math: tier.math.map(addCall),
     prelude: PRELUDE_OPS.map(addCall),
@@ -907,11 +917,28 @@ function assertCase(t, c, got) {
   else t.equal(`got ${got}`, `expected ${c.expect}`, c.name);
 }
 
-async function runFmaBackendCheck(t, device, useHwFma) {
-  const tag = useHwFma ? 'hw_fma' : 'sw_fma';
+const TWO_PROD_SELF_CASES = [
+  { rawArgs: [0x3f800001], expect: [0x3f800002, 0x28800000], name: 'twoProd(x, x) same-SSA (1+2^-23)^2' },
+  { rawArgs: [0x3f800801], expect: [0x3f801003, 0xb37fbffc], name: 'twoProd(x, x) same-SSA (1+2^-12+2^-23)^2' },
+  { rawArgs: [f32Bits(Math.PI)], expect: refTwoProd(Math.PI, Math.PI), name: 'twoProd(x, x) same-SSA fl(pi)^2' },
+  { rawArgs: [f32Bits(1 / 3)], expect: refTwoProd(1 / 3, 1 / 3), name: 'twoProd(x, x) same-SSA fl(1/3)^2' },
+];
+
+const MUL22_SELF_CASES = [
+  { rawArgs: [0x3f800001], expect: [0x3f800002, 0x28800000], name: 'mul22(vx, vx) same-SSA (1+2^-23)^2' },
+  { rawArgs: [0x3f800801], expect: [0x3f801003, 0xb37fbffc], name: 'mul22(vx, vx) same-SSA (1+2^-12+2^-23)^2' },
+];
+
+const MUL22_SCALE_CASES = [
+  { rawArgs: [0x3fe48000], expect: [0x3e36cccd, 0xb14ccccd], name: 'mul22(constScale, 1.78515625)' },
+];
+
+async function runFmaBackendCheck(t, device, useHwFma, guard) {
+  const tag = `${useHwFma ? 'hw_fma' : 'sw_fma'}:${guard}`;
   const twoProdCases = EFT_CASES.filter(c => c.op === 'twoProd');
   const splitCases = useHwFma ? [] : DEKKER_SPLIT_CASES;
-  const total = FMA_EDGE_CASES.length + twoProdCases.length + splitCases.length;
+  const total = FMA_EDGE_CASES.length + twoProdCases.length + TWO_PROD_SELF_CASES.length
+    + MUL22_SELF_CASES.length + MUL22_SCALE_CASES.length + splitCases.length;
 
   const packedIn = new Uint32Array(total * 4);
   let idx = 0;
@@ -931,6 +958,30 @@ async function runFmaBackendCheck(t, device, useHwFma) {
     packedIn[o + 3] = 0;
     idx++;
   }
+  for (const c of TWO_PROD_SELF_CASES) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (3 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = 0;
+    packedIn[o + 3] = 0;
+    idx++;
+  }
+  for (const c of MUL22_SELF_CASES) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (4 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = 0;
+    packedIn[o + 3] = 0;
+    idx++;
+  }
+  for (const c of MUL22_SCALE_CASES) {
+    const o = idx * 4;
+    packedIn[o] = (idx * 2) | (5 << 20);
+    packedIn[o + 1] = c.rawArgs[0] >>> 0;
+    packedIn[o + 2] = 0;
+    packedIn[o + 3] = 0;
+    idx++;
+  }
   for (const c of splitCases) {
     const o = idx * 4;
     packedIn[o] = (idx * 2) | (2 << 20);
@@ -943,7 +994,7 @@ async function runFmaBackendCheck(t, device, useHwFma) {
   const splitBranch = useHwFma
     ? ''
     : `\n  if (code == 2u) { let r = dekkerSplit(bitcast<f32>(inw[off + 1u])); outw[base] = bitcast<u32>(r[0]); outw[base + 1u] = bitcast<u32>(r[1]); return; }`;
-  const code = `${wgslPrelude(2, { fma: useHwFma })}
+  const code = `${wgslPrelude(2, { fma: useHwFma, guard })}
 @group(0) @binding(0) var<storage, read> inw: array<u32>;
 @group(0) @binding(1) var<storage, read_write> outw: array<u32>;
 
@@ -959,6 +1010,28 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   if (code == 1u) {
     let r = twoProd(bitcast<f32>(inw[off + 1u]), bitcast<f32>(inw[off + 2u]));
+    outw[base] = bitcast<u32>(r[0]);
+    outw[base + 1u] = bitcast<u32>(r[1]);
+    return;
+  }
+  if (code == 3u) {
+    let x = bitcast<f32>(inw[off + 1u]);
+    let r = twoProd(x, x);
+    outw[base] = bitcast<u32>(r[0]);
+    outw[base + 1u] = bitcast<u32>(r[1]);
+    return;
+  }
+  if (code == 4u) {
+    let x = bitcast<f32>(inw[off + 1u]);
+    let vx = vec2f(x, 0.0);
+    let r = mul22(vx, vx);
+    outw[base] = bitcast<u32>(r[0]);
+    outw[base + 1u] = bitcast<u32>(r[1]);
+    return;
+  }
+  if (code == 5u) {
+    let scale = vec2f(0.1, -1.4901161193847656e-9);
+    let r = mul22(scale, vec2f(bitcast<f32>(inw[off + 1u]), 0.0));
     outw[base] = bitcast<u32>(r[0]);
     outw[base + 1u] = bitcast<u32>(r[1]);
     return;
@@ -1028,6 +1101,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     else t.equal(`(${hex32(gotHi)}, ${hex32(gotLo)})`, `(${hex32(expHi)}, ${hex32(expLo)})`, label);
     outIdx++;
   }
+  for (const c of [...TWO_PROD_SELF_CASES, ...MUL22_SELF_CASES, ...MUL22_SCALE_CASES]) {
+    const gotHi = normZeroBits(words[outIdx * 2]);
+    const gotLo = normZeroBits(words[outIdx * 2 + 1]);
+    const [expHi, expLo] = c.expect;
+    const label = `${tag} ${c.name}`;
+    if (gotHi === expHi && gotLo === expLo) t.ok(true, label);
+    else t.equal(`(${hex32(gotHi)}, ${hex32(gotLo)})`, `(${hex32(expHi)}, ${hex32(expLo)})`, label);
+    outIdx++;
+  }
   for (const c of splitCases) {
     const gotHi = normZeroBits(words[outIdx * 2]);
     const gotLo = normZeroBits(words[outIdx * 2 + 1]);
@@ -1043,6 +1125,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 async function runFmaInitPass(t, device) {
   t.equal(initCalls, 1, 'initWebGPU probe runs once per page');
   t.equal(typeof hasHardwareFma(), 'boolean', 'hasHardwareFma() returns boolean');
+  t.equal(typeof hasFloatExpansion(), 'boolean', 'hasFloatExpansion() returns boolean');
   t.equal(fmaMode(), hasHardwareFma() ? 'hw_fma' : 'sw_fma', 'page reports ' + fmaMode());
 
   for (const limbs of [1, 2, 3, 4]) {
@@ -1051,13 +1134,17 @@ async function runFmaInitPass(t, device) {
     const hw = wgslPrelude(limbs, { fma: true });
     t.equal(/\bfma\s*\(/.test(hw), true, `wgslPrelude(${limbs}, { fma: true }) uses hardware fma()`);
   }
+  t.ok(wgslPrelude(2, { guard: GUARD_SELECT }).includes('select(s, -s, s == 0.0)'), 'guard: select emits select_zero');
+  t.ok(wgslPrelude(2, { guard: GUARD_BITCAST_XOR }).includes('u ^ 0x80000000u'), 'guard: bitcast_xor emits xor guard');
   t.equal(wgslPrelude(5), fixedPrelude(5), 'wgslPrelude(5) delegates to fixedPrelude(5)');
 
-  // Always exercise software FMA (dekkerSplit + software twoProd + software fma111) on GPU.
-  await runFmaBackendCheck(t, device, false);
-  // Also exercise explicit hardware FMA backend when the GPU supports single-rounded fma().
+  // Always exercise both guards on software FMA (dekkerSplit + software twoProd + software fma111).
+  await runFmaBackendCheck(t, device, false, GUARD_SELECT);
+  await runFmaBackendCheck(t, device, false, GUARD_BITCAST_XOR);
+  // Also exercise both guards on hardware FMA when the GPU supports single-rounded fma().
   if (hasHardwareFma()) {
-    await runFmaBackendCheck(t, device, true);
+    await runFmaBackendCheck(t, device, true, GUARD_SELECT);
+    await runFmaBackendCheck(t, device, true, GUARD_BITCAST_XOR);
   }
 }
 
@@ -1078,15 +1165,16 @@ async function runTierSuite(t, device, tier) {
   }
 
   const { words, handles } = res;
+  const kind = effectiveKind(tier);
 
-  for (let i = 0; i < tier.fmaEdges.length; i++) {
+  for (let i = 0; i < handles.fmaEdges.length; i++) {
     const edge = tier.fmaEdges[i];
     const got = normZeroBits(words[handles.fmaEdges[i]]);
     const label = `${tier.id} ${edge.name}`;
     if (got === edge.expect) t.ok(true, label);
     else t.equal(hex32(got), hex32(edge.expect), label);
   }
-  for (let i = 0; i < tier.eftCases.length; i++) {
+  for (let i = 0; i < handles.eftCases.length; i++) {
     const c = tier.eftCases[i];
     const base = handles.eftCases[i];
     const gotHi = normZeroBits(words[base]);
@@ -1116,7 +1204,7 @@ async function runTierSuite(t, device, tier) {
   for (let i = 0; i < MPFR_MATH_OPS.length; i++) {
     const op = MPFR_MATH_OPS[i];
     const base = handles.mpfr[i];
-    const gotStr = tier.kind === 'fixed'
+    const gotStr = kind === 'fixed'
       ? fixedWordsToDecimal(words, base + 1, tier.limbs, tier.places)
       : expansionWordsToDecimal(words, base, tier.limbs, tier.places);
     const chk = mpfr.check(op.mpfrId, op.args, gotStr, Math.max(tier.places, 48));
