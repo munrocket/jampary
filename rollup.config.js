@@ -1,53 +1,143 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import typescript from 'rollup-plugin-typescript2';
+import { execFileSync } from 'child_process';
 
-const tsconfig = {
-  "compilerOptions": {
-    "target": "esnext",
-    "module": "es6",
-    "moduleResolution": "node",
-    "noImplicitAny": true,
-    "removeComments": true,
-    "preserveConstEnums": true,
-    "outDir": "./dist",
-    "declarationDir": "./dist",
-    "sourceMap": false,
-    "declaration": true,
-    "lib": ["es2018", "esnext.bigint"]
-  },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/webgpu.ts", "src/webgpu", "node_modules", "**/*.spec.ts"]
-}
+const SRC_DIR = path.resolve('src');
+const DIST_DIR = path.resolve('dist');
+const TSC_BIN = path.resolve('node_modules/.bin/tsc');
 
-// Only the optional WebGPU target needs browser and device types.
-const webgpuConfig = {
+const baseOptions = {
+  target: 'esnext',
+  module: 'esnext',
+  moduleResolution: 'bundler',
+  noImplicitAny: true,
+  removeComments: true,
+  preserveConstEnums: true,
+  sourceMap: false,
+  declaration: true,
+  rootDir: SRC_DIR,
+  lib: ['es2018', 'esnext.bigint'],
+};
+
+const coreTsconfig = {
+  compilerOptions: baseOptions,
+  include: ['src/**/*.ts'],
+  exclude: ['src/webgpu.ts', 'src/webgpu', 'node_modules', '**/*.spec.ts'],
+};
+
+// TS 7's dom lib includes WebGPU globals (GPUDevice, navigator.gpu, etc.).
+const webgpuTsconfig = {
   compilerOptions: {
-    ...tsconfig.compilerOptions,
-    lib: [...tsconfig.compilerOptions.lib, 'dom'],
+    ...baseOptions,
+    lib: [...baseOptions.lib, 'dom'],
     types: [],
     newLine: 'lf',
     strict: true,
   },
-  // Load the WebGPU globals for this build without adding a triple-slash
-  // dependency to the emitted declarations. Newer DOM libs include them.
-  files: ['node_modules/@webgpu/types/dist/index.d.ts'],
   include: ['src/webgpu.ts', 'src/webgpu/**/*.ts'],
 };
 
-function tsPlugin(config = tsconfig) {
-  return typescript({ tsconfigOverride: config, useTsconfigDeclarationDir: true });
+const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts', 'mandel.d.ts', 'webgpu.d.ts']);
+
+function listTsFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listTsFiles(full));
+    else if (entry.name.endsWith('.ts')) out.push(full);
+  }
+  return out;
 }
 
-const PUBLIC_DTS = new Set(['jampary.d.ts', 'math.d.ts', 'mandel.d.ts', 'webgpu.d.ts']);
+function createCompiler(config) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jampary-tsc-'));
+  const outDir = path.join(tmpDir, 'out');
+  const configPath = path.join(tmpDir, 'tsconfig.json');
+  const resolved = {
+    ...config,
+    compilerOptions: {
+      ...config.compilerOptions,
+      outDir,
+      declarationDir: outDir,
+    },
+    include: config.include.map((p) => path.resolve(p)),
+    exclude: config.exclude ? config.exclude.map((p) => path.resolve(p)) : undefined,
+  };
+  fs.writeFileSync(configPath, JSON.stringify(resolved, null, 2));
+
+  let built = false;
+  const compile = () => {
+    if (built) return;
+    fs.rmSync(outDir, { recursive: true, force: true });
+    execFileSync(TSC_BIN, ['-p', configPath], { stdio: 'inherit' });
+    built = true;
+  };
+
+  process.on('exit', () => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  return {
+    outDir,
+    compile,
+    invalidate() { built = false; },
+  };
+}
+
+const coreCompiler = createCompiler(coreTsconfig);
+const webgpuCompiler = createCompiler(webgpuTsconfig);
+
+function tsPlugin(compiler = coreCompiler, dtsName) {
+  return {
+    name: 'tsc7',
+    watchChange() {
+      compiler.invalidate();
+    },
+    buildStart() {
+      compiler.compile();
+      for (const file of listTsFiles(SRC_DIR)) {
+        this.addWatchFile(file);
+      }
+    },
+    resolveId(source, importer) {
+      if (!importer || !importer.startsWith(SRC_DIR) || !source.startsWith('.')) return null;
+      const base = path.resolve(path.dirname(importer), source);
+      const candidates = [
+        base.endsWith('.js') ? base.slice(0, -3) + '.ts' : null,
+        base + '.ts',
+        path.join(base, 'index.ts'),
+        base,
+      ];
+      for (const candidate of candidates) {
+        if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      }
+      return null;
+    },
+    load(id) {
+      if (!id.startsWith(SRC_DIR) || !id.endsWith('.ts')) return null;
+      const rel = path.relative(SRC_DIR, id).replace(/\.ts$/, '.js');
+      return fs.readFileSync(path.join(compiler.outDir, rel), 'utf8');
+    },
+    writeBundle() {
+      if (!dtsName || !PUBLIC_DTS.has(dtsName)) return;
+      fs.mkdirSync(DIST_DIR, { recursive: true });
+      fs.copyFileSync(
+        path.join(compiler.outDir, dtsName),
+        path.join(DIST_DIR, dtsName)
+      );
+    },
+  };
+}
 
 function pruneDeclarations() {
   return {
     name: 'prune-declarations',
     writeBundle() {
-      const dist = path.resolve('dist');
-      for (const name of fs.readdirSync(dist)) {
-        const fullPath = path.join(dist, name);
+      for (const name of fs.readdirSync(DIST_DIR)) {
+        const fullPath = path.join(DIST_DIR, name);
         if (fs.statSync(fullPath).isDirectory()) {
           fs.rmSync(fullPath, { recursive: true, force: true });
         } else if (name.endsWith('.d.ts') && !PUBLIC_DTS.has(name)) {
@@ -69,7 +159,7 @@ export default [
       { file: 'dist/jampary.js', name: 'Jampary', format: 'iife', exports: 'named' },
       { file: 'dist/jampary.esm.js', name: 'Jampary', format: 'esm', exports: 'named' },
     ],
-    plugins: [ tsPlugin(), pruneDeclarations() ]
+    plugins: [ tsPlugin(coreCompiler, 'jampary.d.ts'), pruneDeclarations() ]
   },
   {
     input: 'src/math.ts',
@@ -90,7 +180,7 @@ export default [
         paths: (id) => isCoreModule(id) ? './jampary.esm.js' : id,
       },
     ],
-    plugins: [ tsPlugin(), pruneDeclarations() ]
+    plugins: [ tsPlugin(coreCompiler, 'math.d.ts'), pruneDeclarations() ]
   },
   {
     input: 'src/mandel.ts',
@@ -111,7 +201,7 @@ export default [
         paths: (id) => isCoreModule(id) ? './jampary.esm.js' : id,
       },
     ],
-    plugins: [ tsPlugin(), pruneDeclarations() ]
+    plugins: [ tsPlugin(coreCompiler, 'mandel.d.ts'), pruneDeclarations() ]
   },
   {
     input: 'src/webgpu.ts',
@@ -119,6 +209,6 @@ export default [
       { file: 'dist/webgpu.js', name: 'JamparyWebGPU', format: 'iife', exports: 'named' },
       { file: 'dist/webgpu.esm.js', format: 'esm' },
     ],
-    plugins: [ tsPlugin(webgpuConfig), pruneDeclarations() ]
+    plugins: [ tsPlugin(webgpuCompiler, 'webgpu.d.ts'), pruneDeclarations() ]
   }
 ];

@@ -14,7 +14,8 @@
       comment === 'not ok' ||
       comment.indexOf('success:') === 0 ||
       comment.indexOf('skipped:') === 0 ||
-      comment.indexOf('failure:') === 0;
+      comment.indexOf('failure:') === 0 ||
+      /^(?:tests|pass|fail|skip)\s+\d+$/.test(comment);
   }
 
   function View(root, accept) {
@@ -342,7 +343,7 @@
     }
     for (var i = 0; i < views.length; i++) views[i].line(line);
     var trimmed = line.trim();
-    if (trimmed.indexOf('# failure:') === 0) finish();
+    if (trimmed.indexOf('# failure:') === 0 || /^# skip\s+\d+$/.test(trimmed)) finish();
     else if (!finished && trimmed.indexOf('Bail out!') === 0) {
       if (gpuView) gpuView.fail++;
       else if (cpuView) cpuView.fail++;

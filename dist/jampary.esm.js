@@ -682,6 +682,10 @@ function formatFixed(bn, bits, sig, forceScientific, keepTrailingZeros = false) 
     return finishFormat(neg, exp10, scaled, d, forceScientific, keepTrailingZeros);
 }
 class Fixed {
+    bn;
+    bits;
+    sh;
+    sig;
     constructor(bn = 0n, bits = DEFAULT_BITS, sig = 0) {
         this.bn = bn;
         this.bits = bits;
@@ -1832,11 +1836,12 @@ function oneSqr(a, out) {
     out.lo = LO;
 }
 class F64 {
+    static get MAX_ORBIT_DIGITS() { return 15; }
+    static get DIGITS() { return 15; }
+    x;
     constructor(x = 0.0) {
         this.x = x;
     }
-    static get MAX_ORBIT_DIGITS() { return 15; }
-    static get DIGITS() { return 15; }
     set(x) {
         this.x = x;
         return this;
@@ -2152,12 +2157,14 @@ function formatDoubleFast(X, d, forceScientific, keepTrailingZeros) {
     return assembleDecimal(neg, exp10, raw, d, forceScientific, keepTrailingZeros);
 }
 class F64x2 {
+    static get MAX_ORBIT_DIGITS() { return 26; }
+    static get DIGITS() { return 31; }
+    hi;
+    lo;
     constructor(hi = 0.0, lo = 0.0) {
         this.hi = hi;
         this.lo = lo;
     }
-    static get MAX_ORBIT_DIGITS() { return 26; }
-    static get DIGITS() { return 31; }
     set(hi, lo = 0.0) {
         this.hi = hi;
         this.lo = lo;
@@ -2990,13 +2997,16 @@ function tdMul2(a0, a1, a2, b0, b1, out) {
     return mul33(a0, a1, a2, b0, b1, 0.0, out);
 }
 class F64x3 {
+    static get MAX_ORBIT_DIGITS() { return 41; }
+    static get DIGITS() { return 47; }
+    x0;
+    x1;
+    x2;
     constructor(x0 = 0.0, x1 = 0.0, x2 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;
         this.x2 = x2;
     }
-    static get MAX_ORBIT_DIGITS() { return 41; }
-    static get DIGITS() { return 47; }
     set(x0, x1 = 0.0, x2 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;
@@ -3925,14 +3935,18 @@ function qdMul2(a0, a1, a2, a3, b0, b1, out) {
     return mul44(a0, a1, a2, a3, b0, b1, 0.0, 0.0, out);
 }
 class F64x4 {
+    static get MAX_ORBIT_DIGITS() { return 56; }
+    static get DIGITS() { return 63; }
+    x0;
+    x1;
+    x2;
+    x3;
     constructor(x0 = 0.0, x1 = 0.0, x2 = 0.0, x3 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;
         this.x2 = x2;
         this.x3 = x3;
     }
-    static get MAX_ORBIT_DIGITS() { return 56; }
-    static get DIGITS() { return 63; }
     set(x0, x1 = 0.0, x2 = 0.0, x3 = 0.0) {
         this.x0 = x0;
         this.x1 = x1;

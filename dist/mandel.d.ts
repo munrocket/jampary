@@ -1,7 +1,7 @@
 import { Real, RealSpec } from './jampary';
-declare type float = number;
-declare type int = number;
-export declare type CsqrAddStep = (zx: Real, zy: Real, xx: Real, yy: Real, xy: Real, cx: Real, cy: Real) => void;
+type float = number;
+type int = number;
+export type CsqrAddStep = (zx: Real, zy: Real, xx: Real, yy: Real, xy: Real, cx: Real, cy: Real) => void;
 export interface MandelOrbitOptions {
     cx: Real;
     cy: Real;

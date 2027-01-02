@@ -8,6 +8,13 @@
   <link rel="icon" href="data:," />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans" rel="stylesheet">
   <link rel="stylesheet" href="./scripts/tap-view.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "node:util": "data:text/javascript,export function styleText(_format, text) { return text; }"
+      }
+    }
+  </script>
 </head>
 <body data-title="Unit Tests">
   <script src="./scripts/nav.js"></script>

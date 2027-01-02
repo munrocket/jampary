@@ -1,7 +1,7 @@
-declare type float = number;
-declare type int = number;
-export declare type RealSpec = int | BackendTier;
-export declare type BackendTier = 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed';
+type float = number;
+type int = number;
+export type RealSpec = int | BackendTier;
+export type BackendTier = 'f64' | 'f64x2' | 'f64x3' | 'f64x4' | 'fixed';
 export interface FrexpParts {
     m: float;
     e: int;
@@ -43,8 +43,8 @@ export interface Real {
     ge(y: Real): boolean;
     le(y: Real): boolean;
 }
-export declare type RealValue = Real;
-export declare type RealInput = Real | float | string | bigint;
+export type RealValue = Real;
+export type RealInput = Real | float | string | bigint;
 export declare const NUM_MAX_DIGITS: number;
 export declare const DD_MAX_DIGITS: number;
 export declare const TD_MAX_DIGITS: number;

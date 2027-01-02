@@ -1,6 +1,6 @@
 {
   "name": "jampary",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Modern arbitrary-precision arithmetic library using floating-point expansions.",
   "author": "munrocket",
   "license": "MIT",
@@ -39,13 +39,11 @@
     "test:timings": "node ./test/scripts/timings.js"
   },
   "devDependencies": {
-    "@webgpu/types": "0.1.74",
     "playwright": "^1.66.1",
     "rollup": "^5.0.0",
-    "rollup-plugin-typescript2": "^0.37.0",
     "servez": "^2.0.0",
-    "typescript": "^3.7.4",
-    "zora": "^3.1.8"
+    "typescript": "^7.1.2",
+    "zora": "^6.0.4"
   },
   "keywords": [
     "bigfloat",
