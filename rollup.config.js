@@ -47,8 +47,11 @@ function pruneDeclarations() {
     writeBundle() {
       const dist = path.resolve('dist');
       for (const name of fs.readdirSync(dist)) {
-        if (name.endsWith('.d.ts') && !PUBLIC_DTS.has(name)) {
-          fs.unlinkSync(path.join(dist, name));
+        const fullPath = path.join(dist, name);
+        if (fs.statSync(fullPath).isDirectory()) {
+          fs.rmSync(fullPath, { recursive: true, force: true });
+        } else if (name.endsWith('.d.ts') && !PUBLIC_DTS.has(name)) {
+          fs.unlinkSync(fullPath);
         }
       }
     },

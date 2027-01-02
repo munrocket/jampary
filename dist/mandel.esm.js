@@ -1,16 +1,16 @@
 import { Real, backendTierFor } from './jampary.esm.js';
 
-function mixedBackends(op) {
+function mixedBackends$1(op) {
     throw new TypeError(`${op}: mixed backends`);
 }
 const LOG2_10 = Math.LOG2E * Math.LN10;
-const LOG10_2 = Math.LOG10E * Math.LN2;
+const LOG10_2$1 = Math.LOG10E * Math.LN2;
 const GUARD_BITS = 16;
 const DEFAULT_BITS = 64;
 const INV_2_64 = 2 ** -64;
 const TWO_52 = 2 ** 52;
 const TWO_54 = 2 ** 54;
-const _frexpTmp = { m: 0, e: 0 };
+const _frexpTmp$1 = { m: 0, e: 0 };
 const INV_POW2 = new Float64Array(1023);
 for (let i = 0; i <= 1022; i++)
     INV_POW2[i] = 2 ** -i;
@@ -19,8 +19,8 @@ const _blBits = [];
 const _blShift = [];
 const _blPow = [];
 let _blLen = 0;
-const _f64Buf = new Float64Array(1);
-const _u32Buf = new Uint32Array(_f64Buf.buffer);
+const _f64Buf$1 = new Float64Array(1);
+const _u32Buf = new Uint32Array(_f64Buf$1.buffer);
 const _shiftArr = new Array(4096);
 const _shiftMap = new Map();
 const _drop64Arr = new Array(4096);
@@ -386,7 +386,7 @@ function isqrt(n) {
 function f64ToFixedBigInt(x, bits) {
     if (x === 0 || !Number.isFinite(x))
         return 0n;
-    _f64Buf[0] = x;
+    _f64Buf$1[0] = x;
     const lo = _u32Buf[0];
     const hi = _u32Buf[1];
     const neg = (hi >>> 31) !== 0;
@@ -411,12 +411,12 @@ function f64ToFixedBigInt(x, bits) {
 function minBitsForFloat64(x) {
     if (x === 0 || !Number.isFinite(x))
         return DEFAULT_BITS;
-    _f64Buf[0] = x;
+    _f64Buf$1[0] = x;
     const expBits = (_u32Buf[1] >>> 20) & 0x7ff;
     const exp = expBits === 0 ? -1074 : expBits - 1075;
     if (exp >= -DEFAULT_BITS)
         return DEFAULT_BITS;
-    return ((-exp) + 63) & ~63;
+    return ((-exp) + 63) & -64;
 }
 function binToNumber(bn, bits, drop64) {
     if (bn === 0n)
@@ -663,7 +663,7 @@ function formatFixed(bn, bits, sig, forceScientific, keepTrailingZeros = false) 
         }
     }
     const bl = bitLength(mag);
-    let exp10 = Math.floor((bl - 1 - bits) * LOG10_2);
+    let exp10 = Math.floor((bl - 1 - bits) * LOG10_2$1);
     let scaled = computeScaledDigits(mag, bits, d, exp10);
     if (scaled >= hiBound) {
         exp10 += 1;
@@ -701,7 +701,7 @@ class Fixed {
     }
     copy(X) {
         if (!(X instanceof Fixed) || X.bits !== this.bits)
-            mixedBackends('copy');
+            mixedBackends$1('copy');
         this.bn = X.bn;
         this.sig = X.sig;
         return this;
@@ -760,15 +760,15 @@ class Fixed {
         return this;
     }
     static get LOG2_10() { return LOG2_10; }
-    static get LOG10_2() { return LOG10_2; }
+    static get LOG10_2() { return LOG10_2$1; }
     static get GUARD_BITS() { return GUARD_BITS; }
     static get DEFAULT_BITS() { return DEFAULT_BITS; }
     static bitsForDigits(digits, align64 = true) {
         const raw = Math.ceil(Math.max(2, digits | 0) * LOG2_10) + GUARD_BITS;
-        return align64 ? (raw + 63) & ~63 : raw;
+        return align64 ? (raw + 63) & -64 : raw;
     }
     static digitsForBits(bits) {
-        return Math.max(1, Math.floor(Math.max(1, bits - GUARD_BITS) * LOG10_2));
+        return Math.max(1, Math.floor(Math.max(1, bits - GUARD_BITS) * LOG10_2$1));
     }
     static shiftFor(bits) {
         return shiftBig(bits);
@@ -888,7 +888,7 @@ class Fixed {
         const mag10 = decExp + inputSig - 1;
         const minSig = Math.max(inputSig, 18);
         const need = Math.ceil((minSig - mag10) * LOG2_10) + GUARD_BITS;
-        const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & ~63);
+        const b = bits > 0 ? bits : (need <= DEFAULT_BITS ? DEFAULT_BITS : (need + 63) & -64);
         const decInt = BigInt(rawDigits);
         let mag;
         if (decExp >= 0) {
@@ -1046,8 +1046,8 @@ class Fixed {
     log10Abs() {
         if (this.bn === 0n)
             return -Infinity;
-        this.frexp(_frexpTmp);
-        return (Math.log2(Math.abs(_frexpTmp.m)) + _frexpTmp.e) * LOG10_2;
+        this.frexp(_frexpTmp$1);
+        return (Math.log2(Math.abs(_frexpTmp$1.m)) + _frexpTmp$1.e) * LOG10_2$1;
     }
     negLog10Abs() {
         if (this.bn === 0n)
@@ -1253,7 +1253,7 @@ class Fixed {
             out.bn = xBn >> 1n;
         }
         else {
-            _f64Buf[0] = f;
+            _f64Buf$1[0] = f;
             const lo = _u32Buf[0];
             const hi = _u32Buf[1];
             const neg = (hi >>> 31) !== 0;
@@ -1368,28 +1368,28 @@ class Fixed {
     isZero() { return this.bn === 0n; }
     add(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('add');
+            mixedBackends$1('add');
         this.bn += y.bn;
         this.sig = 0;
         return this;
     }
     sub(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('sub');
+            mixedBackends$1('sub');
         this.bn -= y.bn;
         this.sig = 0;
         return this;
     }
     mul(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('mul');
+            mixedBackends$1('mul');
         this.bn = (this.bn * y.bn) >> this.sh;
         this.sig = 0;
         return this;
     }
     div(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('div');
+            mixedBackends$1('div');
         const yBn = y.bn;
         if (yBn === 0n)
             throw new RangeError('Fixed.div: division by zero');
@@ -1410,7 +1410,7 @@ class Fixed {
     sign() { return this.bn < 0n ? -1 : (this.bn > 0n ? 1 : 0); }
     max(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('max');
+            mixedBackends$1('max');
         if (y.bn > this.bn) {
             this.bn = y.bn;
             this.sig = y.sig;
@@ -1419,7 +1419,7 @@ class Fixed {
     }
     min(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('min');
+            mixedBackends$1('min');
         if (y.bn < this.bn) {
             this.bn = y.bn;
             this.sig = y.sig;
@@ -1432,7 +1432,7 @@ class Fixed {
     sqrt() { Fixed.sqrt(this, this); return this; }
     cmp(y) {
         if (!(y instanceof Fixed) || y.bits !== this.bits)
-            mixedBackends('cmp');
+            mixedBackends$1('cmp');
         return this.bn < y.bn ? -1 : this.bn > y.bn ? 1 : 0;
     }
     eq(y) { return Fixed.eq(this, y); }
@@ -1460,7 +1460,7 @@ function isDecimalString(s) {
 function invalidNumber(kind, str) {
     throw new Error(`${kind}: invalid number "${str}"`);
 }
-function mixedBackends$1(op) {
+function mixedBackends(op) {
     throw new TypeError(`${op}: mixed backends`);
 }
 function isFixedValue(x) {
@@ -1480,14 +1480,14 @@ function isF64Value(x) {
 }
 const SPLITTER = 134217729.0;
 const LN2_DECIMAL = '0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542';
-const LOG10_2$1 = Math.LOG10E * Math.LN2;
-const _f64Buf$1 = new ArrayBuffer(8);
-const _f64View = new Float64Array(_f64Buf$1);
-const _u32View = new Uint32Array(_f64Buf$1);
+const LOG10_2 = Math.LOG10E * Math.LN2;
+const _f64Buf = new ArrayBuffer(8);
+const _f64View = new Float64Array(_f64Buf);
+const _u32View = new Uint32Array(_f64Buf);
 const _isLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const _hiWordIdx = _isLittleEndian ? 1 : 0;
 const _loWordIdx = 1 - _hiWordIdx;
-const _frexpTmp$1 = { m: 0.0, e: 0 };
+const _frexpTmp = { m: 0.0, e: 0 };
 const _hexLeadBits = {
     '0': 0, '1': 1, '2': 2, '3': 2, '4': 3, '5': 3, '6': 3, '7': 3,
     '8': 4, '9': 4, a: 4, b: 4, c: 4, d: 4, e: 4, f: 4,
@@ -1508,7 +1508,7 @@ function bigIntFixedToF64(value, fracBits) {
     const sig = drop > 0 ? mag >> BigInt(drop) : mag;
     const exp = drop - fracBits;
     let scaled;
-    if (exp >= -1000 && exp <= 1000) {
+    if (exp >= -1e3 && exp <= 1000) {
         scaled = Number(sig) * Math.pow(2, exp);
     }
     else {
@@ -1563,8 +1563,8 @@ function log10AbsScalar(v) {
     const a = Math.abs(v);
     if (!(a > 0.0))
         return -Infinity;
-    frexpScalar(a, _frexpTmp$1);
-    return (Math.log2(_frexpTmp$1.m) + _frexpTmp$1.e) * LOG10_2$1;
+    frexpScalar(a, _frexpTmp);
+    return (Math.log2(_frexpTmp.m) + _frexpTmp.e) * LOG10_2;
 }
 function negLog10AbsScalar(v) {
     const lg = -log10AbsScalar(v);
@@ -1766,7 +1766,7 @@ function floorLog10Double(hi, lo) {
 function formatLimbsExact(x0, x1, x2, x3, d, forceScientific, keepTrailingZeros) {
     let { bn, bits } = limbsToExactBigInt(x0, x1, x2, x3);
     if (bits > 0) {
-        const aligned = (bits + 63) & ~63;
+        const aligned = (bits + 63) & -64;
         if (aligned !== bits) {
             bn <<= BigInt(aligned - bits);
             bits = aligned;
@@ -1848,7 +1848,7 @@ class F64 {
     }
     copy(X) {
         if (!isF64Value(X))
-            mixedBackends$1('copy');
+            mixedBackends('copy');
         this.x = X.x;
         return this;
     }
@@ -1993,25 +1993,25 @@ class F64 {
     isZero() { return this.x === 0.0; }
     add(y) {
         if (!isF64Value(y))
-            mixedBackends$1('add');
+            mixedBackends('add');
         this.x += y.x;
         return this;
     }
     sub(y) {
         if (!isF64Value(y))
-            mixedBackends$1('sub');
+            mixedBackends('sub');
         this.x -= y.x;
         return this;
     }
     mul(y) {
         if (!isF64Value(y))
-            mixedBackends$1('mul');
+            mixedBackends('mul');
         this.x *= y.x;
         return this;
     }
     div(y) {
         if (!isF64Value(y))
-            mixedBackends$1('div');
+            mixedBackends('div');
         this.x /= y.x;
         return this;
     }
@@ -2027,13 +2027,13 @@ class F64 {
     sign() { return F64.sign(this); }
     max(y) {
         if (!isF64Value(y))
-            mixedBackends$1('max');
+            mixedBackends('max');
         F64.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64Value(y))
-            mixedBackends$1('min');
+            mixedBackends('min');
         F64.min(this, y, this);
         return this;
     }
@@ -2043,7 +2043,7 @@ class F64 {
     sqrt() { this.x = Math.sqrt(this.x); return this; }
     cmp(y) {
         if (!isF64Value(y))
-            mixedBackends$1('cmp');
+            mixedBackends('cmp');
         return F64.cmp(this, y);
     }
     eq(y) { return this.x === y.x; }
@@ -2089,11 +2089,11 @@ function tryParseDoublePlain(s) {
         return null;
     const out = new F64x2();
     if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0);
     if (kind === 3)
         invalidNumber('F64x2.fromString', s);
     if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0);
     if (_scanMag10 > 308) {
         const inf = _scanNeg ? -Infinity : Infinity;
         return out.set(inf, inf);
@@ -2170,7 +2170,7 @@ class F64x2 {
     }
     copy(X) {
         if (!isF64x2Value(X))
-            mixedBackends$1('copy');
+            mixedBackends('copy');
         this.hi = X.hi;
         this.lo = X.lo;
         return this;
@@ -2289,7 +2289,7 @@ class F64x2 {
         if (dotId === -1)
             dotId = digits.length;
         if (exp + dotId - 1 < -308)
-            return dst.set(isPositive ? 0.0 : -0.0, 0.0);
+            return dst.set(isPositive ? 0.0 : -0, 0.0);
         if (exp + dotId - 1 > 308) {
             const inf = isPositive ? Infinity : -Infinity;
             return dst.set(inf, inf);
@@ -2647,25 +2647,25 @@ class F64x2 {
     isZero() { return this.hi === 0.0 && this.lo === 0.0; }
     add(other) {
         if (!isF64x2Value(other))
-            mixedBackends$1('add');
+            mixedBackends('add');
         F64x2.add(this, other, this);
         return this;
     }
     sub(other) {
         if (!isF64x2Value(other))
-            mixedBackends$1('sub');
+            mixedBackends('sub');
         F64x2.sub(this, other, this);
         return this;
     }
     mul(other) {
         if (!isF64x2Value(other))
-            mixedBackends$1('mul');
+            mixedBackends('mul');
         F64x2.mul(this, other, this);
         return this;
     }
     div(other) {
         if (!isF64x2Value(other))
-            mixedBackends$1('div');
+            mixedBackends('div');
         F64x2.div(this, other, this);
         return this;
     }
@@ -2679,7 +2679,7 @@ class F64x2 {
     divNumber(f) { F64x2.divNumber(this, f, this); return this; }
     cmp(other) {
         if (!isF64x2Value(other))
-            mixedBackends$1('cmp');
+            mixedBackends('cmp');
         return F64x2.cmp(this, other);
     }
     eq(other) { return this.cmp(other) === 0; }
@@ -2692,13 +2692,13 @@ class F64x2 {
     sign() { return F64x2.sign(this); }
     max(y) {
         if (!isF64x2Value(y))
-            mixedBackends$1('max');
+            mixedBackends('max');
         F64x2.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x2Value(y))
-            mixedBackends$1('min');
+            mixedBackends('min');
         F64x2.min(this, y, this);
         return this;
     }
@@ -2739,7 +2739,7 @@ function setDoublePow10(out, n) {
 }
 let _p10D;
 let _fmtD;
-function initPow10() {
+function initPow10$2() {
     _p10D = new F64x2();
     _fmtD = new F64x2();
     const dTmp = new F64x2(1.0, 0.0);
@@ -2757,7 +2757,7 @@ function initPow10() {
         P10_LO[308 - e] = dInv.lo;
     }
 }
-initPow10();
+initPow10$2();
 
 const T10S_0 = new Float64Array(16);
 const T10S_1 = new Float64Array(16);
@@ -2823,11 +2823,11 @@ function tryParseTriplePlain(s) {
         return null;
     const out = new F64x3();
     if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0);
     if (kind === 3)
         invalidNumber('F64x3.fromString', s);
     if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0);
     if (_scanMag10 > 308)
         return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0);
     const scale = _scanMag10 - _scanSig + 1;
@@ -3010,7 +3010,7 @@ class F64x3 {
     }
     copy(X) {
         if (!isF64x3Value(X))
-            mixedBackends$1('copy');
+            mixedBackends('copy');
         this.x0 = X.x0;
         this.x1 = X.x1;
         this.x2 = X.x2;
@@ -3118,7 +3118,7 @@ class F64x3 {
         const dst = new F64x3();
         const parsed = parseDecimalToBigIntFixed(str, 58);
         if (parsed.kind === 1)
-            return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0);
+            return dst.set(parsed.sign < 0 ? -0 : 0.0, 0.0, 0.0);
         if (parsed.kind === 2)
             return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0);
         if (parsed.kind === 3) {
@@ -3266,10 +3266,10 @@ class F64x3 {
             tdRenorm4(q0, q1, q2, q3, out);
             return;
         }
-        _ddInvA.hi = b0;
-        _ddInvA.lo = b1;
-        F64x2.inv(_ddInvA, _ddInvB);
-        const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
+        _ddInvA$1.hi = b0;
+        _ddInvA$1.lo = b1;
+        F64x2.inv(_ddInvA$1, _ddInvB$1);
+        const r0 = _ddInvB$1.hi, r1 = _ddInvB$1.lo;
         tdMul2(b0, b1, b2, r0, r1, _tt1);
         const e0 = (1.0 - _tt1.x0) - _tt1.x1 - _tt1.x2;
         tdRenorm4(r0, r1, r0 * e0, 0.0, _tt2);
@@ -3490,25 +3490,25 @@ class F64x3 {
     isZero() { return F64x3.isZero(this); }
     add(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('add');
+            mixedBackends('add');
         F64x3.add(this, y, this);
         return this;
     }
     sub(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('sub');
+            mixedBackends('sub');
         F64x3.sub(this, y, this);
         return this;
     }
     mul(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('mul');
+            mixedBackends('mul');
         F64x3.mul(this, y, this);
         return this;
     }
     div(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('div');
+            mixedBackends('div');
         F64x3.div(this, y, this);
         return this;
     }
@@ -3524,13 +3524,13 @@ class F64x3 {
     sign() { return F64x3.sign(this); }
     max(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('max');
+            mixedBackends('max');
         F64x3.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('min');
+            mixedBackends('min');
         F64x3.min(this, y, this);
         return this;
     }
@@ -3540,7 +3540,7 @@ class F64x3 {
     sqrt() { F64x3.sqrt(this, this); return this; }
     cmp(y) {
         if (!isF64x3Value(y))
-            mixedBackends$1('cmp');
+            mixedBackends('cmp');
         return F64x3.cmp(this, y);
     }
     eq(y) { return F64x3.eq(this, y); }
@@ -3552,11 +3552,11 @@ class F64x3 {
 }
 const _T_ZERO = Object.freeze(new F64x3(0.0, 0.0, 0.0));
 const _T_ONE = Object.freeze(new F64x3(1.0, 0.0, 0.0));
-const _T_PI = Object.freeze(new F64x3(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33));
-const _T_E = Object.freeze(new F64x3(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33));
+const _T_PI = Object.freeze(new F64x3(3.141592653589793, 1.2246467991473532e-16, -29947698097183397e-49));
+const _T_E = Object.freeze(new F64x3(2.718281828459045, 1.4456468917292502e-16, -21277171080381768e-49));
 let _T_LOG2;
-const _ddInvA = new F64x2();
-const _ddInvB = new F64x2();
+const _ddInvA$1 = new F64x2();
+const _ddInvB$1 = new F64x2();
 const _tt1 = new F64x3();
 const _tt2 = new F64x3();
 const _tt3 = new F64x3();
@@ -3669,11 +3669,11 @@ function tryParseQuadPlain(s) {
         return null;
     const out = new F64x4();
     if (kind === 1)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0, 0.0);
     if (kind === 3)
         invalidNumber('F64x4.fromString', s);
     if (_scanMag10 < -308)
-        return out.set(_scanNeg ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+        return out.set(_scanNeg ? -0 : 0.0, 0.0, 0.0, 0.0);
     if (_scanMag10 > 308)
         return out.set(_scanNeg ? -Infinity : Infinity, 0.0, 0.0, 0.0);
     const scale = _scanMag10 - _scanSig + 1;
@@ -3947,7 +3947,7 @@ class F64x4 {
     }
     copy(X) {
         if (!isF64x4Value(X))
-            mixedBackends$1('copy');
+            mixedBackends('copy');
         this.x0 = X.x0;
         this.x1 = X.x1;
         this.x2 = X.x2;
@@ -4062,7 +4062,7 @@ class F64x4 {
         const dst = new F64x4();
         const parsed = parseDecimalToBigIntFixed(str, 74);
         if (parsed.kind === 1)
-            return dst.set(parsed.sign < 0 ? -0.0 : 0.0, 0.0, 0.0, 0.0);
+            return dst.set(parsed.sign < 0 ? -0 : 0.0, 0.0, 0.0, 0.0);
         if (parsed.kind === 2)
             return dst.set(parsed.sign < 0 ? -Infinity : Infinity, 0.0, 0.0, 0.0);
         if (parsed.kind === 3) {
@@ -4224,10 +4224,10 @@ class F64x4 {
             qdRenorm5(q0, q1, q2, q3, q4, out);
             return;
         }
-        _ddInvA$1.hi = b0;
-        _ddInvA$1.lo = b1;
-        F64x2.inv(_ddInvA$1, _ddInvB$1);
-        const r0 = _ddInvB$1.hi, r1 = _ddInvB$1.lo;
+        _ddInvA.hi = b0;
+        _ddInvA.lo = b1;
+        F64x2.inv(_ddInvA, _ddInvB);
+        const r0 = _ddInvB.hi, r1 = _ddInvB.lo;
         qdMul2(b0, b1, b2, b3, r0, r1, _qt1);
         const d0 = 1.0 - _qt1.x0;
         const ny1 = -_qt1.x1;
@@ -4238,9 +4238,9 @@ class F64x4 {
         const s2 = s1 + ny2;
         const b2s = s2 - s1;
         const e2 = (ny2 - b2s) + (s1 - (s2 - b2s)) + e1 - _qt1.x3;
-        _ddInvA$1.hi = s2;
-        _ddInvA$1.lo = e2;
-        F64x2.mul(_ddInvB$1, _ddInvA$1, _ddInvC);
+        _ddInvA.hi = s2;
+        _ddInvA.lo = e2;
+        F64x2.mul(_ddInvB, _ddInvA, _ddInvC);
         qdRenorm5(r0, r1, _ddInvC.hi, _ddInvC.lo, 0.0, _qt2);
         mul44(a0, a1, a2, a3, _qt2.x0, _qt2.x1, _qt2.x2, _qt2.x3, out);
     }
@@ -4313,25 +4313,25 @@ class F64x4 {
     isZero() { return F64x4.isZero(this); }
     add(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('add');
+            mixedBackends('add');
         F64x4.add(this, y, this);
         return this;
     }
     sub(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('sub');
+            mixedBackends('sub');
         F64x4.sub(this, y, this);
         return this;
     }
     mul(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('mul');
+            mixedBackends('mul');
         F64x4.mul(this, y, this);
         return this;
     }
     div(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('div');
+            mixedBackends('div');
         F64x4.div(this, y, this);
         return this;
     }
@@ -4347,13 +4347,13 @@ class F64x4 {
     sign() { return F64x4.sign(this); }
     max(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('max');
+            mixedBackends('max');
         F64x4.max(this, y, this);
         return this;
     }
     min(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('min');
+            mixedBackends('min');
         F64x4.min(this, y, this);
         return this;
     }
@@ -4363,7 +4363,7 @@ class F64x4 {
     sqrt() { F64x4.sqrt(this, this); return this; }
     cmp(y) {
         if (!isF64x4Value(y))
-            mixedBackends$1('cmp');
+            mixedBackends('cmp');
         return F64x4.cmp(this, y);
     }
     eq(y) { return F64x4.eq(this, y); }
@@ -4375,11 +4375,11 @@ class F64x4 {
 }
 const _Q_ZERO = Object.freeze(new F64x4(0.0, 0.0, 0.0, 0.0));
 const _Q_ONE = Object.freeze(new F64x4(1.0, 0.0, 0.0, 0.0));
-const _Q_PI = Object.freeze(new F64x4(3.141592653589793, 1.2246467991473532e-16, -2.9947698097183397e-33, 1.1124542208633655e-49));
-const _Q_E = Object.freeze(new F64x4(2.718281828459045, 1.4456468917292502e-16, -2.1277171080381768e-33, 1.5156301598412191e-49));
+const _Q_PI = Object.freeze(new F64x4(3.141592653589793, 1.2246467991473532e-16, -29947698097183397e-49, 1.1124542208633655e-49));
+const _Q_E = Object.freeze(new F64x4(2.718281828459045, 1.4456468917292502e-16, -21277171080381768e-49, 1.5156301598412191e-49));
 let _Q_LOG2;
-const _ddInvA$1 = new F64x2();
-const _ddInvB$1 = new F64x2();
+const _ddInvA = new F64x2();
+const _ddInvB = new F64x2();
 const _ddInvC = new F64x2();
 const _qt1 = new F64x4();
 const _qt2 = new F64x4();
@@ -4393,7 +4393,7 @@ function storeQuad(dst0, dst1, dst2, dst3, i, X) {
     dst2[i] = X.x2;
     dst3[i] = X.x3;
 }
-function initPow10$2() {
+function initPow10() {
     _fmtQ = new F64x4();
     _powQ = new F64x4();
     const qTmp = new F64x4(1.0, 0.0, 0.0, 0.0);
@@ -4423,7 +4423,7 @@ function initPow10$2() {
         storeQuad(Q10B_0, Q10B_1, Q10B_2, Q10B_3, 19 - k, qInv);
     }
 }
-initPow10$2();
+initPow10();
 
 const LIMB_BITS = 23;
 const BASE = 8388608;
@@ -4818,11 +4818,11 @@ function runOrbitLimbs16(cx, cy, zx, zy, Zxa, Zya, start, maxIters, escapeR2, ti
             const ya = [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15];
             let zxh = x0 + (x1 + (x2 + x3 * INV) * INV) * INV;
             let zyh = y0 + (y1 + (y2 + y3 * INV) * INV) * INV;
-            if (zxh > -1e-2 && zxh < 1e-2) {
+            if (zxh > -0.01 && zxh < 1e-2) {
                 const bx = limbs23ToBigInt(xa, K);
                 zxh = bx === 0n ? 0 : bigIntToF64Exact(bx, fracBits);
             }
-            if (zyh > -1e-2 && zyh < 1e-2) {
+            if (zyh > -0.01 && zyh < 1e-2) {
                 const by = limbs23ToBigInt(ya, K);
                 zyh = by === 0n ? 0 : bigIntToF64Exact(by, fracBits);
             }
